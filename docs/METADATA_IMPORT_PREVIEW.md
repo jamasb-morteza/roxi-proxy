@@ -76,3 +76,24 @@ zero failed, 11 default-ignored. Strict Clippy, format, diff check passed.
 No live database, plugin deployment, credential entry or network
 activation. Credential entry remains previously blocked and was not
 retried. GUI import and dependency-aware legacy reimport remain open.
+
+## RP-04D.02C.03C — source metadata import UI
+
+CoreStatus source exposes a collapsible metadata-only JSON input,
+explicit preview, row classification, confirmation and apply receipt.
+No automatic store initialization. The input is bounded and limited to
+structural ProfileSpec fields, with the exact reviewed text passed via
+the local CLI stdin. No raw proxy links or authentication input.
+Separate action/DTO/handler/view; strict response checks reject malformed
+row classifications and receipts, and the apply action consumes the
+review. Editing input invalidates the review. Unconfirmed mutations are
+not automatically retried; refresh saved profiles and preview again.
+An actual Quickshell bridge test with real CLI/disposable SQLite passed
+preview, append, re-preview, consent/input/overlap gates, invalid receipt
+rejection and unchanged existing profile. Initial QML validation failed;
+preserving raw input instead of rebuilding JS objects fixed the test.
+Eight existing group/profile QML scenarios passed. Full Rust regression,
+strict Clippy, formatting and manifest validation passed. No live plugin
+deployment, physical desktop-click acceptance, actual user data or
+network changes. Legacy reimport, credential entry and full subscription
+lifecycle remain open.

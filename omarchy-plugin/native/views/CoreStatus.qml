@@ -26,6 +26,10 @@ ColumnLayout {
         id:groupInventory
         allowed:root.showProfiles&&root.bridge.report.state==="ready"&&!root.bridge.busy
     }
+    NativeHandlers.MetadataImportBridge {
+        id:metadataImport
+        allowed:root.showProfiles&&root.bridge.report.state==="ready"&&!root.bridge.busy
+    }
     function description(state) {
         switch (state) {
         case "unchecked": return qsTr("Core status has not been checked.")
@@ -175,6 +179,11 @@ ColumnLayout {
         visible:root.showProfiles
         bridge:groupInventory
         profileBridge:profileInventory
+    }
+    MetadataImport {
+        Layout.fillWidth:true
+        visible:root.showProfiles
+        bridge:metadataImport
     }
     ProfileInventory {
         Layout.fillWidth:true
