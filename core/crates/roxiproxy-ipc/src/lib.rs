@@ -1,2 +1,11 @@
-//! Reserved for the versioned local IPC contract (RP-01.04).
-//! No transport or successful health response is implemented yet.
+//! Versioned local IPC foundation. Transport is Unix-only in this milestone.
+pub mod actions;
+#[cfg(unix)]
+pub mod adapters;
+pub mod dto;
+pub mod errors;
+#[cfg(unix)]
+pub mod handlers;
+
+pub const PROTOCOL_VERSION: u16 = 1;
+pub const MAX_FRAME_BYTES: usize = 65_536;

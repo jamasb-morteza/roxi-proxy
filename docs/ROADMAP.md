@@ -1,6 +1,6 @@
 # RoxiProxy — implementation roadmap
 
-Status: migration baseline and RP-01.01–03 workspace, configuration and CLI completed; remaining Core features and installer pending.
+Status: migration baseline and RP-01.01–04 workspace, configuration, CLI and IPC transport completed; remaining Core features and installer pending.
 Canonical feature inventory: docs/FEATURES.md. Product goal: application-oriented network management, provider/platform independent.
 Primary goal: a user adds the Omarchy plugin with one command, then can install missing Core with one click, without developer runtimes or terminal commands for basic operation.
 
@@ -22,10 +22,10 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 - RP-01.01 [DONE]: four-crate Cargo workspace, product identity, CLI version, offline locked tests and Clippy.
 - RP-01.02 [DONE]: typed TOML configuration, XDG paths, private atomic file replacement, 12 new tests.
 - RP-01.03 [DONE]: Action + DTO CLI, JSON envelope, stable errors and atomic create-only initialization; 10 new CLI integration tests.
-- RP-01.04 [NEXT]: versioned IPC contract and secure Unix socket transport.
-- RP-01.05 [TODO]: daemon lifecycle, owner-only runtime, graceful shutdown.
+- RP-01.04 [DONE]: JSON framing, version/capability negotiation, kernel same-UID peer verification, bounded deadline, 15 new tests; see IPC.md. Event streaming and remote cancellation remain planned.
+- RP-01.05 [NEXT]: daemon lifecycle, single-instance lock, owner-only runtime/socket, bounded accept concurrency, graceful shutdown and stale socket recovery.
 - RP-01.06 [TODO]: Core discovery and actual health checks.
-- RP-01.07 [TODO]: cross-crate integration and foundation release gate.
+- RP-01.07 [TODO]: event subscription/cancellation foundation, cross-crate integration and foundation release gate.
 - Create Cargo workspace and domain boundaries, typed configuration/state, structured errors, CLI version/status/doctor JSON, IPC protocol and capability negotiation, event envelope/subscriptions, bounded streaming and cancellation. Concrete domain events ship with their domains.
 - Define discovery precedence, compatible version range, XDG storage, socket permissions and lifecycle ownership.
 - Acceptance: offline unit tests; real status distinguishes missing/stopped/healthy/incompatible; no fake routing success.

@@ -1,0 +1,20 @@
+# IPC contract — RP-01.04
+
+Protocol version 1. Unix domain stream transport (Linux tested). A four-byte unsigned big-endian size prefixes one UTF-8 JSON object; accepted body sizes 1..65536 bytes. Reads are bounded before allocation. Each probe has an overall deadline including connection, handshake and ping; server has an overall session deadline. No TCP listener.
+
+Handshake:
+```json
+{"id":1,"version":0,"body":{"method":"hello","min_version":1,"max_version":1}}
+{"id":1,"body":{"kind":"hello","version":1,"product":"RoxiProxy","core_version":"0.1.0","capabilities":["ping"]}}
+{"id":2,"version":1,"body":{"method":"ping"}}
+{"id":2,"body":{"kind":"pong"}}
+```
+
+A session currently serves exactly one hello and one ping. IDs are nonzero and distinct within a session; clients verify response correlation, product, selected version and advertised ping capability. Hello uses envelope version 0 to bootstrap negotiation, and subsequent requests use the negotiated version. Unsupported ranges return INCOMPATIBLE_VERSION; wrong ordering returns HANDSHAKE_REQUIRED; invalid recognized requests return INVALID_REQUEST. Unparseable/oversized frames abort without echoing input. Timeout, I/O, invalid JSON, unexpected response and unauthorized peer have typed local errors.
+
+Kernel Unix peer credentials must match the effective UID on both endpoints. This is same-user authorization, not protection against hostile processes already running under that UID. The listener path/owner/mode checks, stale socket cleanup, single-instance lock, bounded accept concurrency and graceful service shutdown are RP-01.05. No real user socket is created by this milestone. Cross-UID denial is implemented but not exercised with a separate UID in this environment.
+
+Only ping is advertised. This proves an IPC exchange, not provider, routing or internet health. Event subscriptions, streaming, explicit remote cancellation and domain event emitters are not implemented; add in subsequent foundation/domain stages without advertising unsupported capabilities. Named pipe support is future Windows work. CLI doctor remains diagnostic until real daemon integration.
+
+## Evidence
+38 Rust tests pass: 23 preexisting + 2 negotiation unit tests + 13 Unix IPC integration tests. Actual UnixListener/UnixStream and socket pairs in temporary test directories; no mock results represented as live internet tests. Tested incompatible versions, missing handshake, duplicate IDs, wrong version/product/response ID, malformed JSON, oversize/empty frames, truncated frame timeout, disconnected/missing socket and overall deadline. Offline locked test, Clippy -D warnings, cargo fmt --check passed.

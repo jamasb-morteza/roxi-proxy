@@ -1,0 +1,73 @@
+use super::{read_frame, verify_peer, write_frame};
+use crate::{
+    PROTOCOL_VERSION,
+    dto::{Capability, Method, NegotiatedPeer, Reply, Request, Response},
+    errors::IpcError,
+};
+use std::{path::Path, time::Duration};
+use tokio::{net::UnixStream, time::timeout};
+
+/// Connect, authenticate peer, negotiate and ping under one overall deadline.
+/// Success proves this IPC exchange, not routing or internet health.
+pub async fn probe(path: &Path, deadline: Duration) -> Result<NegotiatedPeer, IpcError> {
+    timeout(deadline, async {
+        let mut stream = UnixStream::connect(path).await?;
+        verify_peer(&stream)?;
+        let hello = Request {
+            id: 1,
+            version: 0,
+            body: Method::Hello {
+                min_version: PROTOCOL_VERSION,
+                max_version: PROTOCOL_VERSION,
+            },
+        };
+        let reply = exchange(&mut stream, &hello, deadline).await?;
+        let peer = match reply {
+            Reply::Hello {
+                version,
+                product,
+                core_version,
+                capabilities,
+            } if version == PROTOCOL_VERSION
+                && product == roxiproxy_core::PRODUCT_NAME
+                && !core_version.is_empty()
+                && capabilities.contains(&Capability::Ping) =>
+            {
+                NegotiatedPeer {
+                    version,
+                    product,
+                    core_version,
+                    capabilities,
+                }
+            }
+            _ => return Err(IpcError::UnexpectedResponse),
+        };
+        let request = Request {
+            id: 2,
+            version: peer.version,
+            body: Method::Ping,
+        };
+        if exchange(&mut stream, &request, deadline).await? != Reply::Pong {
+            return Err(IpcError::UnexpectedResponse);
+        }
+        Ok(peer)
+    })
+    .await
+    .map_err(|_| IpcError::Timeout)?
+}
+
+async fn exchange(
+    stream: &mut UnixStream,
+    request: &Request,
+    limit: Duration,
+) -> Result<Reply, IpcError> {
+    write_frame(stream, request, limit).await?;
+    let response: Response = read_frame(stream, limit).await?;
+    if response.id != request.id {
+        return Err(IpcError::UnexpectedResponse);
+    }
+    match response.body {
+        Reply::Error { code } => Err(IpcError::Remote(code)),
+        reply => Ok(reply),
+    }
+}
