@@ -261,3 +261,30 @@ async fn symlink_socket_is_not_followed() {
     );
     assert_eq!(fs::read_to_string(target).unwrap(), "keep");
 }
+
+#[tokio::test]
+async fn events_command_collects_snapshot_and_cancels() {
+    use roxiproxy_ipc::{handlers::serve_connection_with_events, services::EventBus};
+    let f = Fixture::new();
+    let listener = f.listener();
+    let server = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        serve_connection_with_events(stream, Duration::from_secs(3), EventBus::new())
+            .await
+            .unwrap();
+    });
+    let result = f.invoke(&["events"], 0).await;
+    assert_eq!(result["data"]["cancelled"], true);
+    assert_eq!(result["data"]["events"][0]["phase"], "ready");
+    assert_eq!(result["data"]["events"][0]["schema_version"], 1);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn events_without_daemon_is_structured_error() {
+    let f = Fixture::new();
+    assert_eq!(
+        f.invoke(&["events"], 1).await["error"]["code"],
+        "EVENT_SOCKET_UNAVAILABLE"
+    );
+}

@@ -13,4 +13,6 @@ pub struct Request {
 pub enum Method {
     Hello { min_version: u16, max_version: u16 },
     Ping,
+    Subscribe,
+    Cancel { target_id: u64 },
 }

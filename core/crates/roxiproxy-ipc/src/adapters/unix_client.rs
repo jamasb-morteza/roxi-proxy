@@ -1,6 +1,6 @@
 use super::{read_frame, verify_peer, write_frame};
 use crate::{
-    PROTOCOL_VERSION,
+    EVENT_PROTOCOL_VERSION, PROTOCOL_VERSION,
     dto::{Capability, Method, NegotiatedPeer, Reply, Request, Response},
     errors::IpcError,
 };
@@ -11,37 +11,8 @@ use tokio::{net::UnixStream, time::timeout};
 /// Success proves this IPC exchange, not routing or internet health.
 pub async fn probe(path: &Path, deadline: Duration) -> Result<NegotiatedPeer, IpcError> {
     timeout(deadline, async {
-        let mut stream = UnixStream::connect(path).await?;
-        verify_peer(&stream)?;
-        let hello = Request {
-            id: 1,
-            version: 0,
-            body: Method::Hello {
-                min_version: PROTOCOL_VERSION,
-                max_version: PROTOCOL_VERSION,
-            },
-        };
-        let reply = exchange(&mut stream, &hello, deadline).await?;
-        let peer = match reply {
-            Reply::Hello {
-                version,
-                product,
-                core_version,
-                capabilities,
-            } if version == PROTOCOL_VERSION
-                && product == roxiproxy_core::PRODUCT_NAME
-                && !core_version.is_empty()
-                && capabilities.contains(&Capability::Ping) =>
-            {
-                NegotiatedPeer {
-                    version,
-                    product,
-                    core_version,
-                    capabilities,
-                }
-            }
-            _ => return Err(IpcError::UnexpectedResponse),
-        };
+        let (mut stream, peer) =
+            connect(path, PROTOCOL_VERSION, EVENT_PROTOCOL_VERSION, deadline).await?;
         let request = Request {
             id: 2,
             version: peer.version,
@@ -56,7 +27,47 @@ pub async fn probe(path: &Path, deadline: Duration) -> Result<NegotiatedPeer, Ip
     .map_err(|_| IpcError::Timeout)?
 }
 
-async fn exchange(
+pub(super) async fn connect(
+    path: &Path,
+    min: u16,
+    max: u16,
+    deadline: Duration,
+) -> Result<(UnixStream, NegotiatedPeer), IpcError> {
+    let mut stream = UnixStream::connect(path).await?;
+    verify_peer(&stream)?;
+    let hello = Request {
+        id: 1,
+        version: 0,
+        body: Method::Hello {
+            min_version: min,
+            max_version: max,
+        },
+    };
+    let reply = exchange(&mut stream, &hello, deadline).await?;
+    let peer = match reply {
+        Reply::Hello {
+            version,
+            product,
+            core_version,
+            capabilities,
+        } if (min..=max).contains(&version)
+            && product == roxiproxy_core::PRODUCT_NAME
+            && !core_version.is_empty()
+            && capabilities.contains(&Capability::Ping) =>
+        {
+            NegotiatedPeer {
+                version,
+                product,
+                core_version,
+                capabilities,
+            }
+        }
+        _ => return Err(IpcError::UnexpectedResponse),
+    };
+    Ok((stream, peer))
+}
+
+pub(super) async fn exchange(
     stream: &mut UnixStream,
     request: &Request,
     limit: Duration,

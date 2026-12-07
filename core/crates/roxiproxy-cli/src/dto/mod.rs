@@ -20,3 +20,8 @@ mod status;
 pub use discovery::{BinaryCandidate, BinarySource, DiscoveryResponse};
 #[cfg(target_os = "linux")]
 pub use status::{DaemonStatus, PeerResponse, StatusResponse};
+
+#[cfg(target_os = "linux")]
+mod events;
+#[cfg(target_os = "linux")]
+pub use events::EventsResponse;

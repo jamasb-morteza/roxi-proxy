@@ -21,7 +21,7 @@ clap = { version = "4", features = ["derive"] }
 toml = "0.9"
 thiserror = "2"
 tempfile = "3"
-tokio = { version = "1", features = ["rt", "macros", "net", "io-util", "time", "signal", "process"] }
+tokio = { version = "1", features = ["rt", "macros", "net", "io-util", "time", "signal", "process", "sync"] }
 rustix = { version = "1", features = ["process", "fs"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }

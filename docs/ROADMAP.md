@@ -1,6 +1,6 @@
 # RoxiProxy — implementation roadmap
 
-Status: migration baseline and RP-01.01–06 workspace, configuration, CLI, IPC transport, Linux daemon lifecycle and discovery/health completed; remaining Core features and installer pending.
+Status: migration baseline and RP-01.01–07 Linux development foundation completed (workspace, config, CLI, IPC, daemon, discovery/health, event streaming and subscription cancellation); remaining Core features and installer pending.
 Canonical feature inventory: docs/FEATURES.md. Product goal: application-oriented network management, provider/platform independent.
 Primary goal: a user adds the Omarchy plugin with one command, then can install missing Core with one click, without developer runtimes or terminal commands for basic operation.
 
@@ -18,19 +18,24 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 - Preserve current plugin source and existing identifier; map current Python CLI commands and QML consumers.
 - Remaining: capture sanitized fixture schemas and baseline parity tests without modifying active settings.
 
-## RP-01 — Core foundations [P0, IN PROGRESS]
+## RP-01 — Core foundations [P0, DONE: Linux development foundation]
 - RP-01.01 [DONE]: four-crate Cargo workspace, product identity, CLI version, offline locked tests and Clippy.
 - RP-01.02 [DONE]: typed TOML configuration, XDG paths, private atomic file replacement, 12 new tests.
 - RP-01.03 [DONE]: Action + DTO CLI, JSON envelope, stable errors and atomic create-only initialization; 10 new CLI integration tests.
 - RP-01.04 [DONE]: JSON framing, version/capability negotiation, kernel same-UID peer verification, bounded deadline, 15 new tests; see IPC.md. Event streaming and remote cancellation remain planned.
 - RP-01.05 [DONE]: Linux daemon binary, owner-only runtime/socket, single-instance flock, bounded sessions, SIGTERM/SIGINT shutdown and stale recovery; 12 new process tests, see DAEMON.md.
 - RP-01.06 [DONE]: read-only binary discovery, bounded Arch package metadata, actual IPC status/doctor/ping, safety checks, 8 new tests and separate CLI/daemon smoke; see DISCOVERY.md.
-- RP-01.07 [NEXT]: event subscription/cancellation foundation, cross-crate integration and foundation release gate.
+- RP-01.07 [DONE]: v2 event subscriptions with v1 compatibility, bounded queue/subscribers, explicit subscription cancellation, fresh-snapshot reconnect, real daemon events, 14 new tests and separate CLI/daemon smoke. See EVENTS.md for limitations and gate.
 - Create Cargo workspace and domain boundaries, typed configuration/state, structured errors, CLI version/status/doctor JSON, IPC protocol and capability negotiation, event envelope/subscriptions, bounded streaming and cancellation. Concrete domain events ship with their domains.
 - Define discovery precedence, compatible version range, XDG storage, socket permissions and lifecycle ownership.
 - Acceptance: offline unit tests; real status distinguishes missing/stopped/healthy/incompatible; no fake routing success.
 
-## RP-02 — self-bootstrap and release payload [P0, TODO]
+## RP-02 — self-bootstrap and release payload [P0, NEXT]
+- RP-02.01: define versioned release manifest, trusted signing key and artifact verification, platform/architecture matrix and development fixtures.
+- RP-02.02: verified staging, atomic version install and stable executable entrypoints.
+- RP-02.03: bootstrap discovery and consent, bundled/offline payload and pinned download fallback.
+- RP-02.04: user systemd unit lifecycle, actual readiness, upgrade/repair/rollback and install lock.
+- RP-02.05: isolated install/update/uninstall/recovery acceptance tests; package-managed conflict handling.
 - Build reproducible versioned x86_64 binary; ARM64 only if supported and tested. Validate executable architecture and signed release manifest with pinned verification key, checksum and version.
 - Bootstrap discovers existing Core first. If absent, plugin displays Install Core. On consent install bundled artifact; optional pinned release download fallback. Atomic staging, install lock, rollback, idempotency, clear offline and failure messages.
 - Start a user systemd service, wait for real IPC health, verify API compatibility. No sudo, Python or Rust toolchain for basic installation.

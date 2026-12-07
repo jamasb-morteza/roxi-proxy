@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum Capability {
     Ping,
+    Events,
+    Cancel,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -12,6 +14,9 @@ pub enum RemoteErrorCode {
     InvalidRequest,
     IncompatibleVersion,
     HandshakeRequired,
+    SubscriptionLimit,
+    EventGap,
+    LeaseExpired,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,6 +36,15 @@ pub enum Reply {
         capabilities: Vec<Capability>,
     },
     Pong,
+    Subscribed {
+        snapshot: super::DaemonEvent,
+    },
+    Event {
+        event: super::DaemonEvent,
+    },
+    Cancelled {
+        target_id: u64,
+    },
     Error {
         code: RemoteErrorCode,
     },

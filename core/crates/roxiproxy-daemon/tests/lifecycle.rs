@@ -318,3 +318,50 @@ async fn concurrent_clients_all_get_real_replies() {
     daemon.signal("-TERM");
     assert!(daemon.wait().success());
 }
+
+#[tokio::test]
+async fn live_daemon_events_and_graceful_stopping() {
+    use roxiproxy_ipc::{adapters::EventClient, dto::DaemonPhase};
+    let f = Fixture::new();
+    let mut daemon = f.spawn();
+    daemon.ready(&f.socket()).await;
+    let mut subscriber = EventClient::subscribe(&f.socket(), WAIT).await.unwrap();
+    let snapshot = subscriber.snapshot().clone();
+    assert_eq!(snapshot.phase, DaemonPhase::Ready);
+    assert!(snapshot.active_sessions >= 1);
+    assert_eq!(probe(&f.socket(), WAIT).await.unwrap().version, 2);
+    let event = subscriber.next_event(WAIT).await.unwrap();
+    assert_eq!(event.sequence, snapshot.sequence + 1);
+    daemon.signal("-TERM");
+    loop {
+        if subscriber.next_event(WAIT).await.unwrap().phase == DaemonPhase::Stopping {
+            break;
+        }
+    }
+    assert!(daemon.wait().success());
+    assert!(!f.socket().exists());
+}
+
+#[tokio::test]
+async fn subscription_reconnects_to_new_daemon_after_crash() {
+    use roxiproxy_ipc::adapters::EventClient;
+    let f = Fixture::new();
+    let mut first = f.spawn();
+    first.ready(&f.socket()).await;
+    let mut subscriber = EventClient::subscribe(&f.socket(), WAIT).await.unwrap();
+    first.0.kill().unwrap();
+    assert!(!first.wait().success());
+    // Buffered changes can arrive before EOF; do not treat them as post-restart events.
+    loop {
+        if subscriber.next_event(WAIT).await.is_err() {
+            break;
+        }
+    }
+    let mut second = f.spawn();
+    second.ready(&f.socket()).await;
+    subscriber.reconnect().await.unwrap();
+    assert!(subscriber.snapshot().active_sessions >= 1);
+    subscriber.cancel().await.unwrap();
+    second.signal("-TERM");
+    assert!(second.wait().success());
+}

@@ -76,6 +76,10 @@ pub fn run() -> ExitCode {
         Command::Status => run_async(actions::core_status(&paths), cli.json),
         #[cfg(target_os = "linux")]
         Command::Ping => run_async(actions::ping_core(&paths), cli.json),
+        #[cfg(target_os = "linux")]
+        Command::Events { count, wait_ms } => {
+            run_async(actions::read_events(&paths, count, wait_ms), cli.json)
+        }
     }
 }
 

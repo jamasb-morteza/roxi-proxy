@@ -21,3 +21,8 @@ pub use core_status::core_status;
 pub use discover_core::discover_core;
 #[cfg(target_os = "linux")]
 pub use ping_core::ping_core;
+
+#[cfg(target_os = "linux")]
+mod read_events;
+#[cfg(target_os = "linux")]
+pub use read_events::read_events;

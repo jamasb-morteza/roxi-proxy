@@ -30,6 +30,14 @@ pub enum Command {
     /// Require a compatible daemon handshake and ping.
     #[cfg(target_os = "linux")]
     Ping,
+    /// Collect a bounded number of daemon events, including the initial snapshot.
+    #[cfg(target_os = "linux")]
+    Events {
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=64))]
+        count: u8,
+        #[arg(long, default_value_t = 5000, value_parser = clap::value_parser!(u64).range(100..=30000))]
+        wait_ms: u64,
+    },
 }
 
 #[derive(Debug, Subcommand)]
