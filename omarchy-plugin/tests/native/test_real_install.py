@@ -3,6 +3,8 @@
 Runs in a bubblewrap namespace with private /run, /tmp, network and PID space.
 The actual active user's service manager must never be reached. This is a
 partial-install/failure acceptance, not a successful managed-service test.
+Pass --reload to exit at the observed signed file publication phase and
+check authoritative status in a separate fresh Quickshell process.
 """
 import hashlib
 import json
@@ -10,6 +12,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 
 PLUGIN = Path(__file__).resolve().parents[2]
@@ -18,7 +21,7 @@ BUILD = CORE / "target/debug"
 PIN_NAMES = ("ROXIPROXY_RELEASE_PUBLIC_KEY", "ROXIPROXY_RELEASE_VERSION", "ROXIPROXY_RELEASE_HTTPS_BASE")
 
 
-def main():
+def main(reload_shell=False):
     clean_env = {k: v for k, v in os.environ.items() if k not in PIN_NAMES}
     cargo = ["cargo", "build", "--locked", "--offline", "-p", "roxiproxy-installer", "--bin", "roxiproxy-bootstrap"]
     with tempfile.TemporaryDirectory(prefix="roxiproxy-real-qml-") as directory:
@@ -32,7 +35,7 @@ def main():
         bin_dir = root / "bin"
         bin_dir.mkdir()
         shutil.copytree(PLUGIN / "native", root / "native")
-        shutil.copyfile(Path(__file__).with_name("real_install_shell.qml"), root / "shell.qml")
+        shutil.copyfile(Path(__file__).with_name("reload_install_shell.qml" if reload_shell else "real_install_shell.qml"), root / "shell.qml")
         for name in ("Commons", "Ui", "services"):
             (root / name).symlink_to(Path("/usr/share/omarchy/shell") / name, target_is_directory=True)
         key = root / "test-private.pem"
@@ -73,7 +76,17 @@ def main():
                "--chdir", mount, "/usr/bin/quickshell", "--no-color", "-p", mount + "/shell.qml"]
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=100)
         output = result.stdout + result.stderr
-        assert result.returncode == 0 and "ROXI_PASS real install" in output and "ROXI_FAIL" not in output, output
+        marker = "ROXI_PASS exit at observed signed file publication" if reload_shell else "ROXI_PASS real install"
+        assert result.returncode == 0 and marker in output and "ROXI_FAIL" not in output, output
+        print(next(line for line in output.splitlines() if marker in line), flush=True)
+        if reload_shell:
+            # Fresh Quickshell process and namespace, same persistent HOME, no prior UI state.
+            executable = cmd.index("/usr/bin/quickshell")
+            reopen = cmd[:executable] + ["--setenv", "ROXI_TEST_REOPEN", "1"] + cmd[executable:]
+            result = subprocess.run(reopen, capture_output=True, text=True, timeout=100)
+            output = result.stdout + result.stderr
+            assert result.returncode == 0 and "ROXI_PASS fresh shell" in output and "ROXI_FAIL" not in output, output
+            print(next(line for line in output.splitlines() if "ROXI_PASS fresh shell" in line), flush=True)
         data = home / ".local/share/roxiproxy"
         assert (data / "current").readlink() == Path("versions/0.1.0")
         for artifact in artifacts:
@@ -81,9 +94,8 @@ def main():
             assert hashlib.sha256(installed.read_bytes()).hexdigest() == artifact["sha256"]
             assert (home / ".local/bin" / artifact["name"]).is_symlink()
         assert not (runtime / "roxiproxy/core.sock").exists()
-        print(next(line for line in output.splitlines() if "ROXI_PASS" in line), flush=True)
         print("Real signed files verified, unavailable manager handled, no host service access: PASS")
 
 
 if __name__ == "__main__":
-    main()
+    main(reload_shell="--reload" in sys.argv)
