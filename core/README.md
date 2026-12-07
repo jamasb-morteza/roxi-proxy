@@ -9,4 +9,4 @@ Development checks (from this directory):
     cargo clippy --workspace --all-targets --locked --offline -- -D warnings
     cargo run --locked --offline -p roxiproxy-cli -- --version
 
-RP-01.01 complete; next RP-01.02 typed configuration and XDG paths. See ../docs/ROADMAP.md.
+RP-01.01–02 complete; next RP-01.03 CLI and structured errors. See ../docs/ROADMAP.md.
