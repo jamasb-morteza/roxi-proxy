@@ -46,3 +46,5 @@
 ## Native Rust Core (development)
 
 The Core tab uses the native QML bridge to run the plugin-relative bin/roxiproxy-bootstrap status command. No shell or Python is used by this tab. The binary must be supplied by verified packaging (not included in this source-only checkout). Other tabs retain the legacy backend until Rust domain parity. See ../docs/NATIVE_QML_BRIDGE.md.
+
+RP-03.02: the Core tab checks the pinned release via status --bundle, shows a verified offline bundle or eligible online fallback, and requires explicit confirmation before invoking install. See ../docs/NATIVE_INSTALL_CONSENT.md.

@@ -1,0 +1,78 @@
+import QtQuick
+import QtQuick.Layouts
+import qs.Commons as Commons
+import qs.Ui as Ui
+
+ColumnLayout {
+    id: root
+    required property var bridge
+    property bool confirming: false
+    readonly property var plan: bridge.report.installation ?? null
+    readonly property bool eligible: !bridge.busy && bridge.report.state === "missing"
+        && bridge.report.can_install && plan !== null
+    visible: eligible
+
+    Connections {
+        target: root.bridge
+        function onReportChanged() { root.confirming = false }
+    }
+
+    Text {
+        Layout.fillWidth: true
+        textFormat: Text.PlainText
+        color: Commons.Color.popups.text
+        wrapMode: Text.Wrap
+        text: root.plan ? qsTr("Release %1 · %2").arg(root.plan.version).arg(root.plan.target) : ""
+    }
+    Text {
+        Layout.fillWidth: true
+        textFormat: Text.PlainText
+        color: Commons.Color.popups.text
+        wrapMode: Text.Wrap
+        text: root.plan?.source === "bundled"
+            ? qsTr("Verified bundled files · %1 MiB · Offline").arg((root.plan.payload_bytes / 1048576).toFixed(1))
+            : qsTr("Download signed release over HTTPS if bundled files are absent. Download size is not yet known.")
+    }
+    Ui.Button {
+        Layout.fillWidth: true
+        visible: !root.confirming
+        enabled: root.eligible
+        text: qsTr("Install Core")
+        foreground: Commons.Color.popups.text
+        bordered: true
+        focusable: true
+        onClicked: root.confirming = true
+    }
+    Text {
+        Layout.fillWidth: true
+        visible: root.confirming
+        text: qsTr("Install the signed Core in your user directory, start its service and enable startup at login? Existing settings are preserved. No root access is required.")
+        textFormat: Text.PlainText
+        color: Commons.Color.popups.text
+        wrapMode: Text.Wrap
+    }
+    RowLayout {
+        Layout.fillWidth: true
+        visible: root.confirming
+        Ui.Button {
+            Layout.fillWidth: true
+            text: qsTr("Cancel")
+            bordered: true
+            focusable: true
+            foreground: Commons.Color.popups.text
+            onClicked: root.confirming = false
+        }
+        Ui.Button {
+            Layout.fillWidth: true
+            text: root.plan?.source === "bundled" ? qsTr("Confirm offline installation") : qsTr("Confirm download and install")
+            bordered: true
+            focusable: true
+            foreground: Commons.Color.popups.text
+            enabled: root.eligible && root.confirming
+            onClicked: {
+                if (root.eligible && root.confirming) root.bridge.install(true)
+                root.confirming = false
+            }
+        }
+    }
+}

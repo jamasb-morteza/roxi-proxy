@@ -17,3 +17,5 @@ pub use recover_activation::recover_activation;
 mod lifecycle_acceptance;
 mod uninstall_core;
 pub use uninstall_core::uninstall_core;
+mod plan_installation;
+pub use plan_installation::plan_installation;

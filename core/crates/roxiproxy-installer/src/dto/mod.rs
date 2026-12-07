@@ -10,3 +10,5 @@ mod recovery_report;
 pub use recovery_report::RecoveryReport;
 mod uninstall_report;
 pub use uninstall_report::UninstallReport;
+mod installation_plan;
+pub use installation_plan::InstallationPlan;

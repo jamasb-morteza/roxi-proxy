@@ -18,3 +18,5 @@ Reproduce after building Rust workspace:
 
 ## Next
 RP-03.02: installation eligibility and consent dialog backed by pinned Bootstrap, explicit source/availability and actionable errors. RP-03.03: real installation phase progress and safe asynchronous mutation handling. RP-03.04: service controls/verified status. RP-03.05: signed update, repair and recovery UI. RP-03.06: actual isolated Omarchy host acceptance, manifest/package validation and add/remove tests. Keep legacy controls separate until Rust provider/routing parity.
+
+RP-03.02 adds source preflight and consented installation; see NATIVE_INSTALL_CONSENT.md.

@@ -1007,3 +1007,66 @@ fn remove_version_rejects_tampered_files_and_only_removes_verified_content() {
     remove_verified_version(&versions, &release).unwrap();
     assert!(!f.version().exists());
 }
+
+#[test]
+fn installation_plan_verifies_bundle_without_writes() {
+    use roxiproxy_installer::actions::plan_installation;
+    let f = Fixture::new();
+    let (_, policy) = bootstrap_fixture(&f);
+    let release = f.release("0.1.0");
+    let plan = plan_installation(&f.payload, &policy).unwrap();
+    assert_eq!(plan.source, "bundled");
+    assert_eq!(plan.version, "0.1.0");
+    assert_eq!(
+        plan.payload_bytes,
+        Some(
+            release
+                .artifacts()
+                .iter()
+                .map(|a| a.bytes().len() as u64)
+                .sum::<u64>()
+                + release.manifest_bytes().len() as u64
+                + release.signature_bytes().len() as u64
+        )
+    );
+    assert!(!f.paths.data.exists());
+}
+
+#[test]
+fn installation_plan_missing_bundle_only_offers_pinned_online() {
+    use roxiproxy_installer::{actions::plan_installation, models::BootstrapPolicy};
+    let f = Fixture::new();
+    let (_, policy) = bootstrap_fixture(&f);
+    let absent = f._root.path().join("absent");
+    let plan = plan_installation(&absent, &policy).unwrap();
+    assert_eq!(plan.source, "unavailable");
+    assert_eq!(plan.detail, Some("PAYLOAD_UNAVAILABLE"));
+    let online = BootstrapPolicy::from_pins(
+        &hex::encode(f.key.public_key().as_ref()),
+        "0.1.0",
+        Some("https://example.invalid/releases/"),
+    )
+    .unwrap();
+    let plan = plan_installation(&absent, &online).unwrap();
+    assert_eq!(plan.source, "online");
+    assert!(plan.payload_bytes.is_none());
+    assert!(!absent.exists() && !f.paths.data.exists());
+}
+
+#[test]
+fn installation_plan_corrupt_present_bundle_blocks_online() {
+    use roxiproxy_installer::{actions::plan_installation, models::BootstrapPolicy};
+    let f = Fixture::new();
+    f.release("0.1.0");
+    let policy = BootstrapPolicy::from_pins(
+        &hex::encode(f.key.public_key().as_ref()),
+        "0.1.0",
+        Some("https://example.invalid/releases/"),
+    )
+    .unwrap();
+    fs::write(f.payload.join("release.sig"), "broken").unwrap();
+    let plan = plan_installation(&f.payload, &policy).unwrap();
+    assert_eq!(plan.source, "unavailable");
+    assert!(plan.detail.is_some());
+    assert!(!f.paths.data.exists());
+}

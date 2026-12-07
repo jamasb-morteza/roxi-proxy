@@ -4,7 +4,7 @@ use roxiproxy_core::paths::AppPaths;
 use roxiproxy_installer::{
     actions::{
         ActivationOperation, activate_version, bootstrap_install_with_progress, discover_bootstrap,
-        manage_service, recover_activation, uninstall_core,
+        manage_service, plan_installation, recover_activation, uninstall_core,
     },
     dto::ServiceOperation,
     errors::InstallError,
@@ -76,13 +76,30 @@ async fn execute(args: BootstrapArgs) -> Result<serde_json::Value, InstallError>
                 recover_activation(&paths, &install, &policy.trust).await?
             ))
         }
-        BootstrapCommand::Status => {
+        BootstrapCommand::Status { bundle } => {
             let mut report = discover_bootstrap(&paths, &install).await?;
-            if report.can_install && BootstrapPolicy::compiled().is_err() {
-                report.can_install = false;
-                report.detail = Some("TRUST_NOT_CONFIGURED");
+            let mut plan = None;
+            if report.can_install {
+                match BootstrapPolicy::compiled() {
+                    Ok(policy) => {
+                        if let Some(bundle) = bundle {
+                            let candidate = plan_installation(&bundle, &policy)?;
+                            if candidate.source == "unavailable" {
+                                report.can_install = false;
+                                report.detail = candidate.detail;
+                            }
+                            plan = Some(candidate);
+                        }
+                    }
+                    Err(error) => {
+                        report.can_install = false;
+                        report.detail = Some(error.code());
+                    }
+                }
             }
-            Ok(serde_json::json!(report))
+            let mut result = serde_json::json!(report);
+            result["installation"] = serde_json::json!(plan);
+            Ok(result)
         }
         BootstrapCommand::Install {
             bundle,

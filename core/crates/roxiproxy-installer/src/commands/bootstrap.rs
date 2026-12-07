@@ -9,7 +9,10 @@ pub struct BootstrapArgs {
 }
 #[derive(Subcommand)]
 pub enum BootstrapCommand {
-    Status,
+    Status {
+        #[arg(long)]
+        bundle: Option<PathBuf>,
+    },
     Uninstall {
         #[arg(long)]
         consent: bool,

@@ -11,11 +11,12 @@ ColumnLayout {
     function description(state) {
         switch (state) {
         case "unchecked": return qsTr("Core status has not been checked.")
+        case "installing": return qsTr("Installing Core and verifying service readiness…")
         case "checking": return qsTr("Checking Core…")
         case "ready": return qsTr("Core is responding over local IPC.")
         case "missing": return bridge.report.can_install
-            ? qsTr("Core is not installed. Installation controls are coming next.")
-            : qsTr("Core is not installed. A trusted release is required.")
+            ? qsTr("Core is not installed. Choose Install Core to continue.")
+            : qsTr("Core is not installed. No eligible trusted release is available.")
         case "installed_unverified": return qsTr("Core is installed but its service is not verified.")
         case "recovery_required": return qsTr("An interrupted operation requires recovery.")
         case "conflict": return qsTr("An existing installation needs review.")
@@ -24,6 +25,20 @@ ColumnLayout {
         case "runtime_unavailable": return qsTr("The user runtime directory is unavailable.")
         case "unsafe_runtime": return qsTr("The runtime directory or socket is unsafe.")
         default: return qsTr("Core status could not be verified.")
+        }
+    }
+
+    function guidance(code) {
+        switch (code) {
+        case "TRUST_NOT_CONFIGURED": return qsTr("This build has no trusted release key. Install an official plugin release.")
+        case "PAYLOAD_UNAVAILABLE": return qsTr("No bundled release or configured download source is available.")
+        case "ARTIFACT_HASH": return qsTr("The bundled release failed its integrity check. Obtain a fresh official plugin release.")
+        case "DOWNLOAD_FAILED": return qsTr("The release could not be downloaded. Check your network and try again.")
+        case "INSTALL_CONFLICT": return qsTr("An existing installation conflicts with this release. Review it before retrying.")
+        case "SERVICE_NOT_READY": return qsTr("The installed service did not reach verified readiness. Refresh to see the current state.")
+        case "BOOTSTRAP_UNAVAILABLE": return qsTr("The plugin's Bootstrap executable is unavailable. Check the plugin package.")
+        case "RECOVERY_REQUIRED": return qsTr("An interrupted operation must be recovered before continuing.")
+        default: return ""
         }
     }
 
@@ -55,6 +70,42 @@ ColumnLayout {
         color: Commons.Color.popups.text
         textFormat: Text.PlainText
         opacity: 0.65
+        wrapMode: Text.Wrap
+    }
+    Text {
+        Layout.fillWidth: true
+        visible: root.bridge.report.state === "missing" && !!root.bridge.report.installation && !root.bridge.report.can_install
+        text: qsTr("Release %1 is unavailable for installation.").arg(root.bridge.report.installation?.version || "")
+        color: Commons.Color.popups.text
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+    }
+    Text {
+        Layout.fillWidth: true
+        visible: text.length > 0
+        text: root.guidance(root.bridge.installError || root.bridge.report.detail)
+        color: Commons.Color.popups.text
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+    }
+    InstallConsent {
+        Layout.fillWidth: true
+        bridge: root.bridge
+    }
+    Text {
+        Layout.fillWidth: true
+        visible: !!root.bridge.installError
+        text: qsTr("Last installation failed (%1). Refresh and review the current status before retrying.").arg(root.bridge.installError)
+        textFormat: Text.PlainText
+        color: Commons.Color.popups.text
+        wrapMode: Text.Wrap
+    }
+    Text {
+        Layout.fillWidth: true
+        visible: root.bridge.takingLonger
+        text: qsTr("Installation is taking longer than expected. Do not start another installation.")
+        textFormat: Text.PlainText
+        color: Commons.Color.popups.text
         wrapMode: Text.Wrap
     }
     Ui.Button {
