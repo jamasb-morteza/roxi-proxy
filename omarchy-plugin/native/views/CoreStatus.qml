@@ -174,6 +174,7 @@ ColumnLayout {
         Layout.fillWidth:true
         visible:root.showProfiles
         bridge:groupInventory
+        profileBridge:profileInventory
     }
     ProfileInventory {
         Layout.fillWidth:true

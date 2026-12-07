@@ -6,6 +6,7 @@ import qs.Ui as Ui
 ColumnLayout {
     id:root
     required property var bridge
+    property var profileBridge:null
     readonly property color foreground:Commons.Color.popups.text
     Text {Layout.fillWidth:true;text:qsTr("Saved Core groups");font.bold:true;color:root.foreground}
     Text {Layout.fillWidth:true;text:qsTr("Organizational groups only. Membership does not activate a connection.");color:root.foreground;wrapMode:Text.Wrap;opacity:0.7}
@@ -22,6 +23,18 @@ ColumnLayout {
         color:root.foreground;wrapMode:Text.Wrap;textFormat:Text.PlainText
     }
     Text {Layout.fillWidth:true;visible:root.bridge.checked&&!root.bridge.error&&!root.bridge.groups.length;text:qsTr("No saved groups on this page.");color:root.foreground}
+    Text {
+        Layout.fillWidth:true;visible:!!root.bridge.notice;color:root.foreground;wrapMode:Text.Wrap
+        text:root.bridge.notice==="accepted"?qsTr("Change acknowledged. Review the refreshed group list."):
+            root.bridge.notice==="unconfirmed"?qsTr("Change not confirmed. Refresh before retrying."):qsTr("Applying group change…")
+    }
+    Text {Layout.fillWidth:true;visible:!!root.bridge.mutationError;text:root.bridge.mutationError;color:root.foreground;wrapMode:Text.Wrap;textFormat:Text.PlainText}
+    Ui.Button {
+        Layout.fillWidth:true;text:qsTr("Create group…");foreground:root.foreground;bordered:true
+        enabled:root.bridge.allowed&&!root.bridge.busy&&root.bridge.checked&&!root.bridge.error
+        onClicked:editor.open("create",null)
+    }
+    GroupEditor {id:editor;Layout.fillWidth:true;bridge:root.bridge;profileBridge:root.profileBridge}
     Repeater {
         model:root.bridge.groups
         delegate:Rectangle {
@@ -37,6 +50,12 @@ ColumnLayout {
                 anchors.fill:parent;anchors.margins:10
                 Text {Layout.fillWidth:true;text:tile.modelData.label;color:root.foreground;font.bold:true;textFormat:Text.PlainText;wrapMode:Text.Wrap}
                 Text {Layout.fillWidth:true;text:qsTr("%1 saved profiles · Revision %2").arg(tile.modelData.members.length).arg(tile.modelData.revision);color:root.foreground;textFormat:Text.PlainText;wrapMode:Text.Wrap;opacity:0.7}
+                Flow {
+                    Layout.fillWidth:true;spacing:6
+                    Ui.Button {text:qsTr("Rename…");bordered:true;foreground:root.foreground;enabled:!root.bridge.busy;onClicked:editor.open("rename",tile.modelData)}
+                    Ui.Button {text:qsTr("Members…");bordered:true;foreground:root.foreground;enabled:!root.bridge.busy&&!!root.profileBridge;onClicked:editor.open("replace-members",tile.modelData)}
+                    Ui.Button {text:qsTr("Delete…");bordered:true;foreground:editor.danger;enabled:!root.bridge.busy;onClicked:editor.open("delete",tile.modelData)}
+                }
             }
         }
     }

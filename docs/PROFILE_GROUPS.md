@@ -79,3 +79,24 @@ plugin manifest validation and git diff check passed. The previous
 The actual populated test uses real CLI and disposable SQLite store,
 not a simulated successful inventory. The source panel is not deployed
 over the active legacy widget. No live database migration performed.
+
+## RP-04D.02C.02 — consented group mutation UI
+
+CoreStatus source now supports create, rename, full membership editing and
+delete using the existing local Rust CLI. Fixed argv construction, strict
+UTF-8 label limits, exact identity/revision response checks, confirmation
+and fresh independent list reads after mutation. Existing members outside
+the loaded profile page are preserved and can be individually removed.
+No automatic schema migration; group editing requires explicitly prepared
+v2 storage. A failed or interrupted mutation is reported unconfirmed,
+not rolled back or retried by the panel. Local CLI remains the transport;
+no new IPC methods or routing policy.
+
+Actual Quickshell bridge test with real CLI/disposable SQLite passed
+create/rename/membership/delete, consent and stale revision rejection,
+duplicate membership refusal, malformed acknowledgment refusal and
+preserved profile after group deletion. Four prior group inventory and
+three profile inventory scenarios passed. The test drives the bridge,
+not physical desktop clicks. Full Rust regression: 221 passed, zero
+failed, 11 ignored. Strict Clippy, format, qmllint, manifest validation
+and diff checks passed. No live plugin, real data or network changed.
