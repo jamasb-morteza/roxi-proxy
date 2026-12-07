@@ -1,0 +1,28 @@
+# Architecture standard
+
+Action + DTO is the project-wide default. QML and GPUI are clients; CLI and IPC are transports; domain actions own use cases. Domain models do not become wire contracts by accident.
+
+A request flows through handler -> request DTO -> action -> domain model / repository / adapter -> response DTO -> transport. For simple internal operations, typed parameters can be used without unnecessary wrappers; boundary DTOs remain explicit. Use a folder for every implemented category even if it has one file.
+
+- actions/: application use cases, one operation per action.
+- dto/: explicit request/response data and versioned boundary contracts.
+- models/: domain models and invariants.
+- handlers/: thin transport orchestration; commands/: CLI argument definitions.
+- contracts/, adapters/, repositories/, services/: only when their respective responsibility exists.
+- errors/: structured errors; never expose raw credentials or configuration contents in errors.
+- main.rs: entrypoint only. No provider or routing business logic.
+
+Crate dependencies point inward: CLI/daemon -> domain, IPC defines wire contract without UI coupling. Providers and platform adapters depend on domain contracts, not on QML. Introduce new crates only when useful. Legacy Python stays as a migration baseline until verified parity.
+
+## Stage sequence
+1. RP-01 foundations: workspace, config, CLI, IPC, daemon, discovery, integration.
+2. RP-02 bootstrap: discover, verify signed artifacts, atomic install, user service, rollback.
+3. RP-03 native onboarding and lifecycle UI.
+4. RP-04 provider contracts/adapters, profile imports, subscriptions, health.
+5. RP-05 application detection, groups and routing parity.
+6. RP-06 privileged network helper, isolated TUN tests.
+7. RP-07 migration, UX and parity gate.
+8. RP-08 release pipeline, real Omarchy add/update/remove and rollback.
+9. RP-09 independent GPUI client and platform adapters.
+
+Every new action must have a test or an explicit reason, and every stage records test evidence. No new branches or worktrees by default.

@@ -1,0 +1,10 @@
+mod doctor;
+mod initialize_config;
+mod inspect_paths;
+mod show_config;
+mod validate_config;
+pub use doctor::doctor;
+pub use initialize_config::initialize_config;
+pub use inspect_paths::inspect_paths;
+pub use show_config::show_config;
+pub use validate_config::validate_config;

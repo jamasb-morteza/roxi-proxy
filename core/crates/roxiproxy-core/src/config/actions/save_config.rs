@@ -4,6 +4,14 @@ use std::{fs, io::Write, path::Path};
 /// Validate before touching disk. Write a private temporary file in the same directory,
 /// fsync, then atomically replace the previous file. Callers must serialize read-modify-write.
 pub fn save_config(path: &Path, config: &CoreConfig) -> Result<(), CoreError> {
+    write_config(path, config, true)
+}
+
+pub(super) fn write_config(
+    path: &Path,
+    config: &CoreConfig,
+    replace: bool,
+) -> Result<(), CoreError> {
     config.validate()?;
     let encoded = toml::to_string_pretty(config).map_err(CoreError::EncodeConfig)?;
     let parent = path
@@ -37,9 +45,19 @@ pub fn save_config(path: &Path, config: &CoreConfig) -> Result<(), CoreError> {
         .as_file()
         .sync_all()
         .map_err(|e| CoreError::io("sync config", path, e))?;
-    staged
-        .persist(path)
-        .map_err(|e| CoreError::io("replace config", path, e.error))?;
+    if replace {
+        staged
+            .persist(path)
+            .map_err(|e| CoreError::io("replace config", path, e.error))?;
+    } else {
+        staged.persist_noclobber(path).map_err(|e| {
+            if e.error.kind() == std::io::ErrorKind::AlreadyExists {
+                CoreError::ConfigAlreadyExists
+            } else {
+                CoreError::io("initialize config", path, e.error)
+            }
+        })?;
+    }
     #[cfg(unix)]
     fs::File::open(parent)
         .and_then(|dir| dir.sync_all())

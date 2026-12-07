@@ -1,10 +1,8 @@
-use clap::Parser;
+mod actions;
+mod commands;
+mod dto;
+mod handlers;
 
-#[derive(Debug, Parser)]
-#[command(name = "roxiproxy", version = roxiproxy_core::CORE_VERSION)]
-#[command(about = "RoxiProxy Core (development foundation)")]
-struct Cli {}
-
-fn main() {
-    Cli::parse();
+fn main() -> std::process::ExitCode {
+    handlers::run()
 }

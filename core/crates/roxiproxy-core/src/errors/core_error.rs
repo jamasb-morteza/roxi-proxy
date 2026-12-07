@@ -3,6 +3,8 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum CoreError {
+    #[error("configuration already exists")]
+    ConfigAlreadyExists,
     #[error("HOME is missing or not an absolute path")]
     InvalidHome,
     #[error("XDG_RUNTIME_DIR is missing or not an absolute path")]

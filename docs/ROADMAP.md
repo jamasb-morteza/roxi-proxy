@@ -1,11 +1,11 @@
 # RoxiProxy — implementation roadmap
 
-Status: migration baseline and RP-01.01–02 Rust workspace and configuration completed; remaining Core features and installer pending.
+Status: migration baseline and RP-01.01–03 workspace, configuration and CLI completed; remaining Core features and installer pending.
 Primary goal: a user adds the Omarchy plugin with one command, then can install missing Core with one click, without developer runtimes or terminal commands for basic operation.
 
 ## Architecture and invariants
 - Independent Rust Core: Tokio, Serde, Clap, tracing; versioned local IPC (Unix socket on Linux, future Windows named pipe). QML is a client, not the owner of routing rules.
-- Proposed crates: core (domain), daemon, cli, ipc, providers, platform-linux; platform-windows and GPUI client later. Each domain uses explicit actions, models, handlers and adapters as needed.
+- Proposed crates: core (domain), daemon, cli, ipc, providers, platform-linux; platform-windows and GPUI client later. Each domain uses Action + DTO architecture: actions/, dto/, models/, handlers/, contracts/, adapters/ as needed; even singleton components use their own category folder. See AGENTS.md and docs/ARCHITECTURE.md.
 - Distinguish the RoxiProxy management Core from provider executables (sing-box, Xray, OpenSSH). Provider installation is a separate verified lifecycle.
 - Keep existing plugin ID jamasb.app-proxy for upgrade compatibility. No live plugin, firewall or existing configuration changes until verified migration.
 - User install: XDG data/config/state/runtime directories, stable ~/.local/bin/roxiproxy entrypoint, systemd user unit. Respect XDG overrides; allow already installed compatible package-managed cores, never overwrite those silently.
@@ -20,8 +20,11 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 ## RP-01 — Core foundations [P0, IN PROGRESS]
 - RP-01.01 [DONE]: four-crate Cargo workspace, product identity, CLI version, offline locked tests and Clippy.
 - RP-01.02 [DONE]: typed TOML configuration, XDG paths, private atomic file replacement, 12 new tests.
-- RP-01.03 [NEXT]: CLI commands and structured errors.
-- RP-01.04–07 [TODO]: IPC, daemon, discovery and integration tests.
+- RP-01.03 [DONE]: Action + DTO CLI, JSON envelope, stable errors and atomic create-only initialization; 10 new CLI integration tests.
+- RP-01.04 [NEXT]: versioned IPC contract and secure Unix socket transport.
+- RP-01.05 [TODO]: daemon lifecycle, owner-only runtime, graceful shutdown.
+- RP-01.06 [TODO]: Core discovery and actual health checks.
+- RP-01.07 [TODO]: cross-crate integration and foundation release gate.
 - Create Cargo workspace and domain boundaries, typed configuration/state, structured errors, CLI version/status/doctor JSON, IPC protocol and capability negotiation.
 - Define discovery precedence, compatible version range, XDG storage, socket permissions and lifecycle ownership.
 - Acceptance: offline unit tests; real status distinguishes missing/stopped/healthy/incompatible; no fake routing success.
