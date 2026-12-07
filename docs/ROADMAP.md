@@ -71,5 +71,13 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 - Independent desktop client shares IPC and domain services, no duplicate daemon. Linux first; Windows platform-specific routing, installer and IPC later.
 - Package-manager distribution (Arch/AUR, other Linux packages, Windows installer) after core lifecycle stabilizes.
 
+## RP-10 — Browser VPN providers and optional bridge [P3, BACKLOG / DEFERRED]
+- RP-10.01 [TODO]: assess VeePN and other browser VPN providers (e.g. Browsec, Windscribe, Planet VPN) for supported APIs, authentication, upstream protocols, licensing/terms and security; unofficial integrations are experimental and opt-in.
+- RP-10.02 [TODO]: prefer native Rust provider adapters where authorized and feasible; expose owner-local SOCKS5/HTTP CONNECT via existing Core, without requiring the browser or a separate VPN client. Use Action + DTO and provider contracts.
+- RP-10.03 [TODO]: investigate an optional Firefox/Chromium extension + Native Messaging bridge for browser-mediated HTTP(S) requests when native access is unavailable. A browser extension alone cannot expose a local TCP listener or guarantee arbitrary TCP/UDP tunneling; document supported traffic and browser lifecycle dependencies.
+- RP-10.04 [TODO]: integrate eligible providers into existing QML profiles, country/server selection, per-app routing, health probes, last probe details and fallback selection; secure credential/session storage, redacted logs, explicit errors and no silent direct fallback.
+- Acceptance: isolated real-provider tests (with authorized access), DNS/routing leak checks, protocol capability reporting, disconnect/reconnect and failure handling; do not claim TCP/UDP/TUN support until verified. No changes to the installed plugin or live network during development.
+- Scheduling: deliberately deferred until Core, installer, migration and routing/provider parity are stable. Not a P0 release gate; no implementation or dependencies introduced now.
+
 ## Release gates
 P0 complete, real Omarchy clean-install/update tests, provider and migration parity, no unmanaged privileged changes, documented supported platforms, verified artifacts and rollback. Record exact commands, test output and remaining limitations for every task. Work on existing main when a repository is initialized; no new worktree or branch without explicit authorization.
