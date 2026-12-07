@@ -357,3 +357,217 @@ fn existing_unmanaged_current_preserved() {
     ));
     assert_eq!(fs::read_to_string(f.current()).unwrap(), "unmanaged");
 }
+
+fn bootstrap_fixture(
+    f: &Fixture,
+) -> (
+    roxiproxy_core::paths::AppPaths,
+    roxiproxy_installer::models::BootstrapPolicy,
+) {
+    use roxiproxy_core::paths::{AppPaths, XdgEnvironment};
+    use roxiproxy_installer::models::BootstrapPolicy;
+    let home = f._root.path().join("home");
+    let runtime = f._root.path().join("runtime");
+    fs::create_dir(&home).unwrap();
+    fs::create_dir(&runtime).unwrap();
+    fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700)).unwrap();
+    let paths = AppPaths::from_environment(XdgEnvironment {
+        home: Some(home),
+        runtime_dir: Some(runtime),
+        ..Default::default()
+    })
+    .unwrap();
+    let policy =
+        BootstrapPolicy::from_pins(&hex::encode(f.key.public_key().as_ref()), "0.1.0", None)
+            .unwrap();
+    (paths, policy)
+}
+
+#[tokio::test]
+async fn bootstrap_missing_is_read_only() {
+    use roxiproxy_installer::{actions::discover_bootstrap, dto::BootstrapState};
+    let f = Fixture::new();
+    let (paths, _) = bootstrap_fixture(&f);
+    let status = discover_bootstrap(&paths, &f.paths).await.unwrap();
+    assert_eq!(status.state, BootstrapState::Missing);
+    assert!(status.can_install && status.consent_required);
+    assert!(!f.paths.data.exists() && !f.paths.bin.exists());
+}
+
+#[tokio::test]
+async fn bootstrap_requires_consent_before_install() {
+    use roxiproxy_installer::actions::bootstrap_install;
+    let f = Fixture::new();
+    let (paths, policy) = bootstrap_fixture(&f);
+    f.release("0.1.0");
+    assert!(matches!(
+        bootstrap_install(&paths, &f.paths, &f.payload, &policy, false, true).await,
+        Err(InstallError::ConsentRequired)
+    ));
+    assert!(!f.paths.data.exists());
+}
+
+#[tokio::test]
+async fn bootstrap_offline_bundled_install_and_stopped_detection() {
+    use roxiproxy_installer::{
+        actions::{bootstrap_install, discover_bootstrap},
+        dto::BootstrapState,
+    };
+    let f = Fixture::new();
+    let (paths, policy) = bootstrap_fixture(&f);
+    f.release("0.1.0");
+    let report = bootstrap_install(&paths, &f.paths, &f.payload, &policy, true, true)
+        .await
+        .unwrap();
+    assert_eq!(report.state, BootstrapState::Installed);
+    assert_eq!(report.source, Some("bundled"));
+    assert_eq!(report.detail, Some("SERVICE_START_PENDING"));
+    assert_eq!(
+        discover_bootstrap(&paths, &f.paths).await.unwrap().state,
+        BootstrapState::InstalledUnverified
+    );
+    assert!(matches!(
+        bootstrap_install(&paths, &f.paths, &f.payload, &policy, true, true).await,
+        Err(InstallError::BootstrapBlocked)
+    ));
+}
+
+#[tokio::test]
+async fn bootstrap_missing_bundle_without_fallback_is_explicit() {
+    use roxiproxy_installer::actions::bootstrap_install;
+    let f = Fixture::new();
+    let (paths, policy) = bootstrap_fixture(&f);
+    let absent = f._root.path().join("absent");
+    for offline in [true, false] {
+        assert!(matches!(
+            bootstrap_install(&paths, &f.paths, &absent, &policy, true, offline).await,
+            Err(InstallError::PayloadUnavailable)
+        ));
+    }
+    assert!(!f.paths.data.exists());
+}
+
+#[tokio::test]
+async fn bootstrap_corrupt_bundle_never_downloads_fallback() {
+    use roxiproxy_installer::{actions::bootstrap_install, models::BootstrapPolicy};
+    let f = Fixture::new();
+    let (paths, _) = bootstrap_fixture(&f);
+    f.release("0.1.0");
+    fs::write(f.payload.join("release.sig"), "broken").unwrap();
+    let policy = BootstrapPolicy::from_pins(
+        &hex::encode(f.key.public_key().as_ref()),
+        "0.1.0",
+        Some("https://127.0.0.1:1/releases/"),
+    )
+    .unwrap();
+    assert!(matches!(
+        bootstrap_install(&paths, &f.paths, &f.payload, &policy, true, false).await,
+        Err(InstallError::Release(_))
+    ));
+    assert!(!f.paths.data.exists());
+}
+
+#[tokio::test]
+async fn bootstrap_external_candidate_blocks_before_payload_access() {
+    use roxiproxy_installer::{
+        actions::{bootstrap_install, discover_bootstrap},
+        dto::BootstrapState,
+    };
+    let mut f = Fixture::new();
+    let (paths, policy) = bootstrap_fixture(&f);
+    let external = f._root.path().join("external");
+    fs::create_dir(&external).unwrap();
+    fs::write(external.join("roxiproxy"), "do not execute").unwrap();
+    f.paths.external_bins.push(external);
+    assert_eq!(
+        discover_bootstrap(&paths, &f.paths).await.unwrap().state,
+        BootstrapState::Conflict
+    );
+    assert!(matches!(
+        bootstrap_install(&paths, &f.paths, &f.payload, &policy, true, false).await,
+        Err(InstallError::BootstrapBlocked)
+    ));
+    assert!(!f.paths.data.exists());
+}
+
+#[tokio::test]
+async fn bootstrap_unsafe_runtime_blocks() {
+    use roxiproxy_installer::{actions::discover_bootstrap, dto::BootstrapState};
+    let f = Fixture::new();
+    let (paths, _) = bootstrap_fixture(&f);
+    fs::set_permissions(
+        paths.runtime_dir().unwrap().parent().unwrap(),
+        fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    assert_eq!(
+        discover_bootstrap(&paths, &f.paths).await.unwrap().state,
+        BootstrapState::UnsafeRuntime
+    );
+}
+
+#[tokio::test]
+async fn bootstrap_reuses_compatible_live_core_without_installing() {
+    use roxiproxy_installer::{actions::bootstrap_install, dto::BootstrapState};
+    use tokio::net::UnixListener;
+    let f = Fixture::new();
+    let (paths, policy) = bootstrap_fixture(&f);
+    fs::create_dir(paths.runtime_dir().unwrap()).unwrap();
+    fs::set_permissions(
+        paths.runtime_dir().unwrap(),
+        fs::Permissions::from_mode(0o700),
+    )
+    .unwrap();
+    let sock = paths.socket_file().unwrap();
+    let listener = UnixListener::bind(&sock).unwrap();
+    fs::set_permissions(&sock, fs::Permissions::from_mode(0o600)).unwrap();
+    let task = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        roxiproxy_ipc::handlers::serve_connection(stream, std::time::Duration::from_secs(3))
+            .await
+            .unwrap();
+    });
+    let report = bootstrap_install(&paths, &f.paths, &f.payload, &policy, true, false)
+        .await
+        .unwrap();
+    assert_eq!(report.state, BootstrapState::Ready);
+    assert_eq!(report.core_version.as_deref(), Some("0.1.0"));
+    assert!(!f.paths.data.exists());
+    task.await.unwrap();
+}
+
+#[test]
+fn bootstrap_policy_validates_independent_https_pins() {
+    use roxiproxy_installer::models::BootstrapPolicy;
+    let key = "ab".repeat(32);
+    for url in [
+        "http://example.test/releases/",
+        "https://user@example.test/releases/",
+        "https://example.test/releases",
+        "https://example.test/releases/?token=secret",
+        "https://example.test/releases/#x",
+    ] {
+        assert!(matches!(
+            BootstrapPolicy::from_pins(&key, "0.1.0", Some(url)),
+            Err(InstallError::InvalidPolicy)
+        ));
+    }
+    assert!(
+        BootstrapPolicy::from_pins(&key, "0.1.0", Some("https://example.test/releases/")).is_ok()
+    );
+    assert!(BootstrapPolicy::from_pins("bad", "0.1.0", None).is_err());
+    assert!(BootstrapPolicy::from_pins(&key, "latest", None).is_err());
+}
+
+#[test]
+fn download_rejects_plain_http_without_request() {
+    use roxiproxy_installer::adapters::fetch_payload;
+    let dir = tempfile::tempdir().unwrap();
+    // Agent must enforce HTTPS even when called directly outside validated policy.
+    let url = url::Url::parse("http://127.0.0.1:1/").unwrap();
+    assert!(matches!(
+        fetch_payload(&url, dir.path()),
+        Err(InstallError::DownloadFailed)
+    ));
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+}

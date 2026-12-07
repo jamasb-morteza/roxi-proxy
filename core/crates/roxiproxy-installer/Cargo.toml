@@ -22,6 +22,14 @@ rustix.workspace = true
 clap.workspace = true
 hex.workspace = true
 semver.workspace = true
+roxiproxy-ipc.workspace = true
+tokio.workspace = true
+ureq.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 ring.workspace = true
+
+[[bin]]
+name = "roxiproxy-bootstrap"
+path = "src/bootstrap.rs"

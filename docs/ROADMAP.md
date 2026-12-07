@@ -1,6 +1,6 @@
 # RoxiProxy — implementation roadmap
 
-Status: migration baseline and RP-01.01–07 Linux development foundation completed (workspace, config, CLI, IPC, daemon, discovery/health, event streaming and subscription cancellation); RP-02.01–02 development release verification and initial atomic installation completed; remaining Core features and bootstrap pending.
+Status: migration baseline and RP-01.01–07 Linux development foundation completed (workspace, config, CLI, IPC, daemon, discovery/health, event streaming and subscription cancellation); RP-02.01–03 development release verification, initial atomic installation and bootstrap backend completed; service lifecycle, production release and remaining Core features pending.
 Canonical feature inventory: docs/FEATURES.md. Product goal: application-oriented network management, provider/platform independent.
 Primary goal: a user adds the Omarchy plugin with one command, then can install missing Core with one click, without developer runtimes or terminal commands for basic operation.
 
@@ -33,8 +33,8 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 ## RP-02 — self-bootstrap and release payload [P0, IN PROGRESS]
 - RP-02.01 [DONE: development verification]: versioned manifest, external trust policy, Ed25519/SHA-256, Linux x86_64 ELF checks, 15 tests and actual signed-binary smoke; production pinned key and release signing remain gates. See RELEASE_VERIFICATION.md.
 - RP-02.02 [DONE: initial Linux install]: verified-byte staging, no-replace version publication, atomic current activation, lock, conflict checks, idempotency and 13 new tests; real signed installation and installed IPC smoke. See ATOMIC_INSTALLATION.md.
-- RP-02.03 [NEXT]: bootstrap discovery and consent, bundled/offline payload and pinned download fallback.
-- RP-02.04: user systemd unit lifecycle, actual readiness, upgrade/repair/rollback and install lock.
+- RP-02.03 [DONE: development backend]: read-only discovery/reuse, explicit consent, compile-time trust pins, verified bundled offline install, bounded HTTPS fallback implementation, phase events and 10 tests; real pinned offline install/reuse smoke. Production online release and UI not verified. See BOOTSTRAP.md.
+- RP-02.04 [NEXT]: user systemd unit lifecycle, actual readiness, upgrade/repair/rollback and install lock.
 - RP-02.05: isolated install/update/uninstall/recovery acceptance tests; package-managed conflict handling.
 - Build reproducible versioned x86_64 binary; ARM64 only if supported and tested. Validate executable architecture and signed release manifest with pinned verification key, checksum and version.
 - Bootstrap discovers existing Core first. If absent, plugin displays Install Core. On consent install bundled artifact; optional pinned release download fallback. Atomic staging, install lock, rollback, idempotency, clear offline and failure messages.

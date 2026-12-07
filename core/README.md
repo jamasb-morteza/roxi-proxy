@@ -9,4 +9,4 @@ Development checks (from this directory):
     cargo clippy --workspace --all-targets --locked --offline -- -D warnings
     cargo run --locked --offline -p roxiproxy-cli -- --version
 
-RP-01.01–07 Linux development foundation complete; RP-02.01–02 development release verification and initial atomic installation complete; next RP-02.03 bootstrap and consent. See ../docs/ATOMIC_INSTALLATION.md. See ../docs/ROADMAP.md.
+RP-01.01–07 Linux development foundation complete; RP-02.01–03 development release verification, atomic initial installation and bootstrap backend complete; next RP-02.04 service lifecycle and upgrades. See ../docs/BOOTSTRAP.md. See ../docs/ROADMAP.md.

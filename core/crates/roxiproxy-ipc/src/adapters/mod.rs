@@ -1,6 +1,10 @@
 mod event_client;
 mod framing;
+#[cfg(target_os = "linux")]
+mod runtime_inspection;
 pub use event_client::EventClient;
+#[cfg(target_os = "linux")]
+pub use runtime_inspection::{RuntimeInspection, inspect_runtime};
 mod peer;
 mod unix_client;
 pub use framing::{read_frame, write_frame};

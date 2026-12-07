@@ -2,6 +2,18 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum InstallError {
+    #[error("release trust pins have not been configured at build time")]
+    TrustNotConfigured,
+    #[error("invalid release trust policy")]
+    InvalidPolicy,
+    #[error("installation requires explicit user consent")]
+    ConsentRequired,
+    #[error("bundled payload is absent and online fallback is unavailable")]
+    PayloadUnavailable,
+    #[error("release download failed or exceeded its limits")]
+    DownloadFailed,
+    #[error("existing Core or unsafe runtime prevents bootstrap installation")]
+    BootstrapBlocked,
     #[error("installation filesystem operation failed")]
     Io(#[from] std::io::Error),
     #[error("installation directory is unsafe or not owned by current user")]
@@ -26,6 +38,12 @@ pub enum InstallError {
 impl InstallError {
     pub fn code(&self) -> &'static str {
         match self {
+            Self::TrustNotConfigured => "TRUST_NOT_CONFIGURED",
+            Self::InvalidPolicy => "INVALID_POLICY",
+            Self::ConsentRequired => "CONSENT_REQUIRED",
+            Self::PayloadUnavailable => "PAYLOAD_UNAVAILABLE",
+            Self::DownloadFailed => "DOWNLOAD_FAILED",
+            Self::BootstrapBlocked => "BOOTSTRAP_BLOCKED",
             Self::Io(_) => "INSTALL_IO_ERROR",
             Self::UnsafeDirectory => "UNSAFE_DIRECTORY",
             Self::Busy => "INSTALL_BUSY",

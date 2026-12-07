@@ -29,4 +29,4 @@ Initial installation and same-version repeat only. Missing expected entrypoints 
 
 Separate real process smoke in temporary HOME/XDG_RUNTIME_DIR: actual CLI and daemon signed using temporary Ed25519 key; missing consent rejected; first install returned installed, repeat already_installed; installed binary version 0.1.0; independently started installed daemon and confirmed IPC protocol 2 with ping/events/cancel; SIGTERM cleanup; configuration preserved; modified payload rejected ARTIFACT_HASH without damaging installed binary. Daemon was started manually only for the test. No production trust key created, no actual user installation or live plugin/network changes.
 
-Next: RP-02.03 bootstrap discovery, independently pinned release policy, installation consent and offline bundled payload/verified download path. Production signing, service management, upgrade/repair/rollback and clean-user Omarchy acceptance remain pending.
+RP-02.03 bootstrap backend implemented; see BOOTSTRAP.md. Next RP-02.04 service lifecycle, update/repair/rollback. Production signing, successful published HTTPS acquisition and clean-user Omarchy acceptance remain pending.
