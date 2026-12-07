@@ -12,6 +12,6 @@ mod group_metadata;
 pub use group_metadata::{GroupMetadata, GroupPage};
 mod import_preview;
 pub use import_preview::{
-    MAX_PREVIEW_BYTES, MAX_PREVIEW_ROWS, MetadataPreview, MetadataPreviewInput, MetadataPreviewRow,
-    MetadataPreviewState,
+    ImportedMetadata, MAX_PREVIEW_BYTES, MAX_PREVIEW_ROWS, MetadataImportReceipt, MetadataPreview,
+    MetadataPreviewInput, MetadataPreviewRow, MetadataPreviewState,
 };

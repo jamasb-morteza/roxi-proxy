@@ -391,3 +391,198 @@ fn metadata_preview_refuses_unrecognized_batches_and_partial_store() {
     invoke(&home, &["profile", "preview-import"], &raw, 1);
     assert!(!data.join("profiles/profiles.sqlite3").exists());
 }
+
+#[test]
+fn metadata_apply_requires_review_and_appends_only_new_rows() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    std::fs::create_dir(&home).unwrap();
+    let data = home.join(".local/share/roxiproxy");
+    let mut new = spec();
+    new["port"] = json!(1081);
+    let mut other = spec();
+    other["port"] = json!(1082);
+    let raw =
+        serde_json::to_vec(&json!({"schema_version":1,"profiles":[spec(),new,new,other]})).unwrap();
+    let fresh = invoke(&home, &["profile", "preview-import"], &raw, 0);
+    assert!(fresh["data"]["review_token"].is_null());
+    let fake = "0".repeat(64);
+    invoke(
+        &home,
+        &[
+            "profile",
+            "apply-import",
+            "--review-token",
+            &fake,
+            "--consent",
+        ],
+        &raw,
+        1,
+    );
+    assert!(!data.exists());
+    let saved = invoke(
+        &home,
+        &["profile", "create", "--consent"],
+        &serde_json::to_vec(&spec()).unwrap(),
+        0,
+    );
+    let db = data.join("profiles/profiles.sqlite3");
+    let before = std::fs::read(&db).unwrap();
+    let preview = invoke(&home, &["profile", "preview-import"], &raw, 0);
+    let token = preview["data"]["review_token"].as_str().unwrap();
+    assert_eq!(token.len(), 64);
+    assert_eq!(
+        invoke(
+            &home,
+            &["profile", "apply-import", "--review-token", token],
+            &raw,
+            1
+        )["error"]["code"],
+        "CONSENT_REQUIRED"
+    );
+    let mut changed = raw.clone();
+    changed.push(b' ');
+    assert_eq!(
+        invoke(
+            &home,
+            &[
+                "profile",
+                "apply-import",
+                "--review-token",
+                token,
+                "--consent"
+            ],
+            &changed,
+            1
+        )["error"]["code"],
+        "PROFILE_CONFLICT"
+    );
+    assert_eq!(std::fs::read(&db).unwrap(), before);
+    let receipt = invoke(
+        &home,
+        &[
+            "profile",
+            "apply-import",
+            "--review-token",
+            token,
+            "--consent",
+        ],
+        &raw,
+        0,
+    );
+    let rows = receipt["data"]["inserted"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["index"], 1);
+    assert_eq!(rows[1]["index"], 3);
+    assert_eq!(rows[0]["revision"], 1);
+    assert_eq!(receipt["data"]["skipped_similar"], 1);
+    assert_eq!(receipt["data"]["skipped_repeated"], 1);
+    assert_eq!(receipt["data"]["runtime_ready"], false);
+    assert_eq!(
+        invoke(
+            &home,
+            &["profile", "show", saved["data"]["id"].as_str().unwrap()],
+            b"",
+            0
+        )["data"],
+        saved["data"]
+    );
+    let after = std::fs::read(&db).unwrap();
+    assert_eq!(
+        invoke(
+            &home,
+            &[
+                "profile",
+                "apply-import",
+                "--review-token",
+                token,
+                "--consent"
+            ],
+            &raw,
+            1
+        )["error"]["code"],
+        "PROFILE_CONFLICT"
+    );
+    let reviewed = invoke(&home, &["profile", "preview-import"], &raw, 0);
+    let token = reviewed["data"]["review_token"].as_str().unwrap();
+    let noop = invoke(
+        &home,
+        &[
+            "profile",
+            "apply-import",
+            "--review-token",
+            token,
+            "--consent",
+        ],
+        &raw,
+        0,
+    );
+    assert!(noop["data"]["inserted"].as_array().unwrap().is_empty());
+    assert_eq!(std::fs::read(&db).unwrap(), after);
+    assert!(!data.join("profiles/credential.key").exists());
+}
+
+#[test]
+fn metadata_apply_refuses_review_after_profile_revision_change_or_invalid_row() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    std::fs::create_dir(&home).unwrap();
+    let saved = invoke(
+        &home,
+        &["profile", "create", "--consent"],
+        &serde_json::to_vec(&spec()).unwrap(),
+        0,
+    );
+    let id = saved["data"]["id"].as_str().unwrap();
+    let mut new = spec();
+    new["port"] = json!(1081);
+    let raw = serde_json::to_vec(&json!({"schema_version":1,"profiles":[new]})).unwrap();
+    let preview = invoke(&home, &["profile", "preview-import"], &raw, 0);
+    let token = preview["data"]["review_token"].as_str().unwrap();
+    let mut renamed = spec();
+    renamed["label"] = json!("Changed");
+    invoke(
+        &home,
+        &["profile", "update", id, "--revision", "1", "--consent"],
+        &serde_json::to_vec(&renamed).unwrap(),
+        0,
+    );
+    let db = home.join(".local/share/roxiproxy/profiles/profiles.sqlite3");
+    let before = std::fs::read(&db).unwrap();
+    assert_eq!(
+        invoke(
+            &home,
+            &[
+                "profile",
+                "apply-import",
+                "--review-token",
+                token,
+                "--consent"
+            ],
+            &raw,
+            1
+        )["error"]["code"],
+        "PROFILE_CONFLICT"
+    );
+    let mut invalid = spec();
+    invalid["port"] = json!(0);
+    let raw = serde_json::to_vec(&json!({"schema_version":1,"profiles":[new,invalid]})).unwrap();
+    let preview = invoke(&home, &["profile", "preview-import"], &raw, 0);
+    let token = preview["data"]["review_token"].as_str().unwrap();
+    assert_eq!(
+        invoke(
+            &home,
+            &[
+                "profile",
+                "apply-import",
+                "--review-token",
+                token,
+                "--consent"
+            ],
+            &raw,
+            1
+        )["error"]["code"],
+        "INVALID_PROFILE"
+    );
+    assert_eq!(std::fs::read(&db).unwrap(), before);
+}

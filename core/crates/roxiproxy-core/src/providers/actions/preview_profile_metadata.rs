@@ -4,7 +4,7 @@ use crate::providers::{
         MetadataPreviewRow, MetadataPreviewState,
     },
     errors::ProviderError,
-    models::ProfileSpec,
+    models::{Profile, ProfileSpec},
     repositories::SqliteProfiles,
 };
 use std::{collections::HashMap, net::IpAddr, path::Path};
@@ -27,7 +27,7 @@ fn similarity_key(spec: &ProfileSpec) -> Result<String, ProviderError> {
     ))
     .map_err(|_| ProviderError::InvalidField("spec"))
 }
-pub fn preview_profile_metadata(data: &Path, raw: &[u8]) -> Result<MetadataPreview, ProviderError> {
+pub(super) fn parse_batch(raw: &[u8]) -> Result<MetadataPreviewInput, ProviderError> {
     if raw.len() > MAX_PREVIEW_BYTES {
         return Err(ProviderError::InvalidField("preview_size"));
     }
@@ -39,6 +39,25 @@ pub fn preview_profile_metadata(data: &Path, raw: &[u8]) -> Result<MetadataPrevi
     {
         return Err(ProviderError::InvalidField("preview"));
     }
+    Ok(input)
+}
+
+pub(super) fn review_token(raw: &[u8], profiles: &[Profile]) -> Result<String, ProviderError> {
+    let mut digest = ring::digest::Context::new(&ring::digest::SHA256);
+    digest.update(b"roxiproxy-metadata-import-v1");
+    digest.update(&(raw.len() as u64).to_be_bytes());
+    digest.update(raw);
+    for p in profiles {
+        let bytes = serde_json::to_vec(&(p.id.as_str(), p.revision, &p.spec, p.has_credential))
+            .map_err(|_| ProviderError::Storage)?;
+        digest.update(&(bytes.len() as u64).to_be_bytes());
+        digest.update(&bytes);
+    }
+    Ok(hex::encode(digest.finish().as_ref()))
+}
+
+pub fn preview_profile_metadata(data: &Path, raw: &[u8]) -> Result<MetadataPreview, ProviderError> {
+    let input = parse_batch(raw)?;
     // A genuinely absent directory can be previewed without initialization.
     // Existing, inaccessible or inconsistent storage is not treated as empty.
     let directory = data.join("profiles");
@@ -47,11 +66,22 @@ pub fn preview_profile_metadata(data: &Path, raw: &[u8]) -> Result<MetadataPrevi
         Err(_) => return Err(ProviderError::Storage),
         Ok(_) => Some(SqliteProfiles::open_existing(data)?.metadata_snapshot()?),
     };
+    let mut preview = build_preview(&input, existing.as_deref().unwrap_or(&[]))?;
+    preview.storage_initialized = existing.is_some();
+    preview.review_token = existing
+        .as_ref()
+        .map(|rows| review_token(raw, rows))
+        .transpose()?;
+    Ok(preview)
+}
+
+pub(super) fn build_preview(
+    input: &MetadataPreviewInput,
+    existing: &[Profile],
+) -> Result<MetadataPreview, ProviderError> {
     let mut keys = HashMap::<String, usize>::new();
-    if let Some(profiles) = &existing {
-        for profile in profiles {
-            *keys.entry(similarity_key(&profile.spec)?).or_default() += 1;
-        }
+    for profile in existing {
+        *keys.entry(similarity_key(&profile.spec)?).or_default() += 1;
     }
     let mut first = HashMap::<String, usize>::new();
     let mut rows = Vec::with_capacity(input.profiles.len());
@@ -88,8 +118,9 @@ pub fn preview_profile_metadata(data: &Path, raw: &[u8]) -> Result<MetadataPrevi
     Ok(MetadataPreview {
         schema_version: 1,
         rows,
-        existing_profiles: existing.as_ref().map_or(0, Vec::len),
-        storage_initialized: existing.is_some(),
+        review_token: None,
+        existing_profiles: existing.len(),
+        storage_initialized: true,
         writes_performed: false,
         runtime_ready: false,
     })

@@ -23,3 +23,7 @@ pub use manage_profile_groups::{
 mod preview_profile_metadata;
 #[cfg(target_os = "linux")]
 pub use preview_profile_metadata::preview_profile_metadata;
+#[cfg(target_os = "linux")]
+mod apply_profile_metadata;
+#[cfg(target_os = "linux")]
+pub use apply_profile_metadata::apply_profile_metadata;

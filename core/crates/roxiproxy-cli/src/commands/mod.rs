@@ -166,6 +166,13 @@ pub struct DiagnosticIdentityArgs {
 pub enum ProfileAdminCommand {
     /// Read-only metadata similarity report from a bounded versioned JSON batch.
     PreviewImport,
+    /// Append reviewed new metadata only, using an existing store and exact review token.
+    ApplyImport {
+        #[arg(long)]
+        review_token: String,
+        #[arg(long)]
+        consent: bool,
+    },
     Show {
         id: String,
     },

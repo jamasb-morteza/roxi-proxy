@@ -6,7 +6,8 @@ use roxiproxy_core::{
     paths::AppPaths,
     providers::{
         actions::{
-            create_profile, delete_profile, preview_profile_metadata, show_profile, update_profile,
+            apply_profile_metadata, create_profile, delete_profile, preview_profile_metadata,
+            show_profile, update_profile,
         },
         dto::MAX_PREVIEW_BYTES,
         errors::ProviderError,
@@ -30,6 +31,15 @@ fn read_spec() -> Result<ProfileSpec, ProviderError> {
     // input or parser diagnostics are emitted to stdout/stderr.
     serde_json::from_slice(&raw).map_err(|_| ProviderError::InvalidField("spec"))
 }
+fn read_batch() -> Result<Vec<u8>, ProviderError> {
+    let mut raw = Vec::new();
+    io::stdin()
+        .lock()
+        .take(MAX_PREVIEW_BYTES as u64 + 1)
+        .read_to_end(&mut raw)
+        .map_err(|_| ProviderError::InvalidField("preview"))?;
+    Ok(raw)
+}
 fn consent_check(consent: bool) -> Result<(), ProviderError> {
     if consent {
         Ok(())
@@ -45,13 +55,19 @@ pub fn run(
     use ProfileAdminCommand::*;
     Ok(match command {
         PreviewImport => {
-            let mut raw = Vec::new();
-            io::stdin()
-                .lock()
-                .take(MAX_PREVIEW_BYTES as u64 + 1)
-                .read_to_end(&mut raw)
-                .map_err(|_| ProviderError::InvalidField("preview"))?;
-            ProfileAdminResponse::Preview(preview_profile_metadata(data, &raw)?)
+            ProfileAdminResponse::Preview(preview_profile_metadata(data, &read_batch()?)?)
+        }
+        ApplyImport {
+            review_token,
+            consent,
+        } => {
+            consent_check(consent)?;
+            ProfileAdminResponse::Imported(apply_profile_metadata(
+                data,
+                &read_batch()?,
+                &review_token,
+                consent,
+            )?)
         }
         Show { id } => ProfileAdminResponse::Profile(show_profile(data, &ProfileId::parse(&id)?)?),
         Create { consent } => {

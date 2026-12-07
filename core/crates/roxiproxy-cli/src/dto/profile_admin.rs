@@ -1,4 +1,4 @@
-use roxiproxy_core::providers::dto::{MetadataPreview, ProfileMetadata};
+use roxiproxy_core::providers::dto::{MetadataImportReceipt, MetadataPreview, ProfileMetadata};
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -6,6 +6,7 @@ use serde::Serialize;
 pub enum ProfileAdminResponse {
     Profile(ProfileMetadata),
     Preview(MetadataPreview),
+    Imported(MetadataImportReceipt),
     Deleted {
         id: String,
         revision: u64,

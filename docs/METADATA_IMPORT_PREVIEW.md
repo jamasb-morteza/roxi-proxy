@@ -39,3 +39,40 @@ incomplete store rejection). Full locked offline Rust workspace:
 223 passed, zero failed, 11 default-ignored. Strict Clippy, formatting
 and git diff check passed. No live plugin, real user store or network
 changes performed.
+
+## RP-04D.02C.03B — reviewed transactional append
+
+An existing initialized profile store now returns a deterministic
+review_token in the preview. It binds the exact input bytes and an
+ordered snapshot of all stored profile IDs, revisions, specs and
+credential-presence flags. This token is a staleness checksum, not a
+secret, signature or authorization grant. An uninitialized store returns
+null; Apply will not create or repair storage. Explicit initialization
+with the existing group init command is required before reviewing an
+empty new store.
+
+    roxiproxy profile preview-import --json < metadata-batch.json
+    roxiproxy profile apply-import --review-token REVIEW_TOKEN --consent --json < metadata-batch.json
+
+Apply requires explicit consent, all structurally valid rows, the
+same exact input and a matching current profile metadata snapshot.
+An immediate SQLite transaction rechecks the checksum and computes
+the selection from the locked snapshot. Only NewMetadata rows are
+appended; similar and repeated rows are skipped, with explicit counts.
+Each inserted row receives a random ID and revision 1. No credential,
+existing profile or membership is written or replaced. No-op reimport
+after a new review returns an empty receipt; replay of the prior
+successful nonempty import is rejected as stale. Any insert failure
+rolls back the batch. The review does not bind unrelated group changes
+or establish continuous daemon synchronization. It is not full provider
+identity deduplication, nor an update/reconciliation mechanism.
+
+Four additional tests passed: actual CLI consent and exact-byte review
+checks, preserved old metadata, no-op reimport and missing-store refusal;
+stale profile revision and invalid batch rejection; concurrent same-token
+apply (exactly one successful commit); SQLite trigger-induced second
+insert failure rolls back the first. 227 regular Rust tests passed,
+zero failed, 11 default-ignored. Strict Clippy, format, diff check passed.
+No live database, plugin deployment, credential entry or network
+activation. Credential entry remains previously blocked and was not
+retried. GUI import and dependency-aware legacy reimport remain open.

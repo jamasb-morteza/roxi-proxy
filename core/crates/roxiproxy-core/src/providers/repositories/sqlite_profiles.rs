@@ -1,4 +1,5 @@
 mod groups;
+mod metadata_import;
 mod metadata_snapshot;
 use crate::providers::{
     adapters::{
@@ -97,13 +98,26 @@ impl SqliteProfiles {
     }
     /// Explicit initialization, never called during read-only catalog discovery.
     pub fn open(data_dir: &Path) -> Result<Self, ProviderError> {
+        Self::open_for_write(data_dir, true)
+    }
+    pub(crate) fn open_existing_writable(data_dir: &Path) -> Result<Self, ProviderError> {
+        Self::open_for_write(data_dir, false)
+    }
+    fn open_for_write(data_dir: &Path, initialize: bool) -> Result<Self, ProviderError> {
         let dir = data_dir.join("profiles");
-        secure_directory(&dir)?;
+        if initialize {
+            secure_directory(&dir)?;
+        } else {
+            crate::providers::adapters::existing_directory(&dir)?;
+        }
         let path = dir.join(DB_NAME);
         for suffix in ["-journal", "-wal", "-shm"] {
             check_file(&dir.join(format!("{DB_NAME}{suffix}")))?;
         }
         if !check_file(&path)? {
+            if !initialize {
+                return Err(ProviderError::NotFound);
+            }
             // Concurrent creation is not automatically adopted: retry open.
             create_private(&path)?
                 .sync_all()
@@ -127,6 +141,9 @@ impl SqliteProfiles {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .map_err(storage)?;
         if application == 0 && version == 0 {
+            if !initialize {
+                return Err(ProviderError::Schema);
+            }
             let objects: i64 = tx
                 .query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get(0))
                 .map_err(storage)?;
