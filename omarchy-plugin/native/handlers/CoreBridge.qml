@@ -16,7 +16,9 @@ Scope {
     id: root
     property url bootstrapUrl: Qt.resolvedUrl("../../bin/roxiproxy-bootstrap")
     property url bundleUrl: Qt.resolvedUrl("../../payload")
-    readonly property bool busy: pending || worker.running || refreshQueued
+    property bool externalBusy: false
+    readonly property bool localBusy: pending || worker.running || refreshQueued
+    readonly property bool busy: localBusy || externalBusy
     readonly property bool installing: pending && operation === "install"
     readonly property bool managing: pending && operation === "service"
     readonly property bool maintaining: pending && operation === "maintenance"

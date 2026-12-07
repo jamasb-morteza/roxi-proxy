@@ -3,5 +3,6 @@
 pub mod actions;
 pub mod adapters;
 pub mod dto;
+pub mod engines;
 pub mod errors;
 pub mod models;

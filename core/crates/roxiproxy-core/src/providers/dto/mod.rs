@@ -1,2 +1,6 @@
 mod catalog;
 pub use catalog::{Catalog, EngineEntry, ProviderEntry};
+#[cfg(target_os = "linux")]
+mod engine_inventory;
+#[cfg(target_os = "linux")]
+pub use engine_inventory::{DiscoveryState, EngineInventory, EngineObservation};

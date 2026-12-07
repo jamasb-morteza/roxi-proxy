@@ -17,7 +17,7 @@ mod discovery;
 #[cfg(target_os = "linux")]
 mod status;
 #[cfg(target_os = "linux")]
-pub use discovery::{BinaryCandidate, BinarySource, DiscoveryResponse};
+pub use discovery::DiscoveryResponse;
 #[cfg(target_os = "linux")]
 pub use status::{DaemonStatus, PeerResponse, StatusResponse};
 
@@ -25,8 +25,3 @@ pub use status::{DaemonStatus, PeerResponse, StatusResponse};
 mod events;
 #[cfg(target_os = "linux")]
 pub use events::EventsResponse;
-
-#[cfg(target_os = "linux")]
-mod engine_inventory;
-#[cfg(target_os = "linux")]
-pub use engine_inventory::{DiscoveryState, EngineInventory, EngineObservation};

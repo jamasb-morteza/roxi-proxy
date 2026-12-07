@@ -52,6 +52,9 @@ ColumnLayout {
         case "HISTORY_UNAVAILABLE": return qsTr("Durable diagnostics unavailable")
         case "applying_maintenance": return qsTr("Applying verified maintenance")
         case "COMMAND_SUCCEEDED": return qsTr("Installer command succeeded; check current Core status")
+        case "ENGINE_RESULT_RECHECK_REQUIRED": return qsTr("Checking signed installed engine files")
+        case "ENGINE_FILES_CONFIRMED": return qsTr("Installed engine files verified; not started")
+        case "ENGINE_FILES_UNVERIFIED": return qsTr("Installed engine files could not be verified")
         case "DOWNLOAD_FAILED": return qsTr("Download failed")
         default: return qsTr("Operation diagnostic")
         }

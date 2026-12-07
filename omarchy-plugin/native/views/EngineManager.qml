@@ -1,0 +1,155 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls as Controls
+import qs.Commons as Commons
+import qs.Ui as Ui
+import "../dto/TransferProgress.js" as TransferProgress
+
+ColumnLayout {
+    id:root
+    required property var bridge
+    property string selectedId:""
+    property bool confirming:false
+    property string filter:""
+    property string statusFilter:"all"
+    property bool showOperation:true
+    signal detailsOpened()
+    readonly property var selected:bridge.engines.find(e=>e.id===selectedId)
+    readonly property var filtered:bridge.engines.filter(e=>{
+        const matches=!filter||(e.name+" "+e.protocols.join(" ")).toLowerCase().includes(filter.toLowerCase())
+        const managed=e.plan?.state==="installed_verified"||e.plan?.state==="already_installed"
+        return matches&&(statusFilter==="all"||statusFilter==="managed"&&managed
+            ||statusFilter==="system"&&e.candidate_count>0
+            ||statusFilter==="available"&&e.plan?.state==="available_verified")
+    })
+    readonly property int columns:width>=720?3:width>=360?2:1
+    function stageLabel(stage) {
+        switch(stage){case "verifying":return qsTr("Verify signed bundle");case "installing":return qsTr("Publish verified files");case "installed":return qsTr("Files installed");default:return qsTr("Check installed version")}
+    }
+    Connections {
+        target:root.bridge
+        function onEnginesChanged(){root.confirming=false}
+        function onOutcomeChanged(){if(root.bridge.outcome==="running")root.showOperation=true}
+    }
+    RowLayout {
+        Layout.fillWidth:true
+        Text {Layout.fillWidth:true;text:qsTr("Engine Manager");color:Commons.Color.popups.text;font.bold:true;font.pixelSize:17;textFormat:Text.PlainText}
+        Ui.Button {text:qsTr("Refresh");foreground:Commons.Color.popups.text;bordered:true;enabled:!root.bridge.busy&&!root.bridge.blocked;onClicked:root.bridge.refresh()}
+    }
+    Text {
+        Layout.fillWidth:true
+        text:qsTr("Optional engines · no automatic downloads. File discovery is not connection readiness.")
+        color:Commons.Color.popups.text;opacity:0.75;wrapMode:Text.Wrap;textFormat:Text.PlainText
+    }
+    Controls.TextField {
+        Layout.fillWidth:true
+        placeholderText:qsTr("Find an engine or protocol")
+        text:root.filter;onTextEdited:root.filter=text
+        color:Commons.Color.popups.text
+        placeholderTextColor:Qt.rgba(color.r,color.g,color.b,0.65)
+        background:Rectangle {radius:8;color:Qt.rgba(Commons.Color.popups.text.r,Commons.Color.popups.text.g,Commons.Color.popups.text.b,0.06);border.color:Qt.rgba(Commons.Color.popups.text.r,Commons.Color.popups.text.g,Commons.Color.popups.text.b,0.2)}
+    }
+    Controls.ComboBox {
+        Layout.fillWidth:true
+        model:[qsTr("All engines"),qsTr("Managed versions"),qsTr("System candidates"),qsTr("Available releases")]
+        currentIndex:["all","managed","system","available"].indexOf(root.statusFilter)
+        onActivated:root.statusFilter=["all","managed","system","available"][currentIndex]
+        palette.button:Commons.Color.popups.background
+        palette.buttonText:Commons.Color.popups.text
+        palette.base:Commons.Color.popups.background
+        palette.text:Commons.Color.popups.text
+        palette.window:Commons.Color.popups.background
+    }
+    Text {
+        Layout.fillWidth:true;visible:!!root.bridge.catalogError||root.bridge.engines.length===0
+        text:root.bridge.catalogError?qsTr("Catalog unavailable: %1").arg(root.bridge.catalogError):root.bridge.busy?qsTr("Inspecting engines…"):qsTr("Refresh to inspect engine candidates.")
+        color:Commons.Color.popups.text;wrapMode:Text.Wrap;textFormat:Text.PlainText
+    }
+    ColumnLayout {
+        Layout.fillWidth:true;visible:!!root.selected
+        RowLayout {
+            Layout.fillWidth:true
+            Text {Layout.fillWidth:true;text:root.selected?.name??"";color:Commons.Color.popups.text;font.bold:true;textFormat:Text.PlainText;wrapMode:Text.Wrap}
+            Ui.Button {text:qsTr("Close details");foreground:Commons.Color.popups.text;bordered:true;onClicked:{root.selectedId="";root.confirming=false}}
+        }
+        Text {
+            Layout.fillWidth:true
+            text:qsTr("Detected candidates: %1 · Package: %2").arg(root.selected?.candidate_count??0).arg(root.selected?.package??qsTr("Unknown"))
+            color:Commons.Color.popups.text;textFormat:Text.PlainText;wrapMode:Text.Wrap
+        }
+        Text {
+            Layout.fillWidth:true
+            text:root.selected?.plan?qsTr("Signed local release %1 · %2").arg(root.selected.plan.version).arg(TransferProgress.formatBytes(root.selected.plan.verified_size??0)):
+                qsTr("Managed release unavailable (%1)").arg(root.selected?.detail??"UNKNOWN")
+            color:Commons.Color.popups.text;textFormat:Text.PlainText;wrapMode:Text.Wrap
+        }
+        Text {
+            Layout.fillWidth:true
+            text:qsTr("Installing files does not activate the engine. Existing system packages remain unchanged.")
+            color:Commons.Color.popups.text;opacity:0.8;textFormat:Text.PlainText;wrapMode:Text.Wrap
+        }
+        Ui.Button {
+            Layout.fillWidth:true
+            visible:root.selected?.plan?.state==="available_verified"&&!root.confirming
+            text:qsTr("Install signed release…")
+            foreground:Commons.Color.popups.text;bordered:true
+            enabled:!root.bridge.busy&&!root.bridge.blocked
+            onClicked:root.confirming=true
+        }
+        Text {
+            Layout.fillWidth:true;visible:root.confirming
+            text:qsTr("Confirm installation of %1 %2 into RoxiProxy's private version store?").arg(root.selected?.name??"").arg(root.selected?.plan?.version??"")
+            color:Commons.Color.popups.text;textFormat:Text.PlainText;wrapMode:Text.Wrap
+        }
+        RowLayout {
+            Layout.fillWidth:true;visible:root.confirming
+            Ui.Button {Layout.fillWidth:true;text:qsTr("Cancel");foreground:Commons.Color.popups.text;bordered:true;onClicked:root.confirming=false}
+            Ui.Button {Layout.fillWidth:true;text:qsTr("Confirm");foreground:Commons.Color.popups.text;bordered:true;enabled:!root.bridge.busy&&!root.bridge.blocked;onClicked:{root.confirming=false;root.bridge.install(root.selectedId,true)}}
+        }
+    }
+    Ui.Button {
+        Layout.fillWidth:true
+        visible:root.bridge.outcome!==""&&!["running","verifying_status"].includes(root.bridge.outcome)
+        text:root.showOperation?qsTr("Hide last installation"):qsTr("View last installation")
+        foreground:Commons.Color.popups.text;bordered:true
+        onClicked:root.showOperation=!root.showOperation
+    }
+    InstallerProgressCard {
+        id:progressCard
+        Layout.fillWidth:true
+        visible:root.bridge.outcome!==""&&(root.showOperation||operationActive)
+        heading:qsTr("Engine · %1").arg(root.bridge.targetId)
+        subtitle:qsTr("Signed local release %1").arg(root.bridge.targetVersion)
+        outcome:root.bridge.outcome
+        operationActive:["running","verifying_status"].includes(outcome)
+        elapsedSeconds:root.bridge.elapsed
+        entries:root.bridge.logs
+        stages:[
+            {label:root.stageLabel("verifying"),status:root.bridge.phases.length>=2?"done":outcome==="running"?"running":outcome==="failed"?"failed":"unreported"},
+            {label:root.stageLabel("installing"),status:root.bridge.phases.length>=3?"done":outcome==="running"&&root.bridge.phases.length===2?"running":outcome==="failed"&&root.bridge.phases.length===2?"failed":operationActive?"pending":"unreported"},
+            {label:qsTr("Reverify installed files"),status:outcome==="confirmed"?"done":outcome==="verifying_status"?"running":outcome==="unverified"?"failed":operationActive?"pending":"unreported"}
+        ]
+        summary:outcome==="confirmed"?qsTr("Signed files verified. Engine is not started."):outcome==="failed"?qsTr("Installation failed (%1). Review refreshed catalog.").arg(root.bridge.operationError):outcome==="unverified"?qsTr("Installed version could not be independently confirmed."):qsTr("Do not exit or reload the shell during installation.")
+    }
+    GridLayout {
+        Layout.fillWidth:true
+        columns:root.columns
+        columnSpacing:8;rowSpacing:8
+        Repeater {
+            model:root.filtered
+            delegate:EngineTile {
+                required property var modelData
+                entry:modelData
+                Layout.fillWidth:true
+                Layout.preferredWidth:Math.max(1,(root.width-(root.columns-1)*8)/root.columns)
+                Layout.minimumWidth:0
+                Layout.fillHeight:true
+                motionEnabled:progressCard.motionEnabled
+                selected:root.selectedId===entry.id
+                operationActive:root.bridge.targetId===entry.id&&["running","verifying_status"].includes(root.bridge.outcome)
+                operationStage:root.stageLabel(root.bridge.phases.slice(-1)[0])
+                onActivated:{root.selectedId=entry.id;root.confirming=false;root.detailsOpened()}
+            }
+        }
+    }
+}

@@ -61,7 +61,10 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 
 ## RP-04 — provider abstraction and parity [P0, IN PROGRESS]
 - RP-04A [DONE: development foundation]: typed engine/provider registry (9/19), fail-closed capability and adapter contract, read-only candidate/package inventory CLI, transactional SQLite profile repository with stable IDs/revisions and authenticated encrypted credentials. 12 new tests, actual host inventory, signed installer regressions passed. Full adapter, IPC, profile/import and storage lifecycle acceptance continue in RP-04B/C/D. See PROVIDER_REGISTRY.md.
-- RP-04B [NEXT]: engine lifecycle, concurrent instances, dynamic endpoints, readiness, crash/restart and ownership; optional per-engine verified installation and responsive Engine Manager Tile catalog (ENGINE_MANAGER.md). Reuse shared installer progress and Log Viewer on Engine Tiles (INSTALLER_EXPERIENCE.md).
+- RP-04B [PARTIAL]: engine acquisition, Tile catalog and independent instance lifecycle; see ENGINE_MANAGER.md and INSTALLER_EXPERIENCE.md.
+  - RP-04B.01 [DONE: signed local acquisition and graphical development]: optional separately signed sing-box/Xray single-binary version storage, consented atomic no-replace publication, shared read-only catalog, responsive Engine Manager Tiles and shared progress/log view. 7 new Rust tests, actual signed CLI fixture and real QML-to-installer fixture acceptance, two offscreen renders and 27 native regressions passed. See ENGINE_INSTALLATION.md.
+  - RP-04B.02 [NEXT]: daemon-owned version leases, independent instance/process supervision, single-flight startup, dynamic endpoints, verified readiness, bounded restart, stop isolation, crash cleanup and versioned IPC.
+  - RP-04B.03: verified online acquisition/catalog, real version probes, version selection, dependency-safe update/repair/rollback/uninstall, durable engine telemetry/history and Tile Manage UI. Production pins and distribution remain RP-08.
 - RP-04C: baseline proxy adapters (F-024).
 - RP-04D: profiles/groups, dependency-aware import, preview and transactional reimport.
 - RP-04E: subscription lifecycle and preservation of references.

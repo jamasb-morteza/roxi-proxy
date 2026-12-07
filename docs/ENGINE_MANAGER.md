@@ -1,6 +1,6 @@
 # Engine Manager — implementation design (RP-04A/B/C, P0)
 
-Status: RP-04A development registry and read-only discovery implemented (PROVIDER_REGISTRY.md); engine installation and Tile UI remain RP-04B. Keep separate from RP-03 Core service management. User-approved UI requirement: **Tile-based engine catalog**, not a list/table as the default presentation.
+Status: RP-04A registry and read-only discovery implemented (PROVIDER_REGISTRY.md); RP-04B.01 signed local installation and responsive Tile UI development implemented (ENGINE_INSTALLATION.md). Runtime, online acquisition and full version management remain open. Keep separate from RP-03 Core service management. User-approved UI requirement: **Tile-based engine catalog**, not a list/table as the default presentation.
 
 ## Catalog layout
 Use a responsive grid of independent reusable EngineTile components (two or more columns when panel width permits, one column on narrow layouts). Compact uniform cards, Omarchy native theme colors, clear spacing, engine icon/name, short description, supported protocols/capability summary, detected installed version or unavailable state, and an explicit primary Install/Manage action. Show status and errors in text as well as color; keep tile state stable during refresh. Distinguish built-in/native providers (such as basic SOCKS/HTTP), external engines and OS-provided capabilities; do not offer a fake binary installation for a native provider. Search/filter by installed/available/attention and engine capability; installed and available engines may be separate groups of the same tile grid. Provide a details view or expanded tile for advanced controls without overcrowding the catalog.
@@ -23,3 +23,5 @@ Acceptance: responsive tile layout at narrow/wide sizes, actual detected install
 Each engine tile shows its real operation progress and opens the reusable installation card with optional sanitized Log Viewer. Match Core and Plugin installation visual language, measured download data and safe terminal presentation; INSTALLER_EXPERIENCE.md is a P0 acceptance requirement.
 
 RP-03.UX01B implements measured per-file download telemetry and private bounded operation history with manual status refresh and fresh-process restoration. See INSTALLER_TELEMETRY.md for contract, evidence and remaining release gates.
+
+RP-04B.01: nine actual catalog tiles, fixed signed local sing-box/Xray installation, independent post-install verification, filters and reusable InstallerProgressCard/Log Viewer. Actual engine instances, online signed acquisition, dependency-safe version management and full host acceptance remain RP-04B.02/.03 and RP-04C.

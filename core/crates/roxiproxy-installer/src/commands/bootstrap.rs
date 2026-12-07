@@ -9,6 +9,34 @@ pub struct BootstrapArgs {
 }
 #[derive(Subcommand)]
 pub enum BootstrapCommand {
+    EngineCatalog {
+        #[arg(long)]
+        bundle: PathBuf,
+    },
+    EnginePlan {
+        #[arg(value_enum)]
+        engine: EngineChoice,
+        #[arg(long)]
+        version: String,
+        #[arg(long)]
+        bundle: PathBuf,
+    },
+    EngineStatus {
+        #[arg(value_enum)]
+        engine: EngineChoice,
+        #[arg(long)]
+        version: String,
+    },
+    EngineInstall {
+        #[arg(value_enum)]
+        engine: EngineChoice,
+        #[arg(long)]
+        version: String,
+        #[arg(long)]
+        bundle: PathBuf,
+        #[arg(long)]
+        consent: bool,
+    },
     Status {
         #[arg(long)]
         bundle: Option<PathBuf>,
@@ -62,4 +90,18 @@ pub enum ServiceAction {
     Restart,
     Enable,
     Disable,
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+pub enum EngineChoice {
+    SingBox,
+    Xray,
+}
+impl From<EngineChoice> for roxiproxy_release::models::EngineKind {
+    fn from(value: EngineChoice) -> Self {
+        match value {
+            EngineChoice::SingBox => Self::SingBox,
+            EngineChoice::Xray => Self::Xray,
+        }
+    }
 }

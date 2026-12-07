@@ -83,6 +83,46 @@ async fn execute(
     let paths = AppPaths::discover()?;
     let install = InstallPaths::discover(&paths);
     match args.command {
+        BootstrapCommand::EngineCatalog { bundle } => Ok(serde_json::json!(
+            roxiproxy_installer::engines::actions::engine_catalog(&paths, &bundle).await
+        )),
+        BootstrapCommand::EnginePlan {
+            engine,
+            version,
+            bundle,
+        } => {
+            use roxiproxy_installer::engines::{actions::plan_engine, models::engine_policy};
+            Ok(serde_json::json!(plan_engine(
+                &paths.providers_dir(),
+                &bundle,
+                &engine_policy(engine.into(), &version)?
+            )?))
+        }
+        BootstrapCommand::EngineStatus { engine, version } => {
+            use roxiproxy_installer::engines::{actions::inspect_engine, models::engine_policy};
+            Ok(serde_json::json!(inspect_engine(
+                &paths.providers_dir(),
+                &engine_policy(engine.into(), &version)?
+            )?))
+        }
+        BootstrapCommand::EngineInstall {
+            engine,
+            version,
+            bundle,
+            consent,
+        } => {
+            use roxiproxy_installer::engines::{actions::install_engine, models::engine_policy};
+            if !consent {
+                return Err(InstallError::ConsentRequired);
+            }
+            Ok(serde_json::json!(install_engine(
+                &paths.providers_dir(),
+                &bundle,
+                &engine_policy(engine.into(), &version)?,
+                consent,
+                |stage| emit_diagnostic(serde_json::json!({"engine_stage":stage}))
+            )?))
+        }
         BootstrapCommand::Service { operation, consent } => {
             if !consent {
                 return Err(InstallError::ConsentRequired);

@@ -125,6 +125,7 @@ BarWidget {
     deletionPopover.close(); addAppPopover.close()
     if (root.opened) {
       if (root.activeTab === 4) nativeCore.refresh()
+      else if (root.activeTab === 3) nativeEngines.refresh()
       else if (root.legacyRefreshNeeded && !worker.running) {
         root.legacyRefreshNeeded = false
         root.invoke("list", [])
@@ -198,6 +199,7 @@ BarWidget {
     panel.open = true
     legacyRefreshNeeded = root.activeTab === 4
     if (legacyRefreshNeeded) nativeCore.refresh()
+    else if (root.activeTab === 3) nativeEngines.refresh()
     else invoke("list", [])
   }
   function invoke(action, args, input) {
@@ -212,7 +214,8 @@ BarWidget {
     invoke(action, [app.currentValue, profile.currentValue, electron.value])
   }
 
-  NativeHandlers.CoreBridge { id: nativeCore }
+  NativeHandlers.CoreBridge { id: nativeCore; externalBusy: nativeEngines.busy }
+  NativeHandlers.EngineBridge { id: nativeEngines; blocked: nativeCore.localBusy || worker.running }
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
@@ -1470,11 +1473,35 @@ BarWidget {
           }
         }
       }
-      ColumnLayout {
+      Controls.ScrollView {
+        id: engineScroll
         Layout.fillWidth: true
-        Layout.preferredHeight: Style.space(460)
-        spacing: Style.space(14)
+        Layout.preferredHeight: Math.min(engineBody.implicitHeight,
+          Math.max(Style.space(180), Math.min(Style.space(660), (panel.screen?.height ?? 900) - Style.space(200))))
         visible: root.activeTab === 3
+        contentWidth: availableWidth
+        contentHeight: engineBody.implicitHeight
+        clip: true
+        Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
+        ColumnLayout {
+        id: engineBody
+        width: engineScroll.availableWidth
+        spacing: Style.space(14)
+        NativeViews.EngineManager {
+          Layout.fillWidth: true
+          bridge: nativeEngines
+          onDetailsOpened: Qt.callLater(() => { if (engineScroll.contentItem) engineScroll.contentItem.contentY = 0 })
+        }
+        Action {
+          id: legacyEngineToggle
+          property bool expanded: false
+          text: expanded ? "Hide legacy engine tools" : "Legacy engine tools…"
+          onClicked: { expanded = !expanded; if (expanded && !worker.running && !nativeEngines.busy) root.invoke("list", []) }
+        }
+        ColumnLayout {
+        Layout.fillWidth: true
+        visible: legacyEngineToggle.expanded
+        spacing: Style.space(14)
         Label {
           Layout.fillWidth: true
           text: "Connection engines"
@@ -1504,13 +1531,13 @@ BarWidget {
               Action {
                 Layout.fillWidth: false
                 text: "Choose executable…"
-                enabled: !worker.running
+                enabled: !worker.running && !nativeEngines.busy
                 onClicked: root.invoke("core-choose", [modelData.engine])
               }
               Action {
                 Layout.fillWidth: false
                 text: modelData.path ? "Install system package" : "Install"
-                enabled: !worker.running
+                enabled: !worker.running && !nativeEngines.busy
                 onClicked: root.invoke("core-install", [modelData.engine])
               }
             }
@@ -1532,7 +1559,9 @@ BarWidget {
           }
         }
         Item { Layout.fillHeight: true }
-        Action { text: "Refresh installed tools"; enabled: !worker.running; onClicked: root.invoke("list", []) }
+        Action { text: "Refresh installed tools"; enabled: !worker.running && !nativeEngines.busy; onClicked: root.invoke("list", []) }
+      }
+        }
       }
       Controls.ScrollView {
         id: coreScroll

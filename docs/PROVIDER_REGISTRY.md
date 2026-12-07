@@ -31,3 +31,5 @@ Regression: 10 real native bridge scenarios passed; real signed bundled QML file
 
 ## Remaining
 RP-04A development foundation is done, not full F-003/F-020/F-021 acceptance. RP-04B next: verified managed engine releases, runtime process ownership/lifecycle and inventory IPC, reusable Tile UI with shared InstallerProgressCard/Log Viewer. RP-04C implements/test real protocol adapters and capability-specific readiness; RP-04D exposes complete profile/config CRUD/import/group schema. Further schema migrations, backup/restore and key management need explicit acceptance. No fake availability or silent direct fallback.
+
+RP-04B.01 moved fixed-name discovery and the read-only engine inventory into shared Core modules, and added separately signed local version installation and QML catalog. See ENGINE_INSTALLATION.md. Runtime adapters and IPC remain pending.

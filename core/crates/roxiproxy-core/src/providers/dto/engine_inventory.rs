@@ -1,6 +1,6 @@
-use crate::dto::BinaryCandidate;
-use roxiproxy_core::providers::dto::Catalog;
-use roxiproxy_core::providers::models::EngineId;
+use crate::paths::dto::BinaryCandidate;
+use crate::providers::dto::Catalog;
+use crate::providers::models::EngineId;
 use serde::Serialize;
 
 #[derive(Debug, Serialize)]
