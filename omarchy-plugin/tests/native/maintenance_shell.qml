@@ -36,6 +36,13 @@ ShellRoot {
             } else if (root.step === 2 && operation === "status") {
                 if (maintenanceOutcome !== root.expected)
                     return root.fail("unexpected outcome " + maintenanceOutcome + " " + maintenanceError)
+                if (maintenanceLogs.length < 2 || maintenanceLogs[0].code !== "MAINTENANCE_CONSENT_ACCEPTED" || maintenanceElapsed < 0)
+                    return root.fail("maintenance diagnostics missing")
+                const last = maintenanceLogs[maintenanceLogs.length-1]
+                const expectedCode = root.expected === "confirmed" ? "MAINTENANCE_CONFIRMED"
+                    : root.expected === "unverified" ? "MAINTENANCE_UNVERIFIED" : "STATUS_RECHECK_COMPLETE"
+                if (last.code !== expectedCode)
+                    return root.fail("unexpected maintenance diagnostics " + JSON.stringify(maintenanceLogs))
                 console.log("ROXI_PASS " + root.action + " " + maintenanceOutcome)
                 Qt.quit()
             }

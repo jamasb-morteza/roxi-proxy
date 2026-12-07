@@ -1534,10 +1534,21 @@ BarWidget {
         Item { Layout.fillHeight: true }
         Action { text: "Refresh installed tools"; enabled: !worker.running; onClicked: root.invoke("list", []) }
       }
-      NativeViews.CoreStatus {
+      Controls.ScrollView {
+        id: coreScroll
         Layout.fillWidth: true
+        Layout.preferredHeight: Math.min(coreStatus.implicitHeight,
+          Math.max(Style.space(180), Math.min(Style.space(660), (panel.screen?.height ?? 900) - Style.space(200))))
         visible: root.activeTab === 4
-        bridge: nativeCore
+        contentWidth: availableWidth
+        contentHeight: coreStatus.implicitHeight
+        clip: true
+        Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
+        NativeViews.CoreStatus {
+          id: coreStatus
+          width: coreScroll.availableWidth
+          bridge: nativeCore
+        }
       }
       Label {
         Layout.fillWidth: true

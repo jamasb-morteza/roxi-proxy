@@ -57,6 +57,25 @@ ShellRoot {
                 if (JSON.stringify(root.observed) !== JSON.stringify(expected) || !root.hiddenDuringInstall
                     || installationOutcome !== (root.expectedSuccess ? "ready" : "failed"))
                     return root.fail("invalid progress " + JSON.stringify(root.observed) + " " + installationOutcome)
+                const expectedLogs = ["INSTALL_CONSENT_ACCEPTED", ...expected]
+                if (root.expectedSuccess) expectedLogs.push("INSTALL_RESULT_RECHECK_REQUIRED", "IPC_READINESS_CONFIRMED")
+                else expectedLogs.push("SERVICE_NOT_READY", "STATUS_RECHECK_COMPLETE")
+                if (JSON.stringify(installationLogs.map(e => e.code)) !== JSON.stringify(expectedLogs)
+                    || installationElapsed < 0 || progressView.determinate)
+                    return root.fail("unexpected diagnostic log " + JSON.stringify(installationLogs))
+                if (progressView.completed !== (root.expectedSuccess ? 7 : 4))
+                    return root.fail("incorrect completed stage count " + progressView.completed)
+                progressView.logViewer.expanded = true
+                progressView.logViewer.following = false
+                progressView.logViewer.severity = root.expectedSuccess ? "success" : "error"
+                if (progressView.logViewer.filtered.length !== 1)
+                    return root.fail("severity filter")
+                progressView.logViewer.query = root.expectedSuccess ? "readiness" : "service_not_ready"
+                if (progressView.logViewer.filtered.length !== 1 || progressView.logViewer.diagnosticText.includes("arbitrary stderr"))
+                    return root.fail("search or log redaction")
+                progressView.logViewer.query = "no-matching-diagnostic"
+                if (progressView.logViewer.filtered.length !== 0 || progressView.logViewer.following)
+                    return root.fail("empty filter or paused follow")
                 console.log("ROXI_PASS stages " + JSON.stringify(root.observed) + " " + root.expectedSource + " " + JSON.stringify(report))
                 Qt.quit()
             }

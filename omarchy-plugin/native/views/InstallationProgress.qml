@@ -1,13 +1,21 @@
 import QtQuick
-import QtQuick.Layouts
-import QtQuick.Controls as Controls
-import qs.Commons as Commons
 
-ColumnLayout {
+InstallerProgressCard {
     id: root
     required property var bridge
     visible: bridge.installationOutcome !== ""
-    spacing: 5
+    heading: qsTr("RoxiProxy Core · Installation")
+    subtitle: qsTr("Release %1 · %2").arg(bridge.attemptedVersion).arg(
+        bridge.attemptedSource === "bundled" ? qsTr("Bundled release") : qsTr("Online acquisition"))
+    operationActive: bridge.installationOutcome === "running" || bridge.installationOutcome === "verifying_status"
+    outcome: bridge.installationOutcome
+    entries: bridge.installationLogs
+    elapsedSeconds: bridge.installationElapsed
+    stages: labels.map((label, index) => ({label: label, status: rowStatus(index)}))
+    summary: operationActive
+        ? qsTr("You may close this panel. Do not exit or reload the shell during installation.")
+        : outcome === "ready" ? qsTr("Verified readiness at completion. Unreported stages were not independently observed.")
+        : qsTr("Installation did not finish with verified readiness. Review refreshed Core status.")
 
     readonly property var labels: [
         qsTr("Check existing Core"),
@@ -20,64 +28,23 @@ ColumnLayout {
         qsTr("Enable startup at login"),
         qsTr("Refresh Core status")
     ]
-    readonly property int index: bridge.progress.index
-    readonly property bool inFlight: bridge.installationOutcome === "running"
-        || bridge.installationOutcome === "verifying_status"
-    // A stage event announces entry, not completion. "installed" marks file completion.
-    readonly property int currentRow: index < 0 ? 0 : index < 4 ? index
-        : index < 7 ? index - 1 : 6
     function completedRow(row) {
+        const index = bridge.progress.index
         if (row === 0) return index >= 1
         if (row === 1) return index >= 2
         if (row === 2) return index >= 3
         if (row === 3) return index >= 4
         if (row === 4) return index >= 6
         if (row === 5) return index >= 7
-        return bridge.installationOutcome === "ready"
+        return outcome === "ready"
     }
-
-    Text {
-        Layout.fillWidth: true
-        text: qsTr("Installation · %1").arg(root.bridge.attemptedVersion)
-        textFormat: Text.PlainText
-        color: Commons.Color.popups.text
-        font.bold: true
-    }
-    Controls.ProgressBar {
-        Layout.fillWidth: true
-        visible: root.inFlight
-        indeterminate: true
-    }
-    Repeater {
-        model: root.labels
-        delegate: RowLayout {
-            required property int index
-            required property string modelData
-            Layout.fillWidth: true
-            Text {
-                text: root.completedRow(index) ? "✓" :
-                    root.currentRow === index && root.inFlight ? "…" : "○"
-                color: Commons.Color.popups.text
-                opacity: root.completedRow(index) || root.currentRow === index ? 1 : 0.45
-                textFormat: Text.PlainText
-            }
-            Text {
-                Layout.fillWidth: true
-                text: modelData
-                textFormat: Text.PlainText
-                color: Commons.Color.popups.text
-                opacity: root.completedRow(index) || root.currentRow === index ? 1 : 0.55
-                wrapMode: Text.Wrap
-            }
-        }
-    }
-    Text {
-        Layout.fillWidth: true
-        textFormat: Text.PlainText
-        color: Commons.Color.popups.text
-        wrapMode: Text.Wrap
-        text: root.inFlight ? qsTr("You may close this panel. Installation continues; do not reload or exit the shell during installation.")
-            : root.bridge.installationOutcome === "ready" ? qsTr("Installation finished with verified readiness. Some steps may have been skipped if an existing Core was reused.")
-            : qsTr("Installation did not finish with verified readiness. Review the refreshed Core status.")
+    function rowStatus(row) {
+        if (completedRow(row)) return "done"
+        const index = bridge.progress.index
+        const checking = outcome === "verifying_status" || outcome === "unverified"
+        const observed = checking ? row === 6 : row < 4 ? index === row : row === 4 ? index === 5 : row === 5 ? index === 6 : false
+        if (observed && operationActive) return "running"
+        if (observed && (outcome === "failed" || outcome === "unverified")) return "failed"
+        return operationActive ? "pending" : "unreported"
     }
 }

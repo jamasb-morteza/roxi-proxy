@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Controls as Controls
 import qs.Commons as Commons
 import qs.Ui as Ui
 
@@ -92,21 +91,26 @@ ColumnLayout {
             }
         }
     }
-    Controls.ProgressBar {
-        Layout.fillWidth: true
-        visible: root.bridge.maintaining || root.bridge.maintenanceOutcome === "verifying_status"
-        indeterminate: true
-    }
-    Text {
+    InstallerProgressCard {
         Layout.fillWidth: true
         visible: root.bridge.maintenanceOutcome !== ""
-        text: root.bridge.maintenanceOutcome === "running" ? qsTr("Applying verified Core maintenance…")
-            : root.bridge.maintenanceOutcome === "verifying_status" ? qsTr("Checking version and service readiness…")
-            : root.bridge.maintenanceOutcome === "confirmed" ? qsTr("Maintenance confirmed by IPC and service status.")
-            : root.bridge.maintenanceOutcome === "failed" ? qsTr("Maintenance failed (%1). Review refreshed status.").arg(root.bridge.maintenanceError)
+        heading: qsTr("Core · %1").arg(root.label(root.bridge.maintenanceAction))
+        subtitle: qsTr("Target release %1").arg(root.bridge.maintenanceTarget)
+        outcome: root.bridge.maintenanceOutcome
+        operationActive: outcome === "running" || outcome === "verifying_status"
+        elapsedSeconds: root.bridge.maintenanceElapsed
+        entries: root.bridge.maintenanceLogs
+        stages: [
+            {label: qsTr("Apply verified maintenance"), status: outcome === "running" ? "running"
+                : outcome === "failed" ? "failed" : "done"},
+            {label: qsTr("Confirm version and IPC"), status: outcome === "verifying_status" ? "running"
+                : outcome === "confirmed" ? "done" : outcome === "unverified" ? "failed"
+                : outcome === "running" ? "pending" : "unreported"}
+        ]
+        summary: outcome === "running" ? qsTr("Applying verified Core maintenance…")
+            : outcome === "verifying_status" ? qsTr("Checking version and service readiness…")
+            : outcome === "confirmed" ? qsTr("Maintenance confirmed by IPC and service status.")
+            : outcome === "failed" ? qsTr("Maintenance failed (%1). Review refreshed status.").arg(root.bridge.maintenanceError)
             : qsTr("Maintenance result could not be independently confirmed.")
-        color: Commons.Color.popups.text
-        textFormat: Text.PlainText
-        wrapMode: Text.Wrap
     }
 }
