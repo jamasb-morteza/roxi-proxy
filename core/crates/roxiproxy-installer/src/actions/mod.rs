@@ -4,3 +4,7 @@ mod bootstrap_install;
 mod discover_bootstrap;
 pub use bootstrap_install::{bootstrap_install, bootstrap_install_with_progress};
 pub use discover_bootstrap::discover_bootstrap;
+mod manage_service;
+pub use manage_service::manage_service;
+mod activate_version;
+pub use activate_version::{ActivationOperation, activate_version};

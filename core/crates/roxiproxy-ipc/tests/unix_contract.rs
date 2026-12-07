@@ -262,3 +262,28 @@ async fn missing_socket_does_not_report_success() {
         Err(IpcError::Io(_))
     ));
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn service_probe_binds_peer_to_expected_pid() {
+    use roxiproxy_ipc::adapters::probe_service;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("core.sock");
+    let listener = UnixListener::bind(&path).unwrap();
+    let task = tokio::spawn(async move {
+        for _ in 0..2 {
+            let (stream, _) = listener.accept().await.unwrap();
+            let _ = serve_connection(stream, LIMIT).await;
+        }
+    });
+    assert!(
+        probe_service(&path, LIMIT, std::process::id())
+            .await
+            .is_ok()
+    );
+    assert!(matches!(
+        probe_service(&path, LIMIT, 0).await,
+        Err(IpcError::UnauthorizedPeer)
+    ));
+    task.await.unwrap();
+}

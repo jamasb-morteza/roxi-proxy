@@ -10,9 +10,36 @@ use tokio::{net::UnixStream, time::timeout};
 /// Connect, authenticate peer, negotiate and ping under one overall deadline.
 /// Success proves this IPC exchange, not routing or internet health.
 pub async fn probe(path: &Path, deadline: Duration) -> Result<NegotiatedPeer, IpcError> {
+    probe_with_pid(path, deadline, None).await
+}
+
+/// Additionally bind the IPC peer to a known Linux service process.
+#[cfg(target_os = "linux")]
+pub async fn probe_service(
+    path: &Path,
+    deadline: Duration,
+    pid: u32,
+) -> Result<NegotiatedPeer, IpcError> {
+    probe_with_pid(path, deadline, Some(pid)).await
+}
+
+async fn probe_with_pid(
+    path: &Path,
+    deadline: Duration,
+    pid: Option<u32>,
+) -> Result<NegotiatedPeer, IpcError> {
     timeout(deadline, async {
         let (mut stream, peer) =
             connect(path, PROTOCOL_VERSION, EVENT_PROTOCOL_VERSION, deadline).await?;
+        if let Some(pid) = pid
+            && stream
+                .peer_cred()?
+                .pid()
+                .and_then(|p| u32::try_from(p).ok())
+                != Some(pid)
+        {
+            return Err(IpcError::UnauthorizedPeer);
+        }
         let request = Request {
             id: 2,
             version: peer.version,

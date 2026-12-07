@@ -6,3 +6,6 @@ pub use install_lock::InstallLock;
 pub use version_storage::{stage_version, validate_version};
 mod download;
 pub use download::fetch_payload;
+mod activation;
+pub mod systemd;
+pub use activation::{repair_version, switch_current};

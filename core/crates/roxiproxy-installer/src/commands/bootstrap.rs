@@ -10,6 +10,30 @@ pub struct BootstrapArgs {
 #[derive(Subcommand)]
 pub enum BootstrapCommand {
     Status,
+    Update {
+        #[arg(long)]
+        bundle: PathBuf,
+        #[arg(long)]
+        consent: bool,
+    },
+    Repair {
+        #[arg(long)]
+        bundle: PathBuf,
+        #[arg(long)]
+        consent: bool,
+    },
+    Rollback {
+        #[arg(long)]
+        version: String,
+        #[arg(long)]
+        consent: bool,
+    },
+    Service {
+        #[arg(value_enum)]
+        operation: ServiceAction,
+        #[arg(long)]
+        consent: bool,
+    },
     Install {
         #[arg(long)]
         bundle: PathBuf,
@@ -18,4 +42,11 @@ pub enum BootstrapCommand {
         #[arg(long)]
         offline: bool,
     },
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+pub enum ServiceAction {
+    Start,
+    Stop,
+    Restart,
 }

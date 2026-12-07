@@ -1,0 +1,219 @@
+use crate::{
+    adapters::{ensure_directory, sync_dir},
+    errors::InstallError,
+};
+use roxiproxy_core::paths::AppPaths;
+use std::{
+    fs,
+    io::{ErrorKind, Write},
+    os::unix::fs::MetadataExt,
+    path::Path,
+    time::Duration,
+};
+use tokio::{process::Command, time::timeout};
+
+const UNIT: &str = "roxiproxy.service";
+
+#[derive(Debug)]
+pub struct ServiceState {
+    pub load: String,
+    pub active: String,
+    pub fragment: String,
+    pub dropins: String,
+    pub reload: String,
+    pub pid: u32,
+}
+
+pub fn render_unit(paths: &AppPaths) -> Result<String, InstallError> {
+    fn safe(path: &Path) -> Result<&str, InstallError> {
+        path.to_str()
+            .filter(|s| {
+                path.is_absolute()
+                    && s.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
+                    && !path
+                        .components()
+                        .any(|c| matches!(c, std::path::Component::ParentDir))
+            })
+            .ok_or(InstallError::InvalidPaths)
+    }
+    let bin = paths.bin_dir().join("roxiproxy-daemon");
+    let home = paths
+        .bin_dir()
+        .parent()
+        .and_then(Path::parent)
+        .ok_or(InstallError::InvalidPaths)?;
+    let config = paths
+        .config_dir()
+        .parent()
+        .ok_or(InstallError::InvalidPaths)?;
+    let data = paths
+        .data_dir()
+        .parent()
+        .ok_or(InstallError::InvalidPaths)?;
+    let runtime = paths
+        .runtime_dir()?
+        .parent()
+        .ok_or(InstallError::InvalidPaths)?;
+    let state = paths
+        .state_dir()
+        .parent()
+        .ok_or(InstallError::InvalidPaths)?;
+    let cache = paths
+        .cache_dir()
+        .parent()
+        .ok_or(InstallError::InvalidPaths)?;
+    Ok(format!(
+        "# RoxiProxy managed user unit v1\n[Unit]\nDescription=RoxiProxy Core daemon\nStartLimitIntervalSec=60\nStartLimitBurst=3\n\n[Service]\nType=simple\nExecStart={}\nEnvironment=HOME={}\nEnvironment=XDG_CONFIG_HOME={}\nEnvironment=XDG_DATA_HOME={}\nEnvironment=XDG_RUNTIME_DIR={}\nEnvironment=XDG_STATE_HOME={}\nEnvironment=XDG_CACHE_HOME={}\nRestart=on-failure\nRestartSec=2s\nTimeoutStopSec=5s\nNoNewPrivileges=yes\nUMask=0077\n\n[Install]\nWantedBy=default.target\n",
+        safe(&bin)?,
+        safe(home)?,
+        safe(config)?,
+        safe(data)?,
+        safe(runtime)?,
+        safe(state)?,
+        safe(cache)?
+    ))
+}
+
+pub fn unit_matches(path: &Path, expected: &str) -> Result<bool, InstallError> {
+    match fs::symlink_metadata(path) {
+        Ok(meta)
+            if meta.is_file()
+                && meta.uid() == rustix::process::geteuid().as_raw()
+                && meta.nlink() == 1
+                && meta.mode() & 0o022 == 0 =>
+        {
+            if roxiproxy_release::adapters::read_bounded(path, 16_384)? != expected.as_bytes() {
+                return Err(InstallError::ServiceConflict);
+            }
+            Ok(true)
+        }
+        Ok(_) => Err(InstallError::ServiceConflict),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+
+pub fn create_unit(path: &Path, content: &str) -> Result<bool, InstallError> {
+    let dir = path.parent().ok_or(InstallError::InvalidPaths)?;
+    ensure_directory(dir)?;
+    if unit_matches(path, content)? {
+        return Ok(false);
+    }
+    let mut file = tempfile::NamedTempFile::new_in(dir)?;
+    file.write_all(content.as_bytes())?;
+    file.as_file().sync_all()?;
+    file.persist_noclobber(path)
+        .map_err(|e| InstallError::Io(e.error))?;
+    sync_dir(dir)?;
+    Ok(true)
+}
+
+async fn systemctl(args: &[&str]) -> Result<String, InstallError> {
+    let out = timeout(
+        Duration::from_secs(15),
+        Command::new("/usr/bin/systemctl")
+            .arg("--user")
+            .arg("--no-pager")
+            .args(args)
+            .env("LC_ALL", "C")
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await
+    .map_err(|_| InstallError::ServiceCommand)?
+    .map_err(|_| InstallError::ServiceCommand)?;
+    if !out.status.success() || out.stdout.len() > 32768 {
+        return Err(InstallError::ServiceCommand);
+    }
+    String::from_utf8(out.stdout).map_err(|_| InstallError::ServiceCommand)
+}
+
+pub async fn inspect_service() -> Result<ServiceState, InstallError> {
+    let text = systemctl(&[
+        "show",
+        UNIT,
+        "-p",
+        "LoadState",
+        "-p",
+        "ActiveState",
+        "-p",
+        "FragmentPath",
+        "-p",
+        "DropInPaths",
+        "-p",
+        "MainPID",
+        "-p",
+        "NeedDaemonReload",
+    ])
+    .await?;
+    parse_state(&text)
+}
+
+fn parse_state(text: &str) -> Result<ServiceState, InstallError> {
+    let map: std::collections::HashMap<_, _> = text
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .collect();
+    let get = |key| map.get(key).copied().ok_or(InstallError::ServiceCommand);
+    Ok(ServiceState {
+        load: get("LoadState")?.into(),
+        active: get("ActiveState")?.into(),
+        fragment: get("FragmentPath")?.into(),
+        dropins: get("DropInPaths")?.into(),
+        reload: get("NeedDaemonReload")?.into(),
+        pid: get("MainPID")?
+            .parse()
+            .map_err(|_| InstallError::ServiceCommand)?,
+    })
+}
+
+impl ServiceState {
+    pub fn require_owned(&self, path: &Path) -> Result<(), InstallError> {
+        if self.load != "loaded"
+            || Path::new(&self.fragment) != path
+            || !self.dropins.is_empty()
+            || self.reload != "no"
+        {
+            return Err(InstallError::ServiceConflict);
+        }
+        Ok(())
+    }
+    pub fn absent(&self) -> bool {
+        self.load == "not-found"
+            && self.active == "inactive"
+            && self.fragment.is_empty()
+            && self.dropins.is_empty()
+            && self.pid == 0
+    }
+}
+
+pub async fn reload_manager() -> Result<(), InstallError> {
+    systemctl(&["daemon-reload"]).await.map(|_| ())
+}
+pub async fn start_service() -> Result<(), InstallError> {
+    systemctl(&["start", UNIT]).await.map(|_| ())
+}
+pub async fn stop_service() -> Result<(), InstallError> {
+    systemctl(&["stop", UNIT]).await.map(|_| ())
+}
+
+pub async fn enable_service() -> Result<(), InstallError> {
+    systemctl(&["enable", UNIT]).await.map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn foreign_and_overridden_units_rejected() {
+        let state = parse_state("LoadState=loaded\nActiveState=active\nFragmentPath=/etc/systemd/user/roxiproxy.service\nDropInPaths=\nMainPID=5\nNeedDaemonReload=no\n").unwrap();
+        assert!(
+            state
+                .require_owned(Path::new("/home/u/.config/systemd/user/roxiproxy.service"))
+                .is_err()
+        );
+        let state = parse_state("LoadState=loaded\nActiveState=active\nFragmentPath=/home/u/unit\nDropInPaths=/home/u/override.conf\nMainPID=5\nNeedDaemonReload=no\n").unwrap();
+        assert!(state.require_owned(Path::new("/home/u/unit")).is_err());
+    }
+}

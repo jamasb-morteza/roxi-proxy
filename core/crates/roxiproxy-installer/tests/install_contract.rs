@@ -571,3 +571,174 @@ fn download_rejects_plain_http_without_request() {
     ));
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
 }
+
+#[test]
+fn managed_activation_switches_atomically_and_can_restore_pointer() {
+    use roxiproxy_installer::{
+        adapters::{stage_version, switch_current},
+        models::{active_version, verify_managed_version},
+    };
+    let f = Fixture::new();
+    let old = f.release("0.1.0");
+    f.install(&old);
+    let next = f.release("0.2.0");
+    let (_, policy) = bootstrap_fixture(&f);
+    let versions = f.paths.data.join("versions");
+    stage_version(&versions, &versions.join("0.2.0"), &next).unwrap();
+    let a = std::path::Path::new("versions/0.1.0");
+    let b = std::path::Path::new("versions/0.2.0");
+    switch_current(&f.paths.data, a, b).unwrap();
+    assert_eq!(active_version(&f.paths).unwrap().to_string(), "0.2.0");
+    verify_managed_version(&f.paths, &policy.trust, &"0.2.0".parse().unwrap()).unwrap();
+    assert!(switch_current(&f.paths.data, a, b).is_err());
+    switch_current(&f.paths.data, b, a).unwrap();
+    assert_eq!(active_version(&f.paths).unwrap().to_string(), "0.1.0");
+    assert!(versions.join("0.2.0").exists());
+    assert_eq!(
+        fs::read(f.paths.bin.join("roxiproxy")).unwrap(),
+        old.artifacts()[0].bytes()
+    );
+}
+
+#[test]
+fn repair_quarantines_corrupt_version_and_preserves_signed_bytes() {
+    use roxiproxy_installer::adapters::repair_version;
+    let f = Fixture::new();
+    let release = f.release("0.1.0");
+    f.install(&release);
+    fs::write(f.version().join("roxiproxy"), b"broken").unwrap();
+    let backup = repair_version(&f.paths.data.join("versions"), &release)
+        .unwrap()
+        .unwrap();
+    assert_eq!(fs::read(backup.join("roxiproxy")).unwrap(), b"broken");
+    assert_eq!(
+        fs::read(f.paths.bin.join("roxiproxy")).unwrap(),
+        release.artifacts()[0].bytes()
+    );
+    assert!(
+        repair_version(&f.paths.data.join("versions"), &release)
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn repair_missing_version_and_reject_symlink_destination() {
+    use roxiproxy_installer::adapters::repair_version;
+    let f = Fixture::new();
+    let release = f.release("0.1.0");
+    f.install(&release);
+    fs::remove_dir_all(f.version()).unwrap();
+    assert!(
+        repair_version(&f.paths.data.join("versions"), &release)
+            .unwrap()
+            .is_none()
+    );
+    fs::remove_dir_all(f.version()).unwrap();
+    symlink(&f.payload, f.version()).unwrap();
+    assert!(matches!(
+        repair_version(&f.paths.data.join("versions"), &release),
+        Err(InstallError::VersionConflict)
+    ));
+    assert!(f.payload.join("release.json").exists());
+}
+
+#[test]
+fn managed_release_rejects_foreign_current_and_tampered_old_release() {
+    use roxiproxy_installer::models::{active_version, verify_managed_version};
+    let f = Fixture::new();
+    let release = f.release("0.1.0");
+    f.install(&release);
+    let (_, policy) = bootstrap_fixture(&f);
+    fs::write(f.version().join("roxiproxy"), b"broken").unwrap();
+    assert!(verify_managed_version(&f.paths, &policy.trust, &"0.1.0".parse().unwrap()).is_err());
+    fs::remove_file(f.current()).unwrap();
+    symlink("../versions/0.1.0", f.current()).unwrap();
+    assert!(matches!(
+        active_version(&f.paths),
+        Err(InstallError::VersionConflict)
+    ));
+}
+
+#[test]
+fn generated_unit_is_create_only_and_rejects_modified_file() {
+    use roxiproxy_installer::adapters::systemd::{create_unit, render_unit, unit_matches};
+    let f = Fixture::new();
+    let (paths, _) = bootstrap_fixture(&f);
+    let content = render_unit(&paths).unwrap();
+    assert!(content.contains("NoNewPrivileges=yes"));
+    assert!(content.contains("UMask=0077"));
+    assert!(content.contains("ExecStart="));
+    let unit = paths.user_service_file();
+    assert!(create_unit(&unit, &content).unwrap());
+    assert!(!create_unit(&unit, &content).unwrap());
+    assert!(unit_matches(&unit, &content).unwrap());
+    fs::write(&unit, "foreign unit").unwrap();
+    assert!(matches!(
+        create_unit(&unit, &content),
+        Err(InstallError::ServiceConflict)
+    ));
+    assert_eq!(fs::read_to_string(unit).unwrap(), "foreign unit");
+}
+
+#[tokio::test]
+async fn service_requires_consent_before_touching_filesystem() {
+    use roxiproxy_installer::{actions::manage_service, dto::ServiceOperation};
+    let f = Fixture::new();
+    let (paths, policy) = bootstrap_fixture(&f);
+    let install = roxiproxy_installer::models::InstallPaths {
+        data: paths.data_dir().into(),
+        bin: paths.bin_dir().into(),
+        external_bins: vec![],
+    };
+    assert!(matches!(
+        manage_service(&paths, &install, &policy, ServiceOperation::Start, false).await,
+        Err(InstallError::ConsentRequired)
+    ));
+    assert!(!install.data.exists());
+}
+
+#[tokio::test]
+async fn lifecycle_rejects_downgrade_and_wrong_repair_before_systemd() {
+    use roxiproxy_installer::actions::{ActivationOperation, activate_version};
+    let f = Fixture::new();
+    let (paths, policy) = bootstrap_fixture(&f);
+    let install = roxiproxy_installer::models::InstallPaths {
+        data: paths.data_dir().into(),
+        bin: paths.bin_dir().into(),
+        external_bins: vec![],
+    };
+    let release = f.release("0.2.0");
+    install_core(&install, &release).unwrap();
+    assert!(matches!(
+        activate_version(
+            &paths,
+            &install,
+            &policy.trust,
+            ActivationOperation::Update(&f.payload)
+        )
+        .await,
+        Err(InstallError::DowngradeForbidden)
+    ));
+    assert!(matches!(
+        activate_version(
+            &paths,
+            &install,
+            &policy.trust,
+            ActivationOperation::Repair(&f.payload)
+        )
+        .await,
+        Err(InstallError::VersionConflict)
+    ));
+    assert!(matches!(
+        activate_version(
+            &paths,
+            &install,
+            &policy.trust,
+            ActivationOperation::Rollback("0.3.0".parse().unwrap())
+        )
+        .await,
+        Err(InstallError::DowngradeForbidden)
+    ));
+    assert!(!paths.user_service_file().exists());
+}

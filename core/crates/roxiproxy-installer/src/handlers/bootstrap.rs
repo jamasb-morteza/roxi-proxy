@@ -1,9 +1,12 @@
-use crate::commands::bootstrap::{BootstrapArgs, BootstrapCommand};
+use crate::commands::bootstrap::{BootstrapArgs, BootstrapCommand, ServiceAction};
 use clap::Parser;
 use roxiproxy_core::paths::AppPaths;
 use roxiproxy_installer::{
-    actions::{bootstrap_install_with_progress, discover_bootstrap},
-    dto::BootstrapReport,
+    actions::{
+        ActivationOperation, activate_version, bootstrap_install_with_progress, discover_bootstrap,
+        manage_service,
+    },
+    dto::ServiceOperation,
     errors::InstallError,
     models::{BootstrapPolicy, InstallPaths},
 };
@@ -25,20 +28,34 @@ pub async fn run() -> ExitCode {
         }
     }
 }
-async fn execute(args: BootstrapArgs) -> Result<BootstrapReport, InstallError> {
+async fn execute(args: BootstrapArgs) -> Result<serde_json::Value, InstallError> {
     if !cfg!(target_arch = "x86_64") {
         return Err(InstallError::InvalidPolicy);
     }
     let paths = AppPaths::discover()?;
     let install = InstallPaths::discover(&paths);
     match args.command {
+        BootstrapCommand::Service { operation, consent } => {
+            if !consent {
+                return Err(InstallError::ConsentRequired);
+            }
+            let policy = BootstrapPolicy::compiled()?;
+            let operation = match operation {
+                ServiceAction::Start => ServiceOperation::Start,
+                ServiceAction::Stop => ServiceOperation::Stop,
+                ServiceAction::Restart => ServiceOperation::Restart,
+            };
+            manage_service(&paths, &install, &policy, operation, consent)
+                .await
+                .map(|report| serde_json::json!(report))
+        }
         BootstrapCommand::Status => {
             let mut report = discover_bootstrap(&paths, &install).await?;
             if report.can_install && BootstrapPolicy::compiled().is_err() {
                 report.can_install = false;
                 report.detail = Some("TRUST_NOT_CONFIGURED");
             }
-            Ok(report)
+            Ok(serde_json::json!(report))
         }
         BootstrapCommand::Install {
             bundle,
@@ -50,13 +67,13 @@ async fn execute(args: BootstrapArgs) -> Result<BootstrapReport, InstallError> {
             }
             let report = discover_bootstrap(&paths, &install).await?;
             if report.state == roxiproxy_installer::dto::BootstrapState::Ready {
-                return Ok(report);
+                return Ok(serde_json::json!(report));
             }
             if !report.can_install {
                 return Err(InstallError::BootstrapBlocked);
             }
             let policy = BootstrapPolicy::compiled()?;
-            bootstrap_install_with_progress(
+            let mut report = bootstrap_install_with_progress(
                 &paths,
                 &install,
                 &bundle,
@@ -65,7 +82,63 @@ async fn execute(args: BootstrapArgs) -> Result<BootstrapReport, InstallError> {
                 offline,
                 |stage| eprintln!("{}", serde_json::json!({"stage":stage})),
             )
-            .await
+            .await?;
+            if report.state == roxiproxy_installer::dto::BootstrapState::Installed {
+                eprintln!("{}", serde_json::json!({"stage":"starting_service"}));
+                let service =
+                    manage_service(&paths, &install, &policy, ServiceOperation::Start, consent)
+                        .await?;
+                report.state = roxiproxy_installer::dto::BootstrapState::Ready;
+                report.detail = Some("IPC_VERIFIED");
+                report.core_version = service.version;
+            }
+            Ok(serde_json::json!(report))
+        }
+        BootstrapCommand::Update { bundle, consent } => {
+            if !consent {
+                return Err(InstallError::ConsentRequired);
+            }
+            let policy = BootstrapPolicy::compiled()?;
+            Ok(serde_json::json!(
+                activate_version(
+                    &paths,
+                    &install,
+                    &policy.trust,
+                    ActivationOperation::Update(&bundle)
+                )
+                .await?
+            ))
+        }
+        BootstrapCommand::Repair { bundle, consent } => {
+            if !consent {
+                return Err(InstallError::ConsentRequired);
+            }
+            let policy = BootstrapPolicy::compiled()?;
+            Ok(serde_json::json!(
+                activate_version(
+                    &paths,
+                    &install,
+                    &policy.trust,
+                    ActivationOperation::Repair(&bundle)
+                )
+                .await?
+            ))
+        }
+        BootstrapCommand::Rollback { version, consent } => {
+            if !consent {
+                return Err(InstallError::ConsentRequired);
+            }
+            let policy = BootstrapPolicy::compiled()?;
+            let version = version.parse().map_err(|_| InstallError::InvalidPolicy)?;
+            Ok(serde_json::json!(
+                activate_version(
+                    &paths,
+                    &install,
+                    &policy.trust,
+                    ActivationOperation::Rollback(version)
+                )
+                .await?
+            ))
         }
     }
 }

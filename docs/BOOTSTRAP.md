@@ -1,6 +1,6 @@
 # Self-bootstrap — RP-02.03
 
-Linux x86_64 Rust bootstrap executable: roxiproxy-bootstrap. This is the backend contract for the future native Omarchy UI; the legacy Python/QML plugin remains untouched. It does not install a systemd unit or start a daemon.
+Linux x86_64 Rust bootstrap executable: roxiproxy-bootstrap. This is the backend contract for the future native Omarchy UI; the legacy Python/QML plugin remains untouched. RP-02.04 adds managed systemd lifecycle and bootstrap CLI startup after successful installation; see SERVICE_LIFECYCLE.md. The lower-level install action remains filesystem-only.
 
 ## Trust configuration
 
@@ -34,4 +34,4 @@ The bundled directory, when present, is authoritative. A partial, invalid or cor
 
 Independent process smoke: default unpinned binary refused installation eligibility; temporary Ed25519 key pinned into test bootstrap Build; real signed CLI/daemon bundle; no-consent rejected with no writes; offline install succeeded and emitted five ordered phases; installed-but-stopped detected; real installed daemon started manually, status ready via IPC, then reuse succeeded even with absent payload and offline flag; SIGTERM cleanup; default no-pin Build restored. No private key or test payload committed. No production HTTPS endpoint was provided, so successful online download from a real published release is not verified; direct HTTP rejection and policy/failure behavior are tested. Actual plugin-add and native UI integration, production release pins, service lifecycle/update/repair/rollback, orphan cleanup and clean-user end-to-end acceptance remain pending.
 
-Next: RP-02.04 systemd user unit and readiness, transactional activation/update, repair/rollback and service ownership.
+RP-02.04 implementation baseline added; see SERVICE_LIFECYCLE.md for current verification and remaining acceptance.

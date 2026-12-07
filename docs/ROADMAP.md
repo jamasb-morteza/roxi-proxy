@@ -34,7 +34,9 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 - RP-02.01 [DONE: development verification]: versioned manifest, external trust policy, Ed25519/SHA-256, Linux x86_64 ELF checks, 15 tests and actual signed-binary smoke; production pinned key and release signing remain gates. See RELEASE_VERIFICATION.md.
 - RP-02.02 [DONE: initial Linux install]: verified-byte staging, no-replace version publication, atomic current activation, lock, conflict checks, idempotency and 13 new tests; real signed installation and installed IPC smoke. See ATOMIC_INSTALLATION.md.
 - RP-02.03 [DONE: development backend]: read-only discovery/reuse, explicit consent, compile-time trust pins, verified bundled offline install, bounded HTTPS fallback implementation, phase events and 10 tests; real pinned offline install/reuse smoke. Production online release and UI not verified. See BOOTSTRAP.md.
-- RP-02.04 [NEXT]: user systemd unit lifecycle, actual readiness, upgrade/repair/rollback and install lock.
+- RP-02.04 [IN PROGRESS: implementation baseline verified]: managed systemd service, signed update/repair/rollback, PID-bound IPC readiness, lock and atomic pointer/exchange; 9 new tests and actual isolated transient systemd smoke. See SERVICE_LIFECYCLE.md.
+  - RP-02.04A [DONE]: lifecycle and version-change implementation baseline; filesystem and IPC contracts, real transient service start/restart/stop.
+  - RP-02.04B [NEXT]: isolated managed-unit end-to-end upgrade/repair/rollback and failure injection, durable activation interruption recovery and safe orphan cleanup.
 - RP-02.05: isolated install/update/uninstall/recovery acceptance tests; package-managed conflict handling.
 - Build reproducible versioned x86_64 binary; ARM64 only if supported and tested. Validate executable architecture and signed release manifest with pinned verification key, checksum and version.
 - Bootstrap discovers existing Core first. If absent, plugin displays Install Core. On consent install bundled artifact; optional pinned release download fallback. Atomic staging, install lock, rollback, idempotency, clear offline and failure messages.
