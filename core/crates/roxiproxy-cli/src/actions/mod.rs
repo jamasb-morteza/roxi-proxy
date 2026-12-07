@@ -8,3 +8,16 @@ pub use initialize_config::initialize_config;
 pub use inspect_paths::inspect_paths;
 pub use show_config::show_config;
 pub use validate_config::validate_config;
+
+#[cfg(target_os = "linux")]
+mod core_status;
+#[cfg(target_os = "linux")]
+mod discover_core;
+#[cfg(target_os = "linux")]
+mod ping_core;
+#[cfg(target_os = "linux")]
+pub use core_status::core_status;
+#[cfg(target_os = "linux")]
+pub use discover_core::discover_core;
+#[cfg(target_os = "linux")]
+pub use ping_core::ping_core;

@@ -48,7 +48,10 @@ pub fn run() -> ExitCode {
         Err(error) => return emit_error(error.into(), cli.json, 1),
     };
     match cli.command {
-        Command::Paths => emit(Ok(actions::inspect_paths(&paths)), cli.json),
+        Command::Paths => emit(
+            Ok::<_, roxiproxy_core::errors::CoreError>(actions::inspect_paths(&paths)),
+            cli.json,
+        ),
         Command::Config {
             command: ConfigCommand::Show,
         } => emit(actions::show_config(&paths), cli.json),
@@ -58,14 +61,25 @@ pub fn run() -> ExitCode {
         Command::Config {
             command: ConfigCommand::Init,
         } => emit(actions::initialize_config(&paths), cli.json),
+        #[cfg(target_os = "linux")]
+        Command::Doctor => run_async(actions::doctor(&paths), cli.json),
+        #[cfg(not(target_os = "linux"))]
         Command::Doctor => emit(actions::doctor(&paths), cli.json),
+        #[cfg(target_os = "linux")]
+        Command::Discover => run_async(
+            async {
+                Ok::<_, roxiproxy_core::errors::CoreError>(actions::discover_core(&paths).await)
+            },
+            cli.json,
+        ),
+        #[cfg(target_os = "linux")]
+        Command::Status => run_async(actions::core_status(&paths), cli.json),
+        #[cfg(target_os = "linux")]
+        Command::Ping => run_async(actions::ping_core(&paths), cli.json),
     }
 }
 
-fn emit<T: Serialize>(
-    result: Result<T, roxiproxy_core::errors::CoreError>,
-    json: bool,
-) -> ExitCode {
+fn emit<T: Serialize, E: Into<ErrorResponse>>(result: Result<T, E>, json: bool) -> ExitCode {
     match result {
         Ok(data) => match write_response(&Response::success(data), json) {
             Ok(()) => ExitCode::SUCCESS,
@@ -105,4 +119,25 @@ fn write_response<T: Serialize>(
     stdout.write_all(&bytes)?;
     stdout.write_all(b"\n")?;
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn run_async<T: Serialize, E: Into<ErrorResponse>>(
+    future: impl std::future::Future<Output = Result<T, E>>,
+    json: bool,
+) -> ExitCode {
+    match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => emit(runtime.block_on(future), json),
+        Err(_) => emit_error(
+            ErrorResponse {
+                code: "RUNTIME_INIT_FAILED",
+                message: "Could not initialize async runtime".into(),
+            },
+            json,
+            1,
+        ),
+    }
 }

@@ -42,3 +42,18 @@ async fn start() -> Result<(), DaemonError> {
     })
     .await
 }
+
+pub async fn entrypoint() -> ExitCode {
+    let mut args = std::env::args_os().skip(1);
+    match (args.next(), args.next()) {
+        (None, None) => run().await,
+        (Some(arg), None) if arg == "--version" || arg == "-V" => {
+            println!("roxiproxy-daemon {}", roxiproxy_core::CORE_VERSION);
+            std::process::ExitCode::SUCCESS
+        }
+        _ => {
+            eprintln!("Usage: roxiproxy-daemon [--version]");
+            std::process::ExitCode::from(2)
+        }
+    }
+}

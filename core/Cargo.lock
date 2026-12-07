@@ -266,9 +266,12 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "roxiproxy-core",
+ "roxiproxy-ipc",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]

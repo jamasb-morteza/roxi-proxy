@@ -6,4 +6,6 @@ pub struct DoctorResponse {
     pub runtime_path: &'static str,
     pub daemon: &'static str,
     pub ready: bool,
+    #[cfg(target_os = "linux")]
+    pub status: super::StatusResponse,
 }

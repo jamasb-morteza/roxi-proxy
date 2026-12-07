@@ -1,0 +1,263 @@
+#![cfg(target_os = "linux")]
+use roxiproxy_ipc::{
+    adapters::{read_frame, write_frame},
+    dto::{RemoteErrorCode, Reply, Request, Response},
+    handlers::serve_connection,
+};
+use serde_json::Value;
+use std::{
+    fs,
+    os::unix::fs::{PermissionsExt, symlink},
+    path::PathBuf,
+    time::Duration,
+};
+use tokio::{net::UnixListener, process::Command};
+
+struct Fixture {
+    _root: tempfile::TempDir,
+    home: PathBuf,
+    runtime: PathBuf,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("home");
+        let runtime = root.path().join("runtime");
+        fs::create_dir(&home).unwrap();
+        fs::create_dir(&runtime).unwrap();
+        fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700)).unwrap();
+        Self {
+            _root: root,
+            home,
+            runtime,
+        }
+    }
+
+    fn socket(&self) -> PathBuf {
+        self.runtime.join("roxiproxy/core.sock")
+    }
+
+    fn listener(&self) -> UnixListener {
+        let dir = self.runtime.join("roxiproxy");
+        fs::create_dir(&dir).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        let listener = UnixListener::bind(self.socket()).unwrap();
+        fs::set_permissions(self.socket(), fs::Permissions::from_mode(0o600)).unwrap();
+        listener
+    }
+
+    fn candidate(&self, name: &str) -> PathBuf {
+        let dir = self.home.join(".local/bin");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(name);
+        fs::write(&path, "#!/bin/sh\ntouch \"$HOME/executed\"\n").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        path
+    }
+
+    fn config_timeout(&self) {
+        let dir = self.home.join(".config/roxiproxy");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("config.toml"),
+            "schema_version = 1\nlog_level = 'info'\nipc_timeout_ms = 100\n",
+        )
+        .unwrap();
+    }
+
+    async fn invoke(&self, args: &[&str], code: i32) -> Value {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_roxiproxy"));
+        cmd.env("HOME", &self.home)
+            .env("XDG_RUNTIME_DIR", &self.runtime)
+            .env("PATH", self.home.join(".local/bin"));
+        for name in [
+            "XDG_CONFIG_HOME",
+            "XDG_DATA_HOME",
+            "XDG_STATE_HOME",
+            "XDG_CACHE_HOME",
+        ] {
+            cmd.env_remove(name);
+        }
+        let output = cmd
+            .args(args)
+            .arg("--json")
+            .kill_on_drop(true)
+            .output()
+            .await
+            .unwrap();
+        assert_eq!(output.status.code(), Some(code), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+        let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(result["ok"], code == 0);
+        result
+    }
+}
+
+#[tokio::test]
+async fn candidate_is_not_executed_and_not_claimed_verified() {
+    let f = Fixture::new();
+    let path = f.candidate("roxiproxy-daemon");
+    f.candidate("roxiproxy");
+    let result = f.invoke(&["discover"], 0).await;
+    assert_eq!(result["data"]["installation"], "candidate");
+    let found = &result["data"]["daemon"][0];
+    assert_eq!(found["path"], path.to_str().unwrap());
+    assert_eq!(found["source"], "user_install");
+    assert_eq!(found["identity_verified"], false);
+    assert!(found["package_version"].is_null());
+    assert!(!f.home.join("executed").exists());
+    assert!(!f.runtime.join("roxiproxy").exists());
+}
+
+#[tokio::test]
+async fn stopped_candidate_and_missing_ping_are_distinct() {
+    let f = Fixture::new();
+    let initial = f.invoke(&["status"], 0).await;
+    assert_eq!(
+        initial["data"]["daemon"],
+        if initial["data"]["installation"]["daemon"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+        {
+            "missing"
+        } else {
+            "stopped"
+        }
+    );
+    f.candidate("roxiproxy-daemon");
+    let stopped = f.invoke(&["status"], 0).await;
+    assert_eq!(stopped["data"]["daemon"], "stopped");
+    assert_eq!(stopped["data"]["running"], false);
+    assert_eq!(stopped["data"]["ready"], false);
+    assert_eq!(
+        f.invoke(&["ping"], 1).await["error"]["code"],
+        "CORE_NOT_RUNNING"
+    );
+}
+
+#[tokio::test]
+async fn live_handshake_status_doctor_and_ping() {
+    let f = Fixture::new();
+    let listener = f.listener();
+    let task = tokio::spawn(async move {
+        for _ in 0..3 {
+            let (stream, _) = listener.accept().await.unwrap();
+            serve_connection(stream, Duration::from_secs(3))
+                .await
+                .unwrap();
+        }
+    });
+    let status = f.invoke(&["status"], 0).await;
+    assert_eq!(status["data"]["daemon"], "healthy");
+    assert_eq!(status["data"]["running"], true);
+    assert_eq!(status["data"]["ready"], true);
+    assert_eq!(status["data"]["peer"]["protocol_version"], 1);
+    assert_eq!(
+        status["data"]["peer"]["core_version"],
+        roxiproxy_core::CORE_VERSION
+    );
+    assert_eq!(f.invoke(&["doctor"], 0).await["data"]["ready"], true);
+    assert_eq!(f.invoke(&["ping"], 0).await["data"]["product"], "RoxiProxy");
+    task.await.unwrap();
+}
+
+#[tokio::test]
+async fn incompatible_version_is_not_healthy() {
+    let f = Fixture::new();
+    let listener = f.listener();
+    let task = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let request: Request = read_frame(&mut stream, Duration::from_secs(2))
+            .await
+            .unwrap();
+        write_frame(
+            &mut stream,
+            &Response {
+                id: request.id,
+                body: Reply::Error {
+                    code: RemoteErrorCode::IncompatibleVersion,
+                },
+            },
+            Duration::from_secs(2),
+        )
+        .await
+        .unwrap();
+    });
+    let result = f.invoke(&["status"], 0).await;
+    assert_eq!(result["data"]["daemon"], "incompatible");
+    assert_eq!(result["data"]["error_code"], "INCOMPATIBLE_VERSION");
+    assert_eq!(result["data"]["ready"], false);
+    task.await.unwrap();
+}
+
+#[tokio::test]
+async fn unresponsive_socket_is_not_stopped_or_healthy() {
+    let f = Fixture::new();
+    f.config_timeout();
+    let listener = f.listener();
+    let task = tokio::spawn(async move {
+        let (_stream, _) = listener.accept().await.unwrap();
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    });
+    let result = f.invoke(&["status"], 0).await;
+    assert_eq!(result["data"]["daemon"], "unresponsive");
+    assert!(result["data"]["running"].is_null());
+    assert_eq!(result["data"]["error_code"], "IPC_TIMEOUT");
+    task.abort();
+    let _ = task.await;
+}
+
+#[tokio::test]
+async fn stale_socket_is_not_healthy_and_is_not_removed() {
+    let f = Fixture::new();
+    f.candidate("roxiproxy-daemon");
+    drop(f.listener());
+    let result = f.invoke(&["status"], 0).await;
+    assert_eq!(result["data"]["daemon"], "stopped");
+    assert_eq!(result["data"]["error_code"], "IPC_NOT_LISTENING");
+    assert!(f.socket().exists());
+}
+
+#[tokio::test]
+async fn unsafe_runtime_and_socket_are_rejected_without_connection() {
+    let f = Fixture::new();
+    let listener = f.listener();
+    fs::set_permissions(f.socket(), fs::Permissions::from_mode(0o666)).unwrap();
+    assert_eq!(
+        f.invoke(&["status"], 0).await["data"]["daemon"],
+        "unsafe_runtime"
+    );
+    fs::set_permissions(f.socket(), fs::Permissions::from_mode(0o600)).unwrap();
+    fs::set_permissions(
+        f.runtime.join("roxiproxy"),
+        fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    assert_eq!(
+        f.invoke(&["status"], 0).await["data"]["daemon"],
+        "unsafe_runtime"
+    );
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), listener.accept())
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn symlink_socket_is_not_followed() {
+    let f = Fixture::new();
+    let dir = f.runtime.join("roxiproxy");
+    fs::create_dir(&dir).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    let target = f.home.join("target");
+    fs::write(&target, "keep").unwrap();
+    symlink(&target, f.socket()).unwrap();
+    assert_eq!(
+        f.invoke(&["status"], 0).await["data"]["daemon"],
+        "unsafe_runtime"
+    );
+    assert_eq!(fs::read_to_string(target).unwrap(), "keep");
+}

@@ -19,8 +19,17 @@ pub enum Command {
         #[command(subcommand)]
         command: ConfigCommand,
     },
-    /// Check configuration and environment; daemon check is not implemented yet.
+    /// Check configuration, installation candidates and actual daemon IPC.
     Doctor,
+    /// Inspect installed binary candidates without executing them.
+    #[cfg(target_os = "linux")]
+    Discover,
+    /// Report daemon status, using actual IPC when available.
+    #[cfg(target_os = "linux")]
+    Status,
+    /// Require a compatible daemon handshake and ping.
+    #[cfg(target_os = "linux")]
+    Ping,
 }
 
 #[derive(Debug, Subcommand)]

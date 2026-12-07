@@ -19,3 +19,8 @@ serde_json.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+roxiproxy-ipc.workspace = true
+tokio.workspace = true
+rustix.workspace = true

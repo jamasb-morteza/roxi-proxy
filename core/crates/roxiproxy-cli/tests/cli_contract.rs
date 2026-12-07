@@ -114,7 +114,11 @@ fn doctor_reports_only_implemented_checks() {
     let home = tempfile::tempdir().unwrap();
     let result = invoke(home.path(), &["doctor", "--json"], 0);
     assert_eq!(result["data"]["ready"], false);
-    assert_eq!(result["data"]["daemon"], "not_implemented");
+    #[cfg(target_os = "linux")]
+    assert_eq!(result["data"]["daemon"], "runtime_unavailable");
+    #[cfg(not(target_os = "linux"))]
+    assert_eq!(result["data"]["daemon"], "unsupported");
+    #[cfg(target_os = "linux")]
     assert_eq!(result["data"]["runtime_path"], "missing");
 }
 
