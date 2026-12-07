@@ -29,3 +29,6 @@ Every new action must have a test or an explicit reason, and every stage records
 
 ## Product-wide architecture additions
 Provider and platform contracts are capability-oriented, not tied to sing-box or a SOCKS endpoint. External plugins use versioned IPC, explicit trust and least privilege; no Rust ABI dependency. Domain actions own routing and storage; UI only sends DTOs and consumes events. Event-driven lifecycle, stable IDs, transactions, cancellation, backpressure, fail-closed routing, secure credentials and compatibility are cross-cutting requirements. Select platform and storage technology with ADRs and isolated evidence, not premature crate proliferation. See FEATURES.md for canonical acceptance scope. Linux per-app/group routing is a P0 gate; GPUI and provider expansion are P1, advanced intelligence P2 and browser VPN RP-10 remains P3.
+
+## Terminal client
+RoxiProxy TUI is a first-class client alongside QML and GPUI. Use Action + DTO, shared IPC and lifecycle API; render measured metrics and capability-aware menus. No direct storage, privileged routing or engine access. See TUI.md and RP-13.
