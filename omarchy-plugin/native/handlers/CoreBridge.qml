@@ -4,14 +4,21 @@ import Quickshell.Io
 import "../actions/DiscoverCore.js" as DiscoverCore
 import "../actions/InstallCore.js" as InstallCore
 import "../dto/BootstrapStatus.js" as BootstrapStatus
+import "../dto/InstallationProgress.js" as InstallationProgress
 
 Scope {
     id: root
     property url bootstrapUrl: Qt.resolvedUrl("../../bin/roxiproxy-bootstrap")
     property url bundleUrl: Qt.resolvedUrl("../../payload")
-    readonly property bool busy: pending || worker.running
+    readonly property bool busy: pending || worker.running || refreshQueued
     readonly property bool installing: pending && operation === "install"
     property bool pending: false
+    property bool refreshQueued: false
+    property var progress: InstallationProgress.initial()
+    property string installationOutcome: ""
+    property string attemptedSource: ""
+    property string attemptedVersion: ""
+    signal phaseChanged(string stage)
     property bool started: false
     property string operation: "status"
     property var report: ({ state: "unchecked", core_version: null, can_install: false,
@@ -24,6 +31,8 @@ Scope {
     function finish(result) {
         if (!pending) return
         const wasInstall = operation === "install"
+        // Fence the gap between the mutation result and the authoritative refresh.
+        if (wasInstall) refreshQueued = true
         pending = false
         launchDeadline.stop()
         deadline.stop()
@@ -31,9 +40,17 @@ Scope {
         report = result
         if (wasInstall) {
             installError = result.state === "ready" ? "" : result.detail || "INSTALL_FAILED"
+            installationOutcome = result.state === "ready" ? "verifying_status" : "failed"
             installationCompleted(result.state === "ready")
             // Re-read authoritative status, even on failure: files may have been installed.
-            Qt.callLater(() => root.refresh())
+            Qt.callLater(() => {
+                if (!worker.running) {
+                    root.refreshQueued = false
+                    root.refresh()
+                } else refreshRetry.start()
+            })
+        } else if (installationOutcome === "verifying_status") {
+            installationOutcome = result.state === "ready" ? "ready" : "unverified"
         }
         completed()
     }
@@ -67,7 +84,32 @@ Scope {
         const args = InstallCore.command(bootstrapUrl, bundleUrl, report, consent)
         if (!args.length) return false
         installError = ""
+        progress = InstallationProgress.initial()
+        installationOutcome = "running"
+        attemptedSource = report.installation.source
+        attemptedVersion = report.installation.version
         return launch(args, "install")
+    }
+
+    function consumeProgress(line) {
+        if (!installing) return
+        const next = InstallationProgress.accept(progress, line)
+        if (next === progress) return
+        progress = next
+        phaseChanged(next.current)
+    }
+
+    Timer {
+        id: refreshRetry
+        interval: 25
+        repeat: true
+        onTriggered: {
+            if (!worker.running) {
+                stop()
+                root.refreshQueued = false
+                root.refresh()
+            }
+        }
     }
 
     Timer {
@@ -99,7 +141,7 @@ Scope {
     Process {
         id: worker
         stdout: StdioCollector { id: output }
-        stderr: StdioCollector {}
+        stderr: SplitParser { onRead: line => root.consumeProgress(line) }
         onStarted: {
             root.started = true
             launchDeadline.stop()

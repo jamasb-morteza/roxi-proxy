@@ -12,7 +12,7 @@ PLUGIN = Path(__file__).resolve().parents[2]
 
 # Only runs in the isolated fixture. It never writes to the real install location.
 FIXTURE = '''#!/usr/bin/python3
-import json, os, sys
+import json, os, sys, time
 from pathlib import Path
 root = Path(__file__).resolve().parent.parent
 log = root / "calls.jsonl"
@@ -34,8 +34,23 @@ if args == ["status","--bundle",bundle]:
             "payload_bytes":4096 if source=="bundled" else None,"detail":None})
     print(json.dumps(r))
 elif args == ["install","--bundle",bundle,"--consent"] + (["--offline"] if source=="bundled" else []):
+    def event(stage):
+        print(json.dumps({"stage":stage}), file=sys.stderr, flush=True)
+        time.sleep(.04)
+    print("arbitrary stderr (not UI text)",file=sys.stderr,flush=True)
+    event("service_ready") # out of order
+    event("discovering")
+    event("discovering") # duplicate
+    event("bundled_payload" if source=="bundled" else "downloading")
+    print(json.dumps({"stage":"verifying","extra":"untrusted"}),file=sys.stderr,flush=True)
+    event("verifying")
+    event("installing")
+    event("installed")
+    event("starting_service")
     done.touch()
     if success:
+        event("enabling_service")
+        event("service_ready")
         print(json.dumps(report("ready",detail="IPC_VERIFIED",version="0.1.0",source="bundled" if source=="bundled" else "downloaded")))
     else:
         print(json.dumps({"ok":False,"error":{"code":"SERVICE_NOT_READY"}}))

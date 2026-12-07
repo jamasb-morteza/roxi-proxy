@@ -1070,3 +1070,60 @@ fn installation_plan_corrupt_present_bundle_blocks_online() {
     assert!(plan.detail.is_some());
     assert!(!f.paths.data.exists());
 }
+
+#[tokio::test]
+async fn actual_install_progress_is_ordered_and_does_not_claim_service_readiness() {
+    use roxiproxy_installer::actions::bootstrap_install_with_progress;
+    let f = Fixture::new();
+    let (paths, policy) = bootstrap_fixture(&f);
+    f.release("0.1.0");
+    let mut stages = Vec::new();
+    let report = bootstrap_install_with_progress(
+        &paths,
+        &f.paths,
+        &f.payload,
+        &policy,
+        true,
+        true,
+        |stage| stages.push(stage),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        report.state,
+        roxiproxy_installer::dto::BootstrapState::Installed
+    );
+    assert_eq!(
+        stages,
+        [
+            "discovering",
+            "bundled_payload",
+            "verifying",
+            "installing",
+            "installed"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn actual_failed_verification_never_emits_installation_success() {
+    use roxiproxy_installer::actions::bootstrap_install_with_progress;
+    let f = Fixture::new();
+    let (paths, policy) = bootstrap_fixture(&f);
+    f.release("0.1.0");
+    fs::write(f.payload.join("release.sig"), "broken").unwrap();
+    let mut stages = Vec::new();
+    let result = bootstrap_install_with_progress(
+        &paths,
+        &f.paths,
+        &f.payload,
+        &policy,
+        true,
+        true,
+        |stage| stages.push(stage),
+    )
+    .await;
+    assert!(matches!(result, Err(InstallError::Release(_))));
+    assert_eq!(stages, ["discovering", "bundled_payload", "verifying"]);
+    assert!(!f.paths.data.exists());
+}

@@ -88,6 +88,10 @@ ColumnLayout {
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
     }
+    InstallationProgress {
+        Layout.fillWidth: true
+        bridge: root.bridge
+    }
     InstallConsent {
         Layout.fillWidth: true
         bridge: root.bridge
@@ -110,7 +114,7 @@ ColumnLayout {
     }
     Ui.Button {
         Layout.fillWidth: true
-        text: qsTr("Refresh Core status")
+        text: root.bridge.installError ? qsTr("Refresh and review") : qsTr("Refresh Core status")
         bordered: true
         focusable: true
         foreground: Commons.Color.popups.text

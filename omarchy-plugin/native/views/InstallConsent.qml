@@ -11,6 +11,7 @@ ColumnLayout {
     readonly property bool eligible: !bridge.busy && bridge.report.state === "missing"
         && bridge.report.can_install && plan !== null
     visible: eligible
+    onVisibleChanged: if (!visible) confirming = false
 
     Connections {
         target: root.bridge
@@ -37,7 +38,7 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: !root.confirming
         enabled: root.eligible
-        text: qsTr("Install Core")
+        text: root.bridge.installError ? qsTr("Retry installation") : qsTr("Install Core")
         foreground: Commons.Color.popups.text
         bordered: true
         focusable: true

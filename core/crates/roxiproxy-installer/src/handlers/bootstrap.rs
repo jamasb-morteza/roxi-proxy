@@ -132,8 +132,10 @@ async fn execute(args: BootstrapArgs) -> Result<serde_json::Value, InstallError>
                 let service =
                     manage_service(&paths, &install, &policy, ServiceOperation::Start, consent)
                         .await?;
+                eprintln!("{}", serde_json::json!({"stage":"enabling_service"}));
                 manage_service(&paths, &install, &policy, ServiceOperation::Enable, consent)
                     .await?;
+                eprintln!("{}", serde_json::json!({"stage":"service_ready"}));
                 report.state = roxiproxy_installer::dto::BootstrapState::Ready;
                 report.detail = Some("IPC_VERIFIED");
                 report.core_version = service.version;

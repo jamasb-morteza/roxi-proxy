@@ -7,13 +7,26 @@ ShellRoot {
     id: root
     property int step: 0
     property string expectedSource: Quickshell.env("ROXI_TEST_SOURCE")
+    property var observed: []
+    property bool hiddenDuringInstall: false
     property bool expectedSuccess: Quickshell.env("ROXI_TEST_SUCCESS") === "1"
     function fail(message) { console.error("ROXI_FAIL " + message); Qt.quit() }
+    NativeViews.InstallationProgress { id: progressView; bridge: coreBridge; width: 480 }
     NativeViews.InstallConsent { id: consentView; bridge: coreBridge; width: 480 }
     NativeHandlers.CoreBridge {
         id: coreBridge
+        onPhaseChanged: function(stage) {
+            root.observed = root.observed.concat([stage])
+            if (stage === "verifying") {
+                progressView.visible = false
+                root.hiddenDuringInstall = true
+                if (!coreBridge.busy || !coreBridge.installing || coreBridge.refresh())
+                    root.fail("hidden view interrupted operation")
+            }
+            if (stage === "starting_service") progressView.visible = true
+        }
         onInstallationCompleted: function(success) {
-            if (root.step !== 1 || success !== root.expectedSuccess)
+            if (root.step !== 1 || success !== root.expectedSuccess || !coreBridge.busy || coreBridge.refresh())
                 root.fail("unexpected installation result")
             else root.step = 2
         }
@@ -38,7 +51,13 @@ ShellRoot {
                     return root.fail("post-install observation " + JSON.stringify(report) + installError)
                 if (consentView.eligible || coreBridge.install(true))
                     return root.fail("duplicate installation eligible")
-                console.log("ROXI_PASS " + root.expectedSource + " " + JSON.stringify(report))
+                const expected = ["discovering", root.expectedSource === "bundled" ? "bundled_payload" : "downloading",
+                    "verifying", "installing", "installed", "starting_service"]
+                if (root.expectedSuccess) expected.push("enabling_service", "service_ready")
+                if (JSON.stringify(root.observed) !== JSON.stringify(expected) || !root.hiddenDuringInstall
+                    || installationOutcome !== (root.expectedSuccess ? "ready" : "failed"))
+                    return root.fail("invalid progress " + JSON.stringify(root.observed) + " " + installationOutcome)
+                console.log("ROXI_PASS stages " + JSON.stringify(root.observed) + " " + root.expectedSource + " " + JSON.stringify(report))
                 Qt.quit()
             }
         }
