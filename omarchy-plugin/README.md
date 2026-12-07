@@ -42,3 +42,7 @@
 در Overview پروکسی، Check now یک درخواست HTTPS به https://www.gstatic.com/generate_204 از داخل پروکسی ارسال می‌کند. Heartbeat این بررسی را هر ۱۰ ثانیه و فقط هنگام باز بودن زبانهٔ پروکسی‌ها تکرار می‌کند. ممکن است برای بررسی، هستهٔ محلی پروکسی راه‌اندازی شود. نمودار، توزیع زمان پاسخ آخرین ۳۰ بررسی موفق را نشان می‌دهد و تعداد بررسی‌های ناموفق جداگانه نمایش داده می‌شود. تاریخچه برای هر پروکسی در حافظهٔ پوسته نگهداری می‌شود و با راه‌اندازی مجدد پوسته پاک می‌شود. Show configuration کانفیگ کامل را برای مشاهده نمایش می‌دهد.
 
 </div>
+
+## Native Rust Core (development)
+
+The Core tab uses the native QML bridge to run the plugin-relative bin/roxiproxy-bootstrap status command. No shell or Python is used by this tab. The binary must be supplied by verified packaging (not included in this source-only checkout). Other tabs retain the legacy backend until Rust domain parity. See ../docs/NATIVE_QML_BRIDGE.md.

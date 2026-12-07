@@ -43,7 +43,13 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 - Start a user systemd service, wait for real IPC health, verify API compatibility. No sudo, Python or Rust toolchain for basic installation.
 - Acceptance: clean Omarchy user, one plugin-add command plus one click; no Core installed twice; repeat install safe; interrupted/corrupt/wrong-architecture payload leaves prior release usable.
 
-## RP-03 — QML onboarding and lifecycle [P0, NEXT]
+## RP-03 — QML onboarding and lifecycle [P0, IN PROGRESS]
+- RP-03.01 [DONE: development bridge]: native read-only Core tab, fixed argv Bootstrap, strict status DTO, async bounded refresh; 10 real Quickshell scenarios with two refreshes each (actual Rust IPC plus error fixtures). Full Wayland host acceptance remains RP-03.06. See NATIVE_QML_BRIDGE.md.
+- RP-03.02 [NEXT]: installation eligibility, source/availability and explicit consent dialog.
+- RP-03.03: installation progress UI and safe asynchronous operation handling.
+- RP-03.04: verified Core status and service management controls.
+- RP-03.05: signed update, repair, rollback and recovery UI.
+- RP-03.06: actual isolated Omarchy host/manifest/plugin add-remove acceptance.
 - Preserve native Quickshell UX; add missing/installing/ready/stopped/incompatible/update/repair/error screens; asynchronous Process calls and bounded retry.
 - Connect only after IPC health; expose start/restart/repair/update with understandable errors; never silently upgrade incompatible system-package installations.
 - Acceptance: actual Omarchy manifest validation, native UI smoke test, real CLI/daemon IPC; no extra terminal command.

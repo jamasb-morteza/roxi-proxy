@@ -7,6 +7,8 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import qs.Ui as Ui
+import "native/handlers" as NativeHandlers
+import "native/views" as NativeViews
 
 BarWidget {
   id: root
@@ -55,6 +57,7 @@ BarWidget {
   property string status: ""
   property string operation: ""
   property int activeTab: 0
+  property bool legacyRefreshNeeded: false
   property string secretInput: ""
   readonly property var selectedApp: selectedAppGroup ? undefined : apps.find(item => item.id === app.currentValue)
   readonly property bool hasPair: !!selectedApp && profile.currentIndex >= 0
@@ -118,7 +121,16 @@ BarWidget {
   }
   onProxyPageChanged: deletionPopover.close()
   onSelectedProxyGroupChanged: deletionPopover.close()
-  onActiveTabChanged: { deletionPopover.close(); addAppPopover.close() }
+  onActiveTabChanged: {
+    deletionPopover.close(); addAppPopover.close()
+    if (root.opened) {
+      if (root.activeTab === 4) nativeCore.refresh()
+      else if (root.legacyRefreshNeeded && !worker.running) {
+        root.legacyRefreshNeeded = false
+        root.invoke("list", [])
+      }
+    }
+  }
   property bool monitoring: false
   property var history: ({})
   property string configText: ""
@@ -184,7 +196,9 @@ BarWidget {
   function open() {
     tunLoaded = false
     panel.open = true
-    invoke("list", [])
+    legacyRefreshNeeded = root.activeTab === 4
+    if (legacyRefreshNeeded) nativeCore.refresh()
+    else invoke("list", [])
   }
   function invoke(action, args, input) {
     if (worker.running) return
@@ -197,6 +211,8 @@ BarWidget {
   function pair(action) {
     invoke(action, [app.currentValue, profile.currentValue, electron.value])
   }
+
+  NativeHandlers.CoreBridge { id: nativeCore }
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
@@ -388,12 +404,12 @@ BarWidget {
         Layout.fillWidth: true
         spacing: Style.space(4)
         Repeater {
-          model: ["Apps", "Connections", "Whole device", "Advanced"]
+          model: ["Apps", "Connections", "Whole device", "Advanced", "Core"]
           Action {
             required property int index
             required property string modelData
             text: modelData
-            iconText: ["󰀻", "󰌘", "󰖟", "󰒓"][index]
+            iconText: ["󰀻", "󰌘", "󰖟", "󰒓", "󰘚"][index]
             selected: root.activeTab === index
             bordered: false
             onClicked: root.activeTab = index
@@ -1518,9 +1534,14 @@ BarWidget {
         Item { Layout.fillHeight: true }
         Action { text: "Refresh installed tools"; enabled: !worker.running; onClicked: root.invoke("list", []) }
       }
+      NativeViews.CoreStatus {
+        Layout.fillWidth: true
+        visible: root.activeTab === 4
+        bridge: nativeCore
+      }
       Label {
         Layout.fillWidth: true
-        visible: worker.running || root.status !== ""
+        visible: root.activeTab !== 4 && (worker.running || root.status !== "")
         text: worker.running ? strings.t("working") : root.status
       }
     }
