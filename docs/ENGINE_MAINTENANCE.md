@@ -39,3 +39,5 @@ Reproduce:
 
 ## Remaining gates
 RP-04B.03 development implementation delivered; full production acceptance remains open. Production signer and distribution, online full QML acceptance, explicit version-probe UI, automatic/reviewed orphan fence recovery, quarantine cleanup, atomic combined update/selection recovery and consumption of selected version by profile adapters remain. RP-04C implements actual profile launch, exact-route/capability verification and protocol-specific adapters; do not infer readiness from version or listener. Release gates remain RP-08.
+
+RP-04C.03 adds typed external proxy config generators and internal selected signed-version launch with actual binary version gate. Five sing-box configs accepted by check; route acceptance and real Xray validation remain open. See EXTERNAL_PROXY_ADAPTERS.md.

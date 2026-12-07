@@ -120,9 +120,56 @@ impl Supervisor {
         spec: Box<dyn LaunchSpec>,
     ) -> Result<InstanceSnapshot, SupervisorError> {
         self.check_start(&id, &*spec)?;
+        let lease = lease_engine(&self.providers, &trust).map_err(|_| SupervisorError::Lease)?;
+        self.start_leased(id, trust, spec, lease)
+    }
+    pub async fn start_external(
+        &mut self,
+        id: InstanceId,
+        spec: crate::engines::models::ExternalLaunch,
+    ) -> Result<InstanceSnapshot, SupervisorError> {
+        self.check_start(&id, &spec)?;
+        let trust =
+            roxiproxy_installer::engines::actions::selected_engine(&self.providers, spec.kind())
+                .map_err(|_| SupervisorError::Lease)?;
+        self.start_selected_external(id, spec, trust).await
+    }
+    /// Trusted in-process policy injection, never exposed as an IPC input.
+    pub async fn start_selected_external(
+        &mut self,
+        id: InstanceId,
+        spec: crate::engines::models::ExternalLaunch,
+        trust: EngineTrust,
+    ) -> Result<InstanceSnapshot, SupervisorError> {
+        self.check_start(&id, &spec)?;
+        if trust.engine != spec.kind() {
+            return Err(SupervisorError::Invalid);
+        }
+        let lease = lease_engine(&self.providers, &trust).map_err(|_| SupervisorError::Lease)?;
+        roxiproxy_installer::engines::actions::require_selected(&self.providers, &trust)
+            .map_err(|_| SupervisorError::Lease)?;
+        let observed = roxiproxy_installer::engines::actions::probe_engine_version(
+            &self.providers,
+            &trust,
+            true,
+        )
+        .await
+        .map_err(|_| SupervisorError::Lease)?;
+        if !observed.matches_release {
+            return Err(SupervisorError::EngineVersionMismatch);
+        }
+        self.start_leased(id, trust, Box::new(spec), lease)
+    }
+    fn start_leased(
+        &mut self,
+        id: InstanceId,
+        trust: EngineTrust,
+        spec: Box<dyn LaunchSpec>,
+        lease: EngineLease,
+    ) -> Result<InstanceSnapshot, SupervisorError> {
+        self.check_start(&id, &*spec)?;
         let startup = spec.startup_timeout();
         let restart_limit = spec.restart_limit();
-        let lease = lease_engine(&self.providers, &trust).map_err(|_| SupervisorError::Lease)?;
         let attempt = spawn_attempt(
             &self.wrapper,
             &self.runtime,
@@ -272,6 +319,14 @@ impl Supervisor {
                         && pid.is_some_and(|p| owns_listener(p, address))
                         && matches!(attempt.child.try_wait(), Ok(None))
                     {
+                        if instance
+                            .spec
+                            .endpoint_verified(attempt._directory.path())
+                            .is_err()
+                        {
+                            let _ = instance.terminate(false);
+                            continue;
+                        }
                         instance.snapshot.state = InstanceState::EndpointVerified;
                         instance.snapshot.endpoint = Some(address);
                     } else if Instant::now() >= attempt.deadline {

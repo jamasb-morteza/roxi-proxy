@@ -1,0 +1,97 @@
+# RP-04C.03 — typed external proxy configuration and selected-version launch
+
+Development slice delivered; actual protocol route acceptance remains open.
+
+## Credential contract
+
+Existing encrypted profile vault stores schema_version 1 with three
+strictly typed objects: auth, transport and security. Authentication is
+VMess UUID, VLESS UUID with optional Vision flow, Trojan password, or
+Shadowsocks password and explicit AEAD method. VMess uses AEAD alter_id=0
+and automatic cipher selection. Supported Shadowsocks methods are
+aes-128-gcm, aes-256-gcm and chacha20-ietf-poly1305. No SS2022/plugins,
+legacy VMess alter-id, arbitrary protocol extensions or raw engine config.
+Transport supports TCP, WebSocket path and optional host, or gRPC service
+name. TLS uses explicit server name and optional bounded ALPN. VLESS
+REALITY uses explicit server name, validated public key, short ID and
+allowlisted fingerprint; Vision only with TCP and TLS/REALITY. No
+insecure certificate bypass. Plain VLESS/Trojan limited to literal
+loopback server addresses in this development slice. Shadowsocks is
+TCP with protocol encryption, no additional TLS/transport option here.
+Unknown fields and metadata/credential mismatches fail before launch.
+Transport/security compatibility is deliberately a restricted baseline.
+
+## Config and launch
+
+Separate sing-box and Xray serializers produce one loopback SOCKS inbound
+and a single configured upstream outbound, no direct fallback. TCP only:
+sing-box UDP reject rule and Xray SOCKS UDP disabled. The sing-box local
+DNS resolver resolves configured upstream hostnames; system-wide DNS
+leak guarantees are not established. Xray generator follows the current
+official documented single-server settings, raw transport, ws/grpc
+settings and REALITY password field. Compatibility with older releases
+is not established. Sources consulted:
+https://sing-box.sagernet.org/configuration/outbound/
+https://sing-box.sagernet.org/configuration/shared/tls/
+https://sing-box.sagernet.org/configuration/shared/v2ray-transport/
+https://xtls.github.io/en/config/outbounds/
+https://xtls.github.io/en/config/transport.html
+https://xtls.github.io/en/config/transports/reality.html
+https://xtls.github.io/en/config/transports/tls.html
+
+Internal start_saved_external requires explicit consent, exact saved
+profile revision and matching decrypted credential from read-only SQLite.
+Supervisor resolves explicit selected-version using compiled trust policy,
+acquires verified engine lease, rechecks selection under that lease,
+probes actual binary version and refuses missing/invalid/mismatched
+reported version before spawn. The trusted in-process policy injection
+is for internal callers/tests, not IPC. Existing owned-child supervisor,
+durable runtime marker, bounded restart and stop are reused. Restart
+reverifies signed bytes. No runtime fallback to another binary/engine.
+Config is written create-new mode 0600 under existing private 0700
+instance directory, never in argv (only path), with output disabled.
+Parsed secret fields and generated JSON string values are zeroized where
+feasible. Plaintext config is unlinked after owned local listener
+verification; failure to remove it prevents endpoint publication.
+An abrupt crash before cleanup can retain private config files; secure
+orphan recovery remains open. Same-UID threat and complete memory
+zeroization are not guaranteed. Local listener observation is not
+authenticated route readiness. Public profile-start IPC/UI still
+deferred to RP-04C.04.
+
+Catalog exposes config_generator_implemented independently of adapter
+readiness and globally verified capabilities.
+
+## Evidence
+
+193 regular Rust tests passed, zero failed, nine default-ignored
+opt-in/helper tests. Three new regular tests cover both engine generators
+(five combinations each, no direct outbound, credential file permissions
+and cleanup), invalid/mismatched settings rejection, and selected-engine
+missing selection/invalid actual version refusal before spawn.
+Actual installed sing-box 1.14.8 check command accepted five generated
+configs: VMess TCP, VLESS WebSocket TLS, Trojan gRPC TLS, Shadowsocks TCP,
+VLESS TCP REALITY Vision. This is config validation, not live routing.
+Xray binary not present; its configs tested structurally only. A remote
+tool request for the additional end-to-end isolated route test was
+blocked and not executed. No new protocol byte relay or REALITY handshake
+certified in this slice. Previous supervisor acceptance is not evidence
+for these adapters. Locked offline build, strict Clippy, format and diff
+checks passed. Debug CLI 63945672 B and daemon 66618432 B remain below
+64 MiB per artifact, daemon close to limit; optimized release sizing
+remains RP-08.
+
+Reproduce:
+    cd core
+    cargo test --workspace --locked --offline
+    cargo test --locked --offline -p roxiproxy-daemon --lib actual_sing_box_config_validation -- --ignored --nocapture
+
+## Remaining
+
+RP-04C.03 remains PARTIAL until real per-protocol route acceptance for
+both engines, TLS and REALITY handshake, engine version/schema
+compatibility matrix, credential import mapping and positive selected
+profile launch are verified. No official engine download or production
+trust key supplied. RP-04C.04 public daemon profile-start and exact
+route readiness remains subsequent. No active plugin, user data or
+host network changes.

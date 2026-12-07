@@ -721,3 +721,45 @@ async fn version_three_is_opt_in_and_old_handler_rejects_it() {
     );
     task.await.unwrap();
 }
+
+#[tokio::test]
+async fn selected_external_refuses_missing_selection_and_unverified_version_output() {
+    use roxiproxy_core::providers::models::{
+        Credential, EngineId, Profile, ProfileId, ProfileSpec, Protocol, Security, Transport,
+    };
+    use roxiproxy_daemon::engines::models::ExternalLaunch;
+    use roxiproxy_installer::engines::actions::{VersionOperation, manage_version};
+    let f = Fixture::new(None);
+    let mut supervisor = f.supervisor();
+    let spec = || {
+        ExternalLaunch::new(
+        Profile{id:ProfileId::parse(id(1).as_str()).unwrap(),revision:1,has_credential:true,
+            spec:ProfileSpec{label:"fixture".into(),engine:EngineId::SingBox,protocol:Protocol::Vmess,
+                host:"127.0.0.1".into(),port:8443,transport:Transport::Tcp,security:Security::None}},
+        Credential::new(br#"{"schema_version":1,"auth":{"kind":"vmess","uuid":"f7af8e27-47c3-4f89-847b-9ecfaeb2a462"},"transport":{"kind":"tcp"},"security":{"kind":"none"}}"#.to_vec()).unwrap(),0).unwrap()
+    };
+    assert!(matches!(
+        supervisor
+            .start_selected_external(id(1), spec(), f.trust())
+            .await,
+        Err(SupervisorError::Lease)
+    ));
+    assert!(supervisor.is_empty());
+    manage_version(&f.providers, &f.trust, VersionOperation::Select, true).unwrap();
+    // The test ELF has no valid engine version command. It must not be used
+    // as a real launchable adapter just because its signed bytes are valid.
+    assert!(matches!(
+        supervisor
+            .start_selected_external(id(1), spec(), f.trust())
+            .await,
+        Err(SupervisorError::Lease)
+    ));
+    assert!(supervisor.is_empty());
+    assert_eq!(fs::read_dir(&f.runtime).unwrap().count(), 0);
+    assert!(
+        roxiproxy_installer::engines::models::require_no_runtime_fences(
+            &f.providers.join("sing-box")
+        )
+        .is_ok()
+    );
+}

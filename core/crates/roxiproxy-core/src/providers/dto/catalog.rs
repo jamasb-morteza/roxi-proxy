@@ -29,6 +29,7 @@ pub struct ProviderEntry {
     pub adapter_implemented: bool,
     pub tunnel_connector_implemented: bool,
     pub supervised_launch_implemented: bool,
+    pub config_generator_implemented: bool,
 }
 impl Catalog {
     pub fn current() -> Self {
@@ -54,6 +55,15 @@ impl Catalog {
                     priority: p.priority,
                     verified_capabilities: p.verified_capabilities,
                     adapter_implemented: p.adapter_implemented,
+                    config_generator_implemented: cfg!(target_os = "linux")
+                        && matches!(p.engine, EngineId::SingBox | EngineId::Xray)
+                        && matches!(
+                            p.protocol,
+                            Protocol::Vmess
+                                | Protocol::Vless
+                                | Protocol::Trojan
+                                | Protocol::Shadowsocks
+                        ),
                     supervised_launch_implemented: cfg!(target_os = "linux")
                         && p.engine == EngineId::OpenSsh
                         && p.protocol == Protocol::Ssh,

@@ -1,0 +1,247 @@
+use super::ExternalLaunch;
+use crate::engines::models::LaunchSpec;
+use roxiproxy_core::providers::models::{
+    Credential, EngineId, Profile, ProfileId, ProfileSpec, Protocol, Security, Transport,
+};
+use serde_json::{Value, json};
+use std::{fs, os::unix::fs::PermissionsExt};
+
+fn profile(
+    engine: EngineId,
+    protocol: Protocol,
+    transport: Transport,
+    security: Security,
+) -> Profile {
+    Profile {
+        id: ProfileId::parse("00000000000000000000000000000001").unwrap(),
+        revision: 1,
+        has_credential: true,
+        spec: ProfileSpec {
+            label: "fixture".into(),
+            engine,
+            protocol,
+            host: "127.0.0.1".into(),
+            port: 8443,
+            transport,
+            security,
+        },
+    }
+}
+fn credential(auth: Value, wire: Value, security: Value) -> Credential {
+    Credential::new(
+        serde_json::to_vec(
+            &json!({"schema_version":1,"auth":auth,"transport":wire,"security":security}),
+        )
+        .unwrap(),
+    )
+    .unwrap()
+}
+const UUID: &str = "f7af8e27-47c3-4f89-847b-9ecfaeb2a462";
+fn cases() -> Vec<(Protocol, Transport, Security, Value, Value, Value)> {
+    vec![
+        (
+            Protocol::Vmess,
+            Transport::Tcp,
+            Security::None,
+            json!({"kind":"vmess","uuid":UUID}),
+            json!({"kind":"tcp"}),
+            json!({"kind":"none"}),
+        ),
+        (
+            Protocol::Vless,
+            Transport::Websocket,
+            Security::Tls,
+            json!({"kind":"vless","uuid":UUID}),
+            json!({"kind":"websocket","path":"/qa","host":"server.test"}),
+            json!({"kind":"tls","server_name":"server.test","alpn":["http/1.1"]}),
+        ),
+        (
+            Protocol::Trojan,
+            Transport::Grpc,
+            Security::Tls,
+            json!({"kind":"trojan","password":"fixture-password"}),
+            json!({"kind":"grpc","service_name":"qa"}),
+            json!({"kind":"tls","server_name":"server.test","alpn":["h2"]}),
+        ),
+        (
+            Protocol::Shadowsocks,
+            Transport::Tcp,
+            Security::None,
+            json!({"kind":"shadowsocks","method":"aes-128-gcm","password":"fixture-password"}),
+            json!({"kind":"tcp"}),
+            json!({"kind":"none"}),
+        ),
+        (
+            Protocol::Vless,
+            Transport::Tcp,
+            Security::Reality,
+            json!({"kind":"vless","uuid":UUID,"flow":"vision"}),
+            json!({"kind":"tcp"}),
+            json!({"kind":"reality","server_name":"server.test","public_key":"jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0","short_id":"0123456789abcdef","fingerprint":"chrome"}),
+        ),
+    ]
+}
+#[test]
+fn generated_configs_preserve_protocol_settings_and_have_no_direct_outbound() {
+    for engine in [EngineId::SingBox, EngineId::Xray] {
+        for (protocol, transport, security, auth, wire, tls) in cases() {
+            let spec = ExternalLaunch::new(
+                profile(engine, protocol, transport, security),
+                credential(auth, wire, tls),
+                0,
+            )
+            .unwrap();
+            let dir = tempfile::tempdir().unwrap();
+            let args = spec
+                .args("127.0.0.1:12345".parse().unwrap(), dir.path())
+                .unwrap();
+            let path = dir.path().join("config.json");
+            assert_eq!(args[0], "run");
+            assert_eq!(args[1], "-c");
+            assert_eq!(args[2], path.as_os_str());
+            assert_eq!(
+                fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+            let config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            assert_eq!(config["outbounds"].as_array().unwrap().len(), 1);
+            let outbound = &config["outbounds"][0];
+            assert_eq!(outbound["tag"], "upstream");
+            assert_eq!(config["inbounds"][0]["listen"], "127.0.0.1");
+            if engine == EngineId::SingBox {
+                assert_eq!(config["route"]["final"], "upstream");
+                assert_eq!(outbound["network"], "tcp");
+                assert_eq!(outbound["server"], "127.0.0.1");
+                assert_eq!(outbound["server_port"], 8443);
+                if security != Security::None {
+                    assert_eq!(outbound["tls"]["insecure"], false);
+                }
+                if transport == Transport::Websocket {
+                    assert_eq!(outbound["transport"]["path"], "/qa");
+                }
+                if transport == Transport::Grpc {
+                    assert_eq!(outbound["transport"]["service_name"], "qa");
+                }
+                if security == Security::Reality {
+                    assert_eq!(outbound["flow"], "xtls-rprx-vision");
+                    assert_eq!(outbound["tls"]["reality"]["enabled"], true);
+                }
+            } else {
+                assert_eq!(config["inbounds"][0]["settings"]["udp"], false);
+                assert_eq!(outbound["settings"]["address"], "127.0.0.1");
+                assert_eq!(outbound["settings"]["port"], 8443);
+                if security == Security::Tls {
+                    assert_eq!(
+                        outbound["streamSettings"]["tlsSettings"]["allowInsecure"],
+                        false
+                    );
+                }
+                if transport == Transport::Websocket {
+                    assert_eq!(outbound["streamSettings"]["wsSettings"]["path"], "/qa");
+                }
+                if transport == Transport::Grpc {
+                    assert_eq!(
+                        outbound["streamSettings"]["grpcSettings"]["serviceName"],
+                        "qa"
+                    );
+                }
+                if security == Security::Reality {
+                    assert_eq!(outbound["settings"]["flow"], "xtls-rprx-vision");
+                    assert_eq!(
+                        outbound["streamSettings"]["realitySettings"]["shortId"],
+                        "0123456789abcdef"
+                    );
+                }
+            }
+            spec.endpoint_verified(dir.path()).unwrap();
+            assert!(!path.exists());
+        }
+    }
+}
+#[test]
+fn rejects_mismatched_metadata_unknown_fields_and_insecure_tls() {
+    let p = profile(
+        EngineId::SingBox,
+        Protocol::Vless,
+        Transport::Tcp,
+        Security::Tls,
+    );
+    let auth = json!({"kind":"vless","uuid":UUID});
+    let wire = json!({"kind":"tcp"});
+    for tls in [
+        json!({"kind":"none"}),
+        json!({"kind":"tls","server_name":"server.test","insecure":true}),
+        json!({"kind":"tls","server_name":"bad\nname"}),
+    ] {
+        assert!(
+            ExternalLaunch::new(p.clone(), credential(auth.clone(), wire.clone(), tls), 0).is_err()
+        );
+    }
+    let tls = json!({"kind":"tls","server_name":"server.test"});
+    assert!(
+        ExternalLaunch::new(
+            p.clone(),
+            credential(
+                json!({"kind":"vmess","uuid":UUID}),
+                wire.clone(),
+                tls.clone()
+            ),
+            0
+        )
+        .is_err()
+    );
+    assert!(
+        ExternalLaunch::new(
+            p.clone(),
+            credential(
+                auth.clone(),
+                json!({"kind":"websocket","path":"/qa"}),
+                tls.clone()
+            ),
+            0
+        )
+        .is_err()
+    );
+    assert!(
+        ExternalLaunch::new(
+            p.clone(),
+            credential(auth.clone(), wire.clone(), tls.clone()),
+            4
+        )
+        .is_err()
+    );
+    let mut plain = profile(
+        EngineId::SingBox,
+        Protocol::Vless,
+        Transport::Tcp,
+        Security::None,
+    );
+    plain.spec.host = "server.test".into();
+    assert!(ExternalLaunch::new(plain, credential(auth, wire, json!({"kind":"none"})), 0).is_err());
+}
+#[test]
+#[ignore = "opt-in configuration-only validation with installed sing-box"]
+fn actual_sing_box_config_validation() {
+    for (protocol, transport, security, auth, wire, tls) in cases() {
+        let dir = tempfile::tempdir().unwrap();
+        let spec = ExternalLaunch::new(
+            profile(EngineId::SingBox, protocol, transport, security),
+            credential(auth, wire, tls),
+            0,
+        )
+        .unwrap();
+        spec.args("127.0.0.1:12345".parse().unwrap(), dir.path())
+            .unwrap();
+        let result = std::process::Command::new("/usr/bin/sing-box")
+            .args(["check", "-c"])
+            .arg(dir.path().join("config.json"))
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "config check {protocol:?}/{transport:?}/{security:?}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        println!("Actual sing-box check {protocol:?}/{transport:?}/{security:?}: PASS");
+    }
+}

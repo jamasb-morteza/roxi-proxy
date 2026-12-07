@@ -14,3 +14,5 @@ mod download_engine;
 pub use download_engine::{EngineInstallEvent, install_engine_online};
 mod probe_engine_version;
 pub use probe_engine_version::probe_engine_version;
+mod selected_engine;
+pub use selected_engine::{require_selected, selected_engine};

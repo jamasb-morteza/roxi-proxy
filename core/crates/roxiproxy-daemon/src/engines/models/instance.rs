@@ -46,6 +46,9 @@ pub trait LaunchSpec: Send + Sync {
         endpoint: SocketAddr,
         private_dir: &Path,
     ) -> Result<Vec<OsString>, SupervisorError>;
+    fn endpoint_verified(&self, _private_dir: &Path) -> Result<(), SupervisorError> {
+        Ok(())
+    }
     fn startup_timeout(&self) -> Duration {
         Duration::from_secs(3)
     }
