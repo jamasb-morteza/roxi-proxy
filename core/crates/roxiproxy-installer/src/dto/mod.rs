@@ -14,3 +14,5 @@ mod installation_plan;
 pub use installation_plan::InstallationPlan;
 mod service_status;
 pub use service_status::ServiceStatus;
+mod maintenance_plan;
+pub use maintenance_plan::MaintenancePlan;

@@ -235,6 +235,27 @@ async fn real_isolated_service_activation_recovery() {
     .unwrap();
     assert!(restarted.ready && !restarted.enabled);
     println!("Actual runtime enable/disable, restart preserves disabled preference");
+    use super::plan_maintenance::plan_with_service;
+    use crate::dto::BootstrapState;
+    let policy2 = crate::models::BootstrapPolicy {
+        trust: p2.clone(),
+        download_base: None,
+    };
+    let plan = plan_with_service(
+        &paths,
+        &install,
+        BootstrapState::Ready,
+        &policy2,
+        &b2,
+        &service,
+    )
+    .await;
+    assert_eq!(plan.update_version.as_deref(), Some("0.1.1"));
+    assert!(!plan.repair_available);
+    println!(
+        "Actual signed update plan: {}",
+        serde_json::to_string(&plan).unwrap()
+    );
     let updated = activate_with_service(
         &paths,
         &install,
@@ -250,6 +271,21 @@ async fn real_isolated_service_activation_recovery() {
     println!(
         "Actual update 0.1.1 ready, PID {}",
         service.inspect().await.unwrap().pid
+    );
+    let plan = plan_with_service(
+        &paths,
+        &install,
+        BootstrapState::Ready,
+        &policy2,
+        &b2,
+        &service,
+    )
+    .await;
+    assert!(plan.repair_available);
+    assert_eq!(plan.rollback_versions, ["0.1.0"]);
+    println!(
+        "Actual signed rollback plan: {}",
+        serde_json::to_string(&plan).unwrap()
     );
     let failed = activate_with_service(
         &paths,
@@ -338,6 +374,21 @@ async fn real_isolated_service_activation_recovery() {
     println!(
         "Actual standalone startup blocked by pending journal even with unrelated installer lock"
     );
+    let plan = plan_with_service(
+        &paths,
+        &install,
+        BootstrapState::RecoveryRequired,
+        &policy2,
+        &b2,
+        &service,
+    )
+    .await;
+    assert_eq!(plan.recovery_version.as_deref(), Some("0.1.0"));
+    assert!(!plan.repair_available && plan.rollback_versions.is_empty());
+    println!(
+        "Actual interrupted transaction recovery plan: {}",
+        serde_json::to_string(&plan).unwrap()
+    );
     let recovered = recover_with_service(&paths, &install, &p2, &service)
         .await
         .unwrap();
@@ -349,6 +400,22 @@ async fn real_isolated_service_activation_recovery() {
     let active = install.data.join("versions/0.1.0/roxiproxy");
     fs::write(&active, b"broken").unwrap();
     fs::remove_file(install.bin.join("roxiproxy")).unwrap();
+    let plan = plan_with_service(
+        &paths,
+        &install,
+        BootstrapState::InstalledUnverified,
+        &policy,
+        &b1,
+        &service,
+    )
+    .await;
+    assert!(
+        plan.repair_available && plan.update_version.is_none() && plan.rollback_versions.is_empty()
+    );
+    println!(
+        "Actual corrupt release repair plan: {}",
+        serde_json::to_string(&plan).unwrap()
+    );
     let repaired = activate_with_service(
         &paths,
         &install,

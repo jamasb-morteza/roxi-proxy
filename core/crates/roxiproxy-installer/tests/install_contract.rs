@@ -1165,3 +1165,44 @@ async fn service_status_rejects_foreign_unit_without_mutation() {
     assert!(status.actions.is_empty());
     assert_eq!(fs::read_to_string(unit).unwrap(), "foreign unit");
 }
+
+#[tokio::test]
+async fn maintenance_preflight_blocks_missing_and_foreign_units() {
+    use roxiproxy_installer::{actions::plan_maintenance, dto::BootstrapState};
+    let f = Fixture::new();
+    let (paths, policy) = bootstrap_fixture(&f);
+    let release = f.release("0.1.0");
+    install_core(&f.paths, &release).unwrap();
+    let plan = plan_maintenance(
+        &paths,
+        &f.paths,
+        BootstrapState::Missing,
+        &policy,
+        &f.payload,
+    )
+    .await;
+    assert!(
+        !plan.repair_available
+            && plan.update_version.is_none()
+            && plan.rollback_versions.is_empty()
+            && plan.recovery_version.is_none()
+    );
+    let unit = paths.user_service_file();
+    fs::create_dir_all(unit.parent().unwrap()).unwrap();
+    fs::write(&unit, "foreign unit").unwrap();
+    let plan = plan_maintenance(
+        &paths,
+        &f.paths,
+        BootstrapState::InstalledUnverified,
+        &policy,
+        &f.payload,
+    )
+    .await;
+    assert!(
+        !plan.repair_available
+            && plan.update_version.is_none()
+            && plan.rollback_versions.is_empty()
+            && plan.recovery_version.is_none()
+    );
+    assert_eq!(fs::read_to_string(unit).unwrap(), "foreign unit");
+}

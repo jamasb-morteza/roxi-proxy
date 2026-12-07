@@ -1,0 +1,112 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls as Controls
+import qs.Commons as Commons
+import qs.Ui as Ui
+
+ColumnLayout {
+    id: root
+    required property var bridge
+    readonly property var plan: bridge.report.maintenance ?? null
+    property string action: ""
+    property string target: ""
+    readonly property var options: {
+        const rows = []
+        if (!plan) return rows
+        if (plan.recovery_version) rows.push({action:"recover",version:plan.recovery_version})
+        if (plan.update_version) rows.push({action:"update",version:plan.update_version})
+        if (plan.repair_available) rows.push({action:"repair",version:plan.current_version})
+        for (const version of plan.rollback_versions) rows.push({action:"rollback",version:version})
+        return rows
+    }
+    visible: options.length > 0 || bridge.maintaining || bridge.maintenanceOutcome !== "" || bridge.report.state === "recovery_required"
+    onVisibleChanged: if (!visible) { action = ""; target = "" }
+    Connections {
+        target: root.bridge
+        function onReportChanged() { root.action = ""; root.target = "" }
+    }
+    function label(value) {
+        switch (value) {
+        case "update": return qsTr("Update")
+        case "repair": return qsTr("Repair")
+        case "rollback": return qsTr("Rollback")
+        case "recover": return qsTr("Recover")
+        default: return ""
+        }
+    }
+    Text {
+        Layout.fillWidth: true
+        text: qsTr("Core maintenance")
+        color: Commons.Color.popups.text
+        font.bold: true
+    }
+    Repeater {
+        model: root.options
+        delegate: Ui.Button {
+            required property var modelData
+            Layout.fillWidth: true
+            text: qsTr("%1 · %2").arg(root.label(modelData.action)).arg(modelData.version)
+            foreground: Commons.Color.popups.text
+            bordered: true
+            focusable: true
+            enabled: !root.bridge.busy && !root.action
+            onClicked: { root.action = modelData.action; root.target = modelData.version }
+        }
+    }
+    Text {
+        Layout.fillWidth: true
+        visible: root.bridge.report.state === "recovery_required" && !root.plan?.recovery_version
+        text: qsTr("Recovery could not be verified. Obtain a trusted release and review the installation.")
+        color: Commons.Color.popups.text
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+    }
+    Text {
+        Layout.fillWidth: true
+        visible: !!root.action
+        text: qsTr("Confirm %1 to version %2? The Core service may stop and restart. Existing settings are preserved.").arg(root.label(root.action)).arg(root.target)
+        color: Commons.Color.popups.text
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+    }
+    RowLayout {
+        Layout.fillWidth: true
+        visible: !!root.action
+        Ui.Button {
+            Layout.fillWidth: true
+            text: qsTr("Cancel")
+            bordered: true
+            foreground: Commons.Color.popups.text
+            onClicked: { root.action = ""; root.target = "" }
+        }
+        Ui.Button {
+            Layout.fillWidth: true
+            text: qsTr("Confirm")
+            bordered: true
+            foreground: Commons.Color.popups.text
+            enabled: !root.bridge.busy && !!root.action
+            onClicked: {
+                const a=root.action, t=root.target
+                root.action="";root.target=""
+                root.bridge.maintain(a,t,true)
+            }
+        }
+    }
+    Controls.ProgressBar {
+        Layout.fillWidth: true
+        visible: root.bridge.maintaining || root.bridge.maintenanceOutcome === "verifying_status"
+        indeterminate: true
+    }
+    Text {
+        Layout.fillWidth: true
+        visible: root.bridge.maintenanceOutcome !== ""
+        text: root.bridge.maintenanceOutcome === "running" ? qsTr("Applying verified Core maintenance…")
+            : root.bridge.maintenanceOutcome === "verifying_status" ? qsTr("Checking version and service readiness…")
+            : root.bridge.maintenanceOutcome === "confirmed" ? qsTr("Maintenance confirmed by IPC and service status.")
+            : root.bridge.maintenanceOutcome === "failed" ? qsTr("Maintenance failed (%1). Review refreshed status.").arg(root.bridge.maintenanceError)
+            : qsTr("Maintenance result could not be independently confirmed.")
+        color: Commons.Color.popups.text
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+    }
+}

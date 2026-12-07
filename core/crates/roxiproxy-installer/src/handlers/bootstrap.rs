@@ -4,8 +4,8 @@ use roxiproxy_core::paths::AppPaths;
 use roxiproxy_installer::{
     actions::{
         ActivationOperation, activate_version, bootstrap_install_with_progress, discover_bootstrap,
-        inspect_managed_service, manage_service, plan_installation, recover_activation,
-        uninstall_core,
+        inspect_managed_service, manage_service, plan_installation, plan_maintenance,
+        recover_activation, uninstall_core,
     },
     dto::ServiceOperation,
     errors::InstallError,
@@ -84,8 +84,8 @@ async fn execute(args: BootstrapArgs) -> Result<serde_json::Value, InstallError>
             if report.can_install {
                 match BootstrapPolicy::compiled() {
                     Ok(policy) => {
-                        if let Some(bundle) = bundle {
-                            let candidate = plan_installation(&bundle, &policy)?;
+                        if let Some(bundle) = &bundle {
+                            let candidate = plan_installation(bundle, &policy)?;
                             if candidate.source == "unavailable" {
                                 report.can_install = false;
                                 report.detail = candidate.detail;
@@ -111,7 +111,14 @@ async fn execute(args: BootstrapArgs) -> Result<serde_json::Value, InstallError>
             } else {
                 None
             };
+            let maintenance =
+                if let (Some(bundle), Ok(policy)) = (&bundle, BootstrapPolicy::compiled()) {
+                    Some(plan_maintenance(&paths, &install, report.state, &policy, bundle).await)
+                } else {
+                    None
+                };
             let mut result = serde_json::json!(report);
+            result["maintenance"] = serde_json::json!(maintenance);
             result["service"] = serde_json::json!(service);
             result["installation"] = serde_json::json!(plan);
             Ok(result)

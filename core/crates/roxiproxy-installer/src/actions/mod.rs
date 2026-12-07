@@ -21,3 +21,5 @@ mod plan_installation;
 pub use plan_installation::plan_installation;
 mod inspect_managed_service;
 pub use inspect_managed_service::inspect_managed_service;
+mod plan_maintenance;
+pub use plan_maintenance::plan_maintenance;

@@ -100,6 +100,10 @@ ColumnLayout {
         Layout.fillWidth: true
         bridge: root.bridge
     }
+    CoreMaintenance {
+        Layout.fillWidth: true
+        bridge: root.bridge
+    }
     InstallationProgress {
         Layout.fillWidth: true
         bridge: root.bridge

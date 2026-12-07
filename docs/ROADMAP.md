@@ -48,8 +48,8 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 - RP-03.02 [DONE: development consent integration]: signed read-only bundle preflight, pinned online eligibility, inline confirmation, fixed install argv, duplicate fencing, post-install status refresh; 3 new Rust tests and 2 native QML fixture scenarios; actual signed CLI preflight verified. Real QML install and host acceptance remain RP-03.06. See NATIVE_INSTALL_CONSENT.md.
 - RP-03.03 [DONE: development progress integration]: streaming allowlisted installer phases, indeterminate progress, view-independent bridge, post-operation refresh fence, failure/retry guidance; two new Rust callback tests and two Quickshell progress fixture scenarios passed. Full shell teardown, actual QML installation and Wayland host acceptance remain open. See NATIVE_INSTALL_PROGRESS.md.
 - RP-03.04 [DONE: development service UI]: managed ownership, PID-bound IPC, autostart and consented lifecycle controls with independent refresh; two new Rust tests, eight QML fixture scenarios and actual isolated systemd service-status acceptance. See NATIVE_SERVICE_MANAGEMENT.md.
-- RP-03.05 [NEXT]: signed update, repair, rollback and recovery UI.
-- RP-03.06: actual isolated Omarchy host/manifest/plugin add-remove acceptance.
+- RP-03.05 [DONE: development maintenance UI]: verified local release plans, consented update/repair/rollback/recovery, independent version/IPC confirmation; one Rust contract test, seven QML fixtures and real isolated lifecycle acceptance. See NATIVE_CORE_MAINTENANCE.md.
+- RP-03.06 [NEXT]: actual isolated Omarchy host/manifest/plugin add-remove acceptance.
 - Preserve native Quickshell UX; add missing/installing/ready/stopped/incompatible/update/repair/error screens; asynchronous Process calls and bounded retry.
 - Connect only after IPC health; expose start/restart/repair/update with understandable errors; never silently upgrade incompatible system-package installations.
 - Acceptance: actual Omarchy manifest validation, native UI smoke test, real CLI/daemon IPC; no extra terminal command.

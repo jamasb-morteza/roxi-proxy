@@ -1,9 +1,10 @@
 .pragma library
 .import "ServiceStatus.js" as ServiceStatus
+.import "MaintenancePlan.js" as MaintenancePlan
 
 function failure(code) {
     return { state: "error", core_version: null, can_install: false,
-        consent_required: false, detail: code, installation: null, service: null, ipc_protocol: null }
+        consent_required: false, detail: code, installation: null, service: null, ipc_protocol: null, maintenance: null }
 }
 
 function decode(text, exitCode, exitStatus, installing = false) {
@@ -51,8 +52,10 @@ function decode(text, exitCode, exitStatus, installing = false) {
         || (protocol !== null && data.state !== "ready")
         || (service !== null && (!ServiceStatus.valid(service) || !["ready","installed_unverified","unresponsive"].includes(data.state))))
         return failure("INVALID_RESPONSE")
+    const maintenance = data.maintenance ?? null
+    if (maintenance !== null && !MaintenancePlan.valid(maintenance, data.state)) return failure("INVALID_RESPONSE")
     if (installing && data.state !== "ready") return failure("INVALID_RESPONSE")
     return { state: data.state, core_version: data.core_version,
         can_install: data.can_install && plan !== null, consent_required: data.consent_required,
-        detail: data.detail, installation: plan, service: service, ipc_protocol: protocol }
+        detail: data.detail, installation: plan, service: service, ipc_protocol: protocol, maintenance: maintenance }
 }

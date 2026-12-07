@@ -4,6 +4,8 @@ import Quickshell.Io
 import "../actions/DiscoverCore.js" as DiscoverCore
 import "../actions/InstallCore.js" as InstallCore
 import "../actions/ManageService.js" as ManageService
+import "../actions/MaintainCore.js" as MaintainCore
+import "../dto/MaintenancePlan.js" as MaintenancePlan
 import "../dto/ServiceStatus.js" as ServiceStatus
 import "../dto/BootstrapStatus.js" as BootstrapStatus
 import "../dto/InstallationProgress.js" as InstallationProgress
@@ -15,6 +17,11 @@ Scope {
     readonly property bool busy: pending || worker.running || refreshQueued
     readonly property bool installing: pending && operation === "install"
     readonly property bool managing: pending && operation === "service"
+    readonly property bool maintaining: pending && operation === "maintenance"
+    property string maintenanceAction: ""
+    property string maintenanceTarget: ""
+    property string maintenanceError: ""
+    property string maintenanceOutcome: ""
     property string serviceAction: ""
     property string serviceError: ""
     property string serviceOutcome: ""
@@ -38,7 +45,7 @@ Scope {
         if (!pending) return
         const wasInstall = operation === "install"
         // Fence the gap between the mutation result and the authoritative refresh.
-        if (wasInstall || operation === "service") refreshQueued = true
+        if (wasInstall || operation === "service" || operation === "maintenance") refreshQueued = true
         pending = false
         launchDeadline.stop()
         deadline.stop()
@@ -59,6 +66,10 @@ Scope {
             serviceError = result.detail || ""
             serviceOutcome = serviceError ? "failed" : "verifying_status"
             queueRefresh()
+        } else if (operation === "maintenance") {
+            maintenanceError = result.detail || ""
+            maintenanceOutcome = maintenanceError ? "failed" : "verifying_status"
+            queueRefresh()
         } else if (installationOutcome === "verifying_status") {
             installationOutcome = result.state === "ready" ? "ready" : "unverified"
         }
@@ -69,6 +80,12 @@ Scope {
                 serviceAction === "stop" ? service.active === "inactive" && service.main_pid === null :
                 serviceAction === "enable" ? service.enabled === true : service.enabled === false)
             serviceOutcome = confirmed ? "confirmed" : "unverified"
+        }
+        if (operation === "status" && maintenanceOutcome === "verifying_status") {
+            const service = result.service
+            maintenanceOutcome = result.state === "ready" && result.core_version === maintenanceTarget
+                && service?.ownership === "managed" && service.ready && service.version === maintenanceTarget
+                ? "confirmed" : "unverified"
         }
         completed()
     }
@@ -92,20 +109,31 @@ Scope {
         return launch(args, "service")
     }
 
+    function maintain(action, target, consent) {
+        if (busy) return false
+        const args = MaintainCore.command(bootstrapUrl,bundleUrl,report,action,target,consent)
+        if (!args.length) return false
+        maintenanceAction = action
+        maintenanceTarget = target
+        maintenanceError = ""
+        maintenanceOutcome = "running"
+        return launch(args, "maintenance")
+    }
+
     function launch(args, kind) {
         if (busy) return false
         pending = true
         started = false
         operation = kind
         takingLonger = false
-        report = { state: kind === "install" ? "installing" : kind === "service" ? "managing" : "checking", core_version: null,
+        report = { state: kind === "install" ? "installing" : kind === "service" || kind === "maintenance" ? "managing" : "checking", core_version: null,
                    can_install: false, consent_required: false, detail: null, installation: null }
         if (!args.length) {
             finish(BootstrapStatus.failure("INVALID_BOOTSTRAP_PATH"))
             return false
         }
         launchDeadline.restart()
-        deadline.interval = kind !== "status" ? 300000 : 45000
+        deadline.interval = kind !== "status" ? 300000 : 60000
         deadline.restart()
         worker.command = args
         worker.running = true
@@ -165,7 +193,7 @@ Scope {
         interval: 40000
         onTriggered: {
             if (!root.pending) return
-            if (root.installing || root.managing) {
+            if (root.installing || root.managing || root.maintaining) {
                 // Never kill a mutating installer due to a UI timeout.
                 root.takingLonger = true
             } else {
@@ -188,6 +216,9 @@ Scope {
             if (root.operation === "service") {
                 const error = ServiceStatus.decodeResult(output.text, exitCode, exitStatus, root.serviceAction)
                 root.finish(error ? BootstrapStatus.failure(error) : { state: "checking", detail: null, service: null })
+            } else if (root.operation === "maintenance") {
+                const error = MaintenancePlan.decodeResult(output.text, exitCode, exitStatus, root.maintenanceAction, root.maintenanceTarget)
+                root.finish(error ? BootstrapStatus.failure(error) : {state:"checking",detail:null,service:null})
             } else
                 root.finish(BootstrapStatus.decode(output.text, exitCode, exitStatus, root.operation === "install"))
         }
