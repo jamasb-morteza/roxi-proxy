@@ -16,16 +16,32 @@ NAMES = ("geosite-ir.srs", "geoip-ir.srs")
 
 
 def status():
-    active = subprocess.run(["systemctl", "is-active", "--quiet", "app-proxy-tun.service"],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    # A running service alone is insufficient: require its actual TUN link.
+    service_state = "unknown"
+    interface_up = False
+    known = False
+    try:
+        service = subprocess.run(
+            ["systemctl", "show", "app-proxy-tun.service", "--property=ActiveState", "--value"],
+            capture_output=True, text=True, timeout=3)
+        link = subprocess.run(["ip", "-j", "link", "show"], capture_output=True, text=True, timeout=3)
+        if service.returncode == 0 and link.returncode == 0:
+            service_state = service.stdout.strip()
+            interfaces = json.loads(link.stdout)
+            interface_up = any(item.get("ifname") == "omapp0" and "UP" in item.get("flags", [])
+                               for item in interfaces)
+            known = service_state in {"active", "inactive", "failed", "activating", "deactivating", "reloading"}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
     try:
         rules = json.loads((ROOT / "iran-rules.json").read_text())
     except (OSError, ValueError):
         rules = {}
-    return {"active": active, "installed": HELPER.is_file() and Path("/usr/bin/sing-box").is_file()
-                         and Path("/etc/systemd/system/app-proxy-tun.service").is_file(),
+    installed = HELPER.is_file() and Path("/usr/bin/sing-box").is_file() and Path("/etc/systemd/system/app-proxy-tun.service").is_file()
+    return {"known": known, "active": known and service_state == "active" and interface_up,
+            "serviceActive": service_state in {"active", "activating", "deactivating", "reloading"},
+            "serviceState": service_state, "interfaceUp": interface_up, "installed": installed,
             "rulesUpdated": rules.get("updated_at", 0)}
-
 
 def download_rules():
     executable = find_core("sing-box")
@@ -85,7 +101,17 @@ def authenticate(action, request_path=None):
                    capture_output=True, timeout=5)
     result = subprocess.run(command, capture_output=True, text=True, timeout=180)
     if result.returncode:
-        raise ValueError("TUN operation was cancelled or failed. Check administrator authorization and the service.")
+        if result.returncode == 126:
+            raise ValueError("Administrator approval was cancelled. Click Connect again when ready.")
+        if result.returncode == 127:
+            raise ValueError("Administrator authorization failed or no authentication agent is available.")
+        try:
+            response = json.loads(result.stdout)
+        except (ValueError, TypeError):
+            response = {}
+        if isinstance(response, dict) and response.get("ok") is False:
+            raise ValueError("TUN configuration or service startup failed. The helper attempted to restore the previous configuration. Refresh and check system service diagnostics.")
+        raise ValueError("TUN operation failed. Refresh to inspect the actual service and interface state.")
     return "TUN enabled." if action == "apply" else "TUN disabled."
 
 

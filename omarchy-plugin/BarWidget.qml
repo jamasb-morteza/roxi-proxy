@@ -9,6 +9,8 @@ import qs.Ui
 import qs.Ui as Ui
 import "native/handlers" as NativeHandlers
 import "native/views" as NativeViews
+import "whole-device" as Device
+import "whole-device/Policy.js" as DevicePolicy
 
 BarWidget {
   id: root
@@ -28,6 +30,7 @@ BarWidget {
     invoke("add-app", [id])
   }
   property var cores: []
+  property var lastProbes: ({})
   property var tunStatus: ({active: false, installed: false, rulesUpdated: 0})
   property bool tunLoaded: false
   property bool legacyRoutingOpen: false
@@ -35,6 +38,33 @@ BarWidget {
   property bool groupAdvanced: false
   property bool connectionAdvanced: false
   property bool deviceAdvanced: false
+  property string deviceError: ""
+  property bool deviceAuto: false
+  property string deviceGroup: ""
+  property double deviceClock: Date.now()/1000
+  readonly property var deviceCandidates: profiles.filter(p => !deviceGroup || p.group === deviceGroup)
+  readonly property var deviceBest: DevicePolicy.best(deviceCandidates,lastProbes,history,deviceClock)
+  readonly property var deviceChoice: deviceAuto ? deviceBest : deviceCandidates.find(p => p.id === systemProxy.currentValue)
+  readonly property var deviceSample: DevicePolicy.latest(deviceCandidates.find(p=>p.id===systemProxy.currentValue),lastProbes,history)
+  readonly property bool deviceBusy: worker.running || probeWorker.running || connectAfterSave
+  readonly property string deviceHint: !tunLoaded ? "Refresh to load saved connections." :
+      !deviceCandidates.length ? "Import a connection in the Connections tab first." :
+      deviceAuto && !deviceBest ? "No successful probe in the last 5 minutes. Select a connection and run Probe." :
+      !deviceChoice ? "Select a connection." :
+      bypassIran.checked && !tunStatus.rulesUpdated ? "Download Iran routing lists in Advanced first." :
+      routingMode.value === "include" && !includeEditor.text.split("\n").some(line=>line.trim() && !line.trim().startsWith("#")) ? "Add at least one Include rule in Advanced." : ""
+  Timer {
+    interval: 1000; repeat: true; running: root.opened && root.activeTab === 2
+    triggeredOnStart: true
+    onTriggered: root.deviceClock=Date.now()/1000
+  }
+  function probeDevice() {
+    const candidate=systemProxy.currentIndex>=0 ? deviceCandidates.find(p=>p.id===systemProxy.currentValue) : null
+    if (!candidate || deviceBusy) return
+    probeWorker.profileId=candidate.id
+    probeWorker.command=[decodeURIComponent(Qt.resolvedUrl("proxyctl").toString().replace(/^file:\/\//,"")), "probe", candidate.id]
+    probeWorker.running=true
+  }
   property bool connectAfterSave: false
   property string importMethod: "link"
   function modeValue(value) { return value === undefined || value === null || value === "auto" ? "auto" : String(value) }
@@ -44,9 +74,10 @@ BarWidget {
     {value: "true", label: "Electron compatibility"}
   ]
   function saveDeviceConnection(connect) {
-    if (worker.running || systemProxy.currentIndex < 0) return
+    if (deviceBusy || !deviceChoice || !tunLoaded || (connect && deviceHint)) return
+    deviceError = ""
     connectAfterSave = connect
-    invoke("tun-save", [], JSON.stringify({profile: systemProxy.currentValue, mode: routingMode.value,
+    invoke("tun-save", [], JSON.stringify({profile: deviceChoice.id, mode: routingMode.value,
       iran: bypassIran.checked, include: includeEditor.text, exclude: excludeEditor.text}))
   }
 
@@ -205,6 +236,7 @@ BarWidget {
   function invoke(action, args, input) {
     if (worker.running) return
     operation = action
+    if (action.startsWith("tun-") || action === "iran-update") deviceError = ""
     if (modalOperation(action) || action === "core-install" || action === "tun-setup") panel.open = false
     secretInput = input || ""
     worker.command = [decodeURIComponent(Qt.resolvedUrl("proxyctl").toString().replace(/^file:\/\//, "")), action].concat(args)
@@ -230,7 +262,7 @@ BarWidget {
     }
     onExited: function() {
       stdinEnabled = true
-      if (root.modalOperation(root.operation)) panel.open = true
+      if (root.modalOperation(root.operation) || root.operation === "tun-setup") panel.open = true
       try {
         const response = JSON.parse(output.text)
         if (response.needsLocation) {
@@ -238,6 +270,10 @@ BarWidget {
           Qt.callLater(() => root.invoke(response.needsLocation + "-choose", []))
         } else if (!response.ok) {
           root.status = response.error
+          if (root.operation.startsWith("tun-") || root.operation === "iran-update") {
+            root.deviceError = response.error || "Device operation failed."
+            Qt.callLater(() => { if (!tunPoll.running && !worker.running) tunPoll.running = true })
+          }
           root.connectAfterSave = false
           if (root.operation === "add-app" || root.operation === "list") root.newlyAddedApp = ""
         } else if (root.operation === "list") {
@@ -253,12 +289,14 @@ BarWidget {
           root.installed = response.installed
           root.cores = response.cores
           root.tunStatus = response.tunStatus
+          root.lastProbes = response.lastProbes || root.lastProbes
           if (!root.tunLoaded) {
             systemProxy.currentValue = response.systemTun.profile || root.profiles[0]?.id || ""
             routingMode.value = response.systemTun.mode || "global"
             bypassIran.checked = !!response.systemTun.iran
             includeEditor.text = response.systemTun.include || ""
             excludeEditor.text = response.systemTun.exclude || ""
+            root.deviceGroup = ""
             root.tunLoaded = true
           }
           if (!root.profiles.some(item => item.id === root.selectedProxyId))
@@ -283,6 +321,7 @@ BarWidget {
         }
       } catch (_) {
         root.status = strings.t("failed")
+        if (root.operation.startsWith("tun-") || root.operation === "iran-update") root.deviceError = "Device operation returned no valid result. Refresh to check actual status."
         root.connectAfterSave = false
       }
     }
@@ -300,7 +339,11 @@ BarWidget {
     command: [decodeURIComponent(Qt.resolvedUrl("proxyctl").toString().replace(/^file:\/\//, "")), "tun-status"]
     stdout: StdioCollector { id: tunOutput }
     onExited: {
-      try { root.tunStatus = JSON.parse(tunOutput.text).tunStatus || root.tunStatus } catch (_) {}
+      try {
+        const response=JSON.parse(tunOutput.text)
+        if (!response.ok || response.tunStatus?.known !== true) throw new Error("status unavailable")
+        root.tunStatus=response.tunStatus
+      } catch (_) { root.tunStatus=Object.assign({},root.tunStatus,{known:false,active:false}) }
     }
   }
 
@@ -1298,70 +1341,93 @@ BarWidget {
         ColumnLayout {
           width: parent.width
           spacing: Style.space(12)
+          Device.StatusCard {
+            status:root.tunStatus
+            busy:root.deviceBusy
+            operation:root.connectAfterSave || worker.running ? root.operation : ""
+            error:root.deviceError
+            canConnect:!root.deviceHint && root.tunStatus.known===true
+            connectHint:root.deviceHint
+            onConnectRequested:root.saveDeviceConnection(true)
+            onDisconnectRequested:root.invoke("tun-off", [])
+            onSetupRequested:root.invoke("tun-setup", [])
+            onRefreshRequested:{root.deviceError="";root.invoke("list", [])}
+          }
+          Label {text:"Proxy connection";font.bold:true}
           RowLayout {
-            Layout.fillWidth: true
-            Label {
-              Layout.fillWidth: true
-              text: root.tunStatus.active ? "Device connection enabled" : "Device connection off"
-              font.bold: true
-              color: root.tunStatus.active ? Commons.Color.accent : Commons.Color.popups.text
-            }
-            Action {
-              Layout.fillWidth: false
-              text: "Refresh"
-              enabled: !worker.running
-              onClicked: root.invoke("list", [])
-            }
+            Layout.fillWidth:true
+            Action {text:"Manual";selected:!root.deviceAuto;enabled:!root.deviceBusy;onClicked:root.deviceAuto=false}
+            Action {text:"Automatic · last probe";selected:root.deviceAuto;enabled:!root.deviceBusy;onClicked:root.deviceAuto=true}
+          }
+          Ui.Dropdown {
+            Layout.fillWidth:true
+            label:"Proxy group"
+            value:root.deviceGroup
+            options:[{value:"",label:"All connections"}].concat(Object.keys(root.groups.profiles || {}).map(id=>({value:id,label:root.groups.profiles[id]})))
+            onChanged:function(selected){root.deviceGroup=selected}
+            enabled:!root.deviceBusy
+          }
+          Selection {
+            id:systemProxy
+            model:root.deviceCandidates
+            triggerLabel:currentText || "No connections"
+            enabled:!root.deviceBusy
           }
           Label {
-            Layout.fillWidth: true
-            text: "Use a connection for the whole device, not just selected apps. Administrator permission is required."
-            font.pixelSize: Style.font.caption
-            opacity: 0.65
+            Layout.fillWidth:true
+            visible:root.deviceAuto
+            text:root.deviceBest ? "Best recent result: "+root.deviceBest.label : "No fresh successful result. Probe a connection below."
+            color:root.deviceBest?Commons.Color.accent:Commons.Color.popups.text
+            font.pixelSize:Style.font.caption
           }
-          Action {
-            visible: !root.tunStatus.installed || root.deviceAdvanced
-            text: root.tunStatus.installed ? "Update device connection support" : "Set up device connection"
-            enabled: !worker.running
-            onClicked: root.invoke("tun-setup", [])
-          }
-          Label { text: "Choose a connection"; font.pixelSize: Style.font.caption }
-          Selection { id: systemProxy; model: root.profiles; triggerLabel: currentText || "No connections yet" }
           RowLayout {
-            Layout.fillWidth: true
-            spacing: Style.space(8)
-            Action {
-              selected: true
-              text: root.tunStatus.active ? "Apply connection" : "Connect device"
-              enabled: !worker.running && root.tunStatus.installed && systemProxy.currentIndex >= 0
-              onClicked: root.saveDeviceConnection(true)
+            Layout.fillWidth:true
+            Label {
+              Layout.fillWidth:true
+              text:root.deviceSample ? (root.deviceSample.success ? "Selected proxy probe: "+root.deviceSample.latency_ms+" ms" : "Last proxy probe: failed")+" · "+Qt.formatDateTime(new Date(root.deviceSample.checked_at*1000),"HH:mm:ss") : "Last proxy probe: not checked"
+              font.pixelSize:Style.font.caption
+              opacity:0.8
             }
-            Action {
-              visible: root.tunStatus.active
-              text: "Disconnect device"
-              enabled: !worker.running
-              onClicked: root.invoke("tun-off", [])
-            }
+            Action {Layout.fillWidth:false;text:probeWorker.running?"Checking…":"Probe selected";enabled:!root.deviceBusy&&systemProxy.currentIndex>=0;onClicked:root.probeDevice()}
+          }
+          Label {Layout.fillWidth:true;text:"Automatic uses successful saved probes no older than 5 minutes. A proxy probe is not a whole-device check.";font.pixelSize:Style.font.caption;opacity:0.7}
+          Ui.PanelSeparator { Layout.fillWidth: true }
+          Ui.Dropdown {
+            id:routingMode
+            Layout.fillWidth:true
+            label:"Routing mode"
+            options:[{value:"global",label:"Global · proxy by default"},{value:"include",label:"Include only · direct by default"}]
+            value:"global"
+            enabled:!root.deviceBusy
+            onChanged:function(selected){value=selected}
+          }
+          Label {
+            Layout.fillWidth:true
+            text:routingMode.value==="global"?"Private networks and configured exclusions bypass the proxy.":"Only destinations in the Include list use the proxy. Add them in Advanced."
+            font.pixelSize:Style.font.caption;opacity:0.75
           }
           Action {
-            text: root.deviceAdvanced ? "▾ Advanced routing" : "▸ Advanced routing"
-            leftAlign: true
-            bordered: false
-            onClicked: root.deviceAdvanced = !root.deviceAdvanced
+            visible:root.tunStatus.active
+            text:"Apply new connection / routing settings"
+            enabled:!root.deviceBusy&&!root.deviceHint
+            onClicked:root.saveDeviceConnection(true)
+          }
+          Action {
+            text:root.deviceAdvanced?"▾ Advanced settings":"▸ Advanced settings"
+            leftAlign:true
+            onClicked:root.deviceAdvanced=!root.deviceAdvanced
           }
           ColumnLayout {
-            Layout.fillWidth: true
-            visible: root.deviceAdvanced
-            spacing: Style.space(8)
-          Ui.Dropdown {
-            id: routingMode
-            Layout.fillWidth: true
-            label: "Routing mode"
-            options: [{value: "global", label: "Entire system through proxy"},
-                      {value: "include", label: "Only included destinations through proxy"}]
-            value: "global"
-            onChanged: function(selected) { value = selected }
-          }
+            Layout.fillWidth:true
+            visible:root.deviceAdvanced
+            enabled:!root.deviceBusy
+            spacing:Style.space(8)
+            Action {
+              visible:root.tunStatus.installed
+              text:"Update TUN support"
+              onClicked:root.invoke("tun-setup", [])
+            }
+            Label {Layout.fillWidth:true;text:"Local networks bypass the proxy by default. Include rules override exclusions.";font.pixelSize:Style.font.caption;opacity:0.7}
           Ui.Toggle {
             id: bypassIran
             Layout.fillWidth: true
@@ -1421,7 +1487,7 @@ BarWidget {
           }
           Action {
             text: "Save settings without connecting"
-            enabled: !worker.running && systemProxy.currentIndex >= 0
+            enabled: !root.deviceBusy && !!root.deviceChoice
             onClicked: root.saveDeviceConnection(false)
           }
           Ui.PanelSeparator { Layout.fillWidth: true }
