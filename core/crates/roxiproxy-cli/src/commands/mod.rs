@@ -30,6 +30,11 @@ pub enum Command {
     /// Require a compatible daemon handshake and ping.
     #[cfg(target_os = "linux")]
     Ping,
+    /// List planned provider capabilities, without claiming runtime support.
+    Providers,
+    /// Inspect engine candidates and package metadata without executing candidates.
+    #[cfg(target_os = "linux")]
+    Engines,
     /// Collect a bounded number of daemon events, including the initial snapshot.
     #[cfg(target_os = "linux")]
     Events {

@@ -25,3 +25,8 @@ pub use status::{DaemonStatus, PeerResponse, StatusResponse};
 mod events;
 #[cfg(target_os = "linux")]
 pub use events::EventsResponse;
+
+#[cfg(target_os = "linux")]
+mod engine_inventory;
+#[cfg(target_os = "linux")]
+pub use engine_inventory::{DiscoveryState, EngineInventory, EngineObservation};

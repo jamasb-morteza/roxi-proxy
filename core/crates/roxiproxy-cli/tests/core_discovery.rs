@@ -288,3 +288,34 @@ async fn events_without_daemon_is_structured_error() {
         "EVENT_SOCKET_UNAVAILABLE"
     );
 }
+
+#[tokio::test]
+async fn engine_candidates_are_read_only_and_never_runnable() {
+    let f = Fixture::new();
+    let candidate = f.candidate("xray");
+    let result = f.invoke(&["engines"], 0).await;
+    let data = &result["data"];
+    assert_eq!(data["catalog"]["schema_version"], 1);
+    let observations = data["observations"].as_array().unwrap();
+    assert_eq!(observations.len(), 9);
+    let xray = observations.iter().find(|e| e["engine"] == "xray").unwrap();
+    assert_eq!(xray["state"], "candidate_detected");
+    assert_eq!(xray["candidates"][0]["path"], candidate.to_str().unwrap());
+    assert_eq!(xray["candidates"][0]["identity_verified"], false);
+    assert!(
+        observations
+            .iter()
+            .all(|e| e["runnable"] == false && e["managed_install_verified"] == false)
+    );
+    assert!(!f.home.join("executed").exists());
+    assert!(!f.home.join(".local/share/roxiproxy").exists());
+    let result = f.invoke(&["providers"], 0).await;
+    assert_eq!(result["data"]["engines"].as_array().unwrap().len(), 9);
+    assert!(
+        result["data"]["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p["adapter_implemented"] == false)
+    );
+}

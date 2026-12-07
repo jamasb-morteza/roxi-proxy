@@ -38,3 +38,6 @@ RP-04 exposes an independent responsive Tile catalog for optional engines, backe
 
 ## Desktop environment independence
 GPUI is the shared standalone client; optional KDE Plasma and GNOME native clients are deferred P2. Keep desktop-specific integration outside Core and retain authenticated IPC as the authoritative boundary. See DESKTOP_INTEGRATIONS.md.
+
+## Provider registry and local storage
+RP-04A adds shared typed catalog/adapter/repository contracts and Linux SQLite profile persistence with revision transactions and AES-256-GCM credentials. Planned metadata and actual executable candidates are not runtime support. See PROVIDER_REGISTRY.md for storage decision, threat model and acceptance limits.

@@ -6,3 +6,5 @@ pub mod paths;
 
 pub const PRODUCT_NAME: &str = "RoxiProxy";
 pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub mod providers;

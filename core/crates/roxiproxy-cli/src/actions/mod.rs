@@ -26,3 +26,8 @@ pub use ping_core::ping_core;
 mod read_events;
 #[cfg(target_os = "linux")]
 pub use read_events::read_events;
+
+#[cfg(target_os = "linux")]
+mod inspect_engines;
+#[cfg(target_os = "linux")]
+pub use inspect_engines::inspect_engines;

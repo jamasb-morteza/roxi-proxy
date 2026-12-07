@@ -12,3 +12,12 @@ serde.workspace = true
 toml.workspace = true
 thiserror.workspace = true
 tempfile.workspace = true
+
+zeroize.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rusqlite.workspace = true
+ring.workspace = true
+rustix.workspace = true
+serde_json.workspace = true
+hex.workspace = true

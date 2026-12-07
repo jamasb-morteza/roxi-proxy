@@ -1,6 +1,6 @@
 # Engine Manager — implementation design (RP-04A/B/C, P0)
 
-Status: planned; no engine installation or UI implemented by this document. Keep separate from RP-03 Core service management. User-approved UI requirement: **Tile-based engine catalog**, not a list/table as the default presentation.
+Status: RP-04A development registry and read-only discovery implemented (PROVIDER_REGISTRY.md); engine installation and Tile UI remain RP-04B. Keep separate from RP-03 Core service management. User-approved UI requirement: **Tile-based engine catalog**, not a list/table as the default presentation.
 
 ## Catalog layout
 Use a responsive grid of independent reusable EngineTile components (two or more columns when panel width permits, one column on narrow layouts). Compact uniform cards, Omarchy native theme colors, clear spacing, engine icon/name, short description, supported protocols/capability summary, detected installed version or unavailable state, and an explicit primary Install/Manage action. Show status and errors in text as well as color; keep tile state stable during refresh. Distinguish built-in/native providers (such as basic SOCKS/HTTP), external engines and OS-provided capabilities; do not offer a fake binary installation for a native provider. Search/filter by installed/available/attention and engine capability; installed and available engines may be separate groups of the same tile grid. Provide a details view or expanded tile for advanced controls without overcrowding the catalog.

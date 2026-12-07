@@ -59,9 +59,9 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 - Connect only after IPC health; expose start/restart/repair/update with understandable errors; never silently upgrade incompatible system-package installations.
 - Acceptance: actual Omarchy manifest validation, native UI smoke test, real CLI/daemon IPC; no extra terminal command.
 
-## RP-04 — provider abstraction and parity [P0, TODO]
-- RP-04A: domain models, transactional storage/credentials, provider contract and capability registry.
-- RP-04B: engine lifecycle, concurrent instances, dynamic endpoints, readiness, crash/restart and ownership; optional per-engine verified installation and responsive Engine Manager Tile catalog (ENGINE_MANAGER.md). Reuse shared installer progress and Log Viewer on Engine Tiles (INSTALLER_EXPERIENCE.md).
+## RP-04 — provider abstraction and parity [P0, IN PROGRESS]
+- RP-04A [DONE: development foundation]: typed engine/provider registry (9/19), fail-closed capability and adapter contract, read-only candidate/package inventory CLI, transactional SQLite profile repository with stable IDs/revisions and authenticated encrypted credentials. 12 new tests, actual host inventory, signed installer regressions passed. Full adapter, IPC, profile/import and storage lifecycle acceptance continue in RP-04B/C/D. See PROVIDER_REGISTRY.md.
+- RP-04B [NEXT]: engine lifecycle, concurrent instances, dynamic endpoints, readiness, crash/restart and ownership; optional per-engine verified installation and responsive Engine Manager Tile catalog (ENGINE_MANAGER.md). Reuse shared installer progress and Log Viewer on Engine Tiles (INSTALLER_EXPERIENCE.md).
 - RP-04C: baseline proxy adapters (F-024).
 - RP-04D: profiles/groups, dependency-aware import, preview and transactional reimport.
 - RP-04E: subscription lifecycle and preservation of references.
