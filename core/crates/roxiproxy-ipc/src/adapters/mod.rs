@@ -17,3 +17,5 @@ mod instance_client;
 pub use instance_client::{list_instances, stop_instance};
 mod profile_client;
 pub use profile_client::list_profiles;
+mod connection_client;
+pub use connection_client::{list_connections, stop_connection};

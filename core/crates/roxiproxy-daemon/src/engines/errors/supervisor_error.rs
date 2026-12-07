@@ -1,6 +1,8 @@
 use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum SupervisorError {
+    #[error("connection identity no longer matches")]
+    IdentityMismatch,
     #[error("managed engine rejected configuration or validation could not finish")]
     ConfigValidationFailed,
     #[error("reported engine version does not match signed release")]

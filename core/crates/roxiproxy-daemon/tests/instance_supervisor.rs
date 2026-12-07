@@ -307,6 +307,7 @@ async fn crash_withdraws_endpoint_restarts_once_then_stops() {
     })
     .await;
     assert_ne!(a.pid, b.pid);
+    assert_eq!(a.incarnation, b.incarnation);
     kill(b.pid.unwrap());
     let terminal = wait_for(&mut s, 1, |i| i.state == InstanceState::Failed).await;
     assert_eq!(terminal.restarts, 1);
@@ -917,4 +918,95 @@ async fn actual_selected_sing_box_config_diagnostic() {
         "Actual signed selected sing-box {} config-only diagnostic: PASS",
         report.version
     );
+}
+
+#[tokio::test]
+async fn profile_bound_lifecycle_refuses_stale_stop_after_id_reuse() {
+    use roxiproxy_core::providers::models::{ProfileId, Protocol};
+    use roxiproxy_daemon::engines::{
+        actions::{list_connections, stop_connection},
+        models::ProfileBinding,
+    };
+    use roxiproxy_ipc::dto::{InstancePhase, RemoteErrorCode};
+    struct Bound;
+    impl LaunchSpec for Bound {
+        fn profile_binding(&self) -> Option<ProfileBinding> {
+            Some(ProfileBinding {
+                profile_id: ProfileId::parse("00000000000000000000000000000099").unwrap(),
+                revision: 7,
+                protocol: Protocol::Vmess,
+            })
+        }
+        fn args(&self, endpoint: SocketAddr, dir: &Path) -> Result<Vec<OsString>, SupervisorError> {
+            Spec {
+                mode: "idle",
+                retries: 0,
+            }
+            .args(endpoint, dir)
+        }
+    }
+    let f = Fixture::new(None);
+    let mut s = f.supervisor();
+    s.start(id(1), f.trust(), Box::new(Bound)).unwrap();
+    let a = list_connections(&s).pop().unwrap();
+    assert!(a.valid());
+    assert_eq!(a.phase, InstancePhase::Starting);
+    assert!(!a.listener_observed && !a.route_verified);
+    assert_eq!(a.identity.revision, 7);
+    let mut wrong = a.identity.clone();
+    wrong.revision = 8;
+    assert_eq!(
+        stop_connection(&mut s, &wrong),
+        Err(RemoteErrorCode::ConnectionIdentityMismatch)
+    );
+    stop_connection(&mut s, &a.identity).unwrap();
+    let stopping = list_connections(&s).pop().unwrap();
+    assert_eq!(stopping.phase, InstancePhase::Stopping);
+    assert!(!stopping.listener_observed && !stopping.route_verified);
+    wait_removed(&mut s, 1).await;
+    assert!(list_connections(&s).is_empty());
+    s.start(id(1), f.trust(), Box::new(Bound)).unwrap();
+    let b = list_connections(&s).pop().unwrap();
+    assert_ne!(a.identity.incarnation, b.identity.incarnation);
+    assert_eq!(
+        stop_connection(&mut s, &a.identity),
+        Err(RemoteErrorCode::ConnectionIdentityMismatch)
+    );
+    assert_eq!(list_connections(&s)[0].phase, InstancePhase::Starting);
+    // Actual same-UID Unix IPC exchange with the owned inert process, not a
+    // simulated acknowledgment. No route or listening endpoint is exercised.
+    let control = Arc::new(DaemonInstanceControl::new(s));
+    let socket = f.runtime.join("connection-test.sock");
+    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let owned = control.clone();
+    let server = tokio::spawn(async move {
+        for _ in 0..3 {
+            let (stream, _) = listener.accept().await.unwrap();
+            roxiproxy_ipc::handlers::serve_connection_with_instances(
+                stream,
+                WAIT,
+                roxiproxy_ipc::services::EventBus::new(),
+                owned.clone(),
+            )
+            .await
+            .unwrap();
+        }
+    });
+    let observed = roxiproxy_ipc::adapters::list_connections(&socket, WAIT)
+        .await
+        .unwrap();
+    assert_eq!(observed, vec![b.clone()]);
+    assert!(matches!(
+        roxiproxy_ipc::adapters::stop_connection(&socket, WAIT, &a.identity, true).await,
+        Err(roxiproxy_ipc::errors::IpcError::Remote(
+            RemoteErrorCode::ConnectionIdentityMismatch
+        ))
+    ));
+    roxiproxy_ipc::adapters::stop_connection(&socket, WAIT, &b.identity, true)
+        .await
+        .unwrap();
+    server.await.unwrap();
+    let mut s = control.supervisor.lock().await;
+    wait_removed(&mut s, 1).await;
+    assert!(list_connections(&s).is_empty());
 }

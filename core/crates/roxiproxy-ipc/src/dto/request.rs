@@ -11,11 +11,26 @@ pub struct Request {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "method", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Method {
-    Hello { min_version: u16, max_version: u16 },
+    Hello {
+        min_version: u16,
+        max_version: u16,
+    },
     Ping,
     ListInstances,
-    ListProfiles { limit: u16, after: Option<String> },
-    StopInstance { instance_id: String },
+    ListConnections,
+    StopConnection {
+        identity: super::ConnectionIdentity,
+        consent: bool,
+    },
+    ListProfiles {
+        limit: u16,
+        after: Option<String>,
+    },
+    StopInstance {
+        instance_id: String,
+    },
     Subscribe,
-    Cancel { target_id: u64 },
+    Cancel {
+        target_id: u64,
+    },
 }

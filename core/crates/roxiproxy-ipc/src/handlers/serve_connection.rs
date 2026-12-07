@@ -1,5 +1,6 @@
 use crate::{
-    EVENT_PROTOCOL_VERSION, INSTANCE_PROTOCOL_VERSION, PROFILE_PROTOCOL_VERSION,
+    CONNECTION_PROTOCOL_VERSION, EVENT_PROTOCOL_VERSION, INSTANCE_PROTOCOL_VERSION,
+    PROFILE_PROTOCOL_VERSION,
     actions::negotiate_version,
     adapters::{read_frame, verify_peer, write_frame},
     dto::{Capability, Method, RemoteErrorCode, Reply, Request, Response},
@@ -48,6 +49,14 @@ async fn serve(
             } if request.id != 0 && request.version == 0 => {
                 if control
                     .as_ref()
+                    .is_some_and(|c| c.connection_lifecycle_supported())
+                    && min_version != 0
+                    && min_version <= CONNECTION_PROTOCOL_VERSION
+                    && max_version >= CONNECTION_PROTOCOL_VERSION
+                {
+                    Ok(CONNECTION_PROTOCOL_VERSION)
+                } else if control
+                    .as_ref()
                     .is_some_and(|c| c.profile_inventory_supported())
                     && min_version != 0
                     && min_version <= PROFILE_PROTOCOL_VERSION
@@ -88,7 +97,9 @@ async fn serve(
                 return Ok(None);
             }
         };
-        let capabilities = if version == PROFILE_PROTOCOL_VERSION {
+        let capabilities = if version == CONNECTION_PROTOCOL_VERSION {
+            vec![Capability::Ping, Capability::ConnectionLifecycle]
+        } else if version == PROFILE_PROTOCOL_VERSION {
             vec![Capability::Ping, Capability::ProfileInventory]
         } else if version == INSTANCE_PROTOCOL_VERSION {
             vec![Capability::Ping, Capability::Instances]
@@ -122,6 +133,28 @@ async fn serve(
             }
         } else if next.body == Method::Ping {
             Reply::Pong
+        } else if version == CONNECTION_PROTOCOL_VERSION {
+            let control = control.as_ref().expect("v5 requires lifecycle controller");
+            match &next.body {
+                Method::ListConnections => Reply::Connections {
+                    connections: control.connections().await,
+                },
+                Method::StopConnection {
+                    identity,
+                    consent: true,
+                } if identity.valid() => match control.stop_connection(identity).await {
+                    Ok(()) => Reply::ConnectionStopAccepted {
+                        identity: identity.clone(),
+                    },
+                    Err(code) => Reply::Error { code },
+                },
+                Method::StopConnection { consent: false, .. } => Reply::Error {
+                    code: RemoteErrorCode::ConsentRequired,
+                },
+                _ => Reply::Error {
+                    code: RemoteErrorCode::InvalidRequest,
+                },
+            }
         } else if version == PROFILE_PROTOCOL_VERSION {
             let control = control.as_ref().expect("v4 requires profile inventory");
             match &next.body {

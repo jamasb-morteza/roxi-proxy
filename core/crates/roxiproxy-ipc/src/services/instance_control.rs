@@ -2,6 +2,20 @@ use crate::dto::{InstanceInfo, ProfilePage, RemoteErrorCode};
 use std::{future::Future, pin::Pin};
 /// The daemon owns the runtime; IPC never accepts executable paths or arguments.
 pub trait InstanceControl: Send + Sync {
+    fn connection_lifecycle_supported(&self) -> bool {
+        false
+    }
+    fn connections(
+        &self,
+    ) -> Pin<Box<dyn Future<Output = Vec<crate::dto::ConnectionInfo>> + Send + '_>> {
+        Box::pin(async { vec![] })
+    }
+    fn stop_connection<'a>(
+        &'a self,
+        _identity: &'a crate::dto::ConnectionIdentity,
+    ) -> Pin<Box<dyn Future<Output = Result<(), RemoteErrorCode>> + Send + 'a>> {
+        Box::pin(async { Err(RemoteErrorCode::InvalidRequest) })
+    }
     fn profile_inventory_supported(&self) -> bool {
         false
     }

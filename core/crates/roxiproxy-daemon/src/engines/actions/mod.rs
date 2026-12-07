@@ -9,3 +9,5 @@ mod validate_external_config;
 pub use validate_external_config::{validate_external_config, validate_selected_config};
 mod list_saved_profiles;
 pub use list_saved_profiles::list_saved_profiles;
+mod connection_inventory;
+pub use connection_inventory::{list_connections, phase, stop_connection};

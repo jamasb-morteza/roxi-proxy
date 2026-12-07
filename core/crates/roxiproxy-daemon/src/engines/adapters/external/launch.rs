@@ -18,7 +18,7 @@ impl ExternalLaunch {
         credential: Credential,
         retries: u8,
     ) -> Result<Self, SupervisorError> {
-        if retries > 3 {
+        if retries > 3 || profile.revision == 0 {
             return Err(SupervisorError::Invalid);
         }
         Options::parse(&profile, &credential)?;
@@ -37,6 +37,11 @@ impl ExternalLaunch {
     }
 }
 impl LaunchSpec for ExternalLaunch {
+    fn profile_binding(&self) -> Option<crate::engines::models::ProfileBinding> {
+        Some(crate::engines::models::ProfileBinding::from_profile(
+            &self.profile,
+        ))
+    }
     fn args(&self, endpoint: SocketAddr, dir: &Path) -> Result<Vec<OsString>, SupervisorError> {
         if endpoint.ip() != std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)
             || endpoint.port() == 0

@@ -1,10 +1,6 @@
-use crate::engines::{
-    actions::Supervisor,
-    errors::SupervisorError,
-    models::{InstanceId, InstanceState},
-};
+use crate::engines::{actions::Supervisor, errors::SupervisorError, models::InstanceId};
 use roxiproxy_ipc::{
-    dto::{InstanceInfo, InstancePhase, RemoteErrorCode},
+    dto::{InstanceInfo, RemoteErrorCode},
     services::InstanceControl,
 };
 use std::{future::Future, pin::Pin};
@@ -34,6 +30,26 @@ impl DaemonInstanceControl {
     }
 }
 impl InstanceControl for DaemonInstanceControl {
+    fn connection_lifecycle_supported(&self) -> bool {
+        true
+    }
+    fn connections(
+        &self,
+    ) -> Pin<Box<dyn Future<Output = Vec<roxiproxy_ipc::dto::ConnectionInfo>> + Send + '_>> {
+        Box::pin(async {
+            let supervisor = self.supervisor.lock().await;
+            crate::engines::actions::list_connections(&supervisor)
+        })
+    }
+    fn stop_connection<'a>(
+        &'a self,
+        identity: &'a roxiproxy_ipc::dto::ConnectionIdentity,
+    ) -> Pin<Box<dyn Future<Output = Result<(), RemoteErrorCode>> + Send + 'a>> {
+        Box::pin(async move {
+            let mut supervisor = self.supervisor.lock().await;
+            crate::engines::actions::stop_connection(&mut supervisor, identity)
+        })
+    }
     fn profile_inventory_supported(&self) -> bool {
         self.profile_data.is_some()
     }
@@ -79,13 +95,7 @@ impl InstanceControl for DaemonInstanceControl {
                     id: s.id.as_str().to_owned(),
                     engine: s.engine.as_str().into(),
                     version: s.version,
-                    phase: match s.state {
-                        InstanceState::Starting => InstancePhase::Starting,
-                        InstanceState::EndpointVerified => InstancePhase::EndpointVerified,
-                        InstanceState::RestartWaiting => InstancePhase::RestartWaiting,
-                        InstanceState::Failed => InstancePhase::Failed,
-                        InstanceState::Stopping => InstancePhase::Stopping,
-                    },
+                    phase: crate::engines::actions::phase(s.state),
                     pid: s.pid,
                     endpoint: s.endpoint,
                     restarts: s.restarts,

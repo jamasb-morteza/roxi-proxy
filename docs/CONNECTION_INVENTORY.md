@@ -74,3 +74,5 @@ readiness, per-instance profile/revision tracking, active connection UI,
 and full per-protocol real route acceptance remain open. No retry of the
 previous blocked route test, Xray installation, real user profile reads,
 system service/routing change, or active plugin deployment.
+
+RP-04C.04B.01 adds profile-bound lifecycle observation and exact incarnation-fenced stop via IPC v5, CLI and QML. See CONNECTION_LIFECYCLE.md. Public start and actual route readiness remain open.

@@ -170,6 +170,7 @@ impl Supervisor {
         self.check_start(&id, &*spec)?;
         let startup = spec.startup_timeout();
         let restart_limit = spec.restart_limit();
+        let incarnation = new_incarnation()?;
         let attempt = spawn_attempt(
             &self.wrapper,
             &self.runtime,
@@ -180,6 +181,8 @@ impl Supervisor {
         )?;
         let snapshot = InstanceSnapshot {
             id: id.clone(),
+            incarnation,
+            profile: spec.profile_binding(),
             engine: match trust.engine {
                 EngineKind::SingBox => EngineId::SingBox,
                 EngineKind::Xray => EngineId::Xray,
@@ -208,6 +211,9 @@ impl Supervisor {
         Ok(snapshot)
     }
     fn check_start(&self, id: &InstanceId, spec: &dyn LaunchSpec) -> Result<(), SupervisorError> {
+        if spec.profile_binding().is_some_and(|p| p.revision == 0) {
+            return Err(SupervisorError::Invalid);
+        }
         if self.shutting_down {
             return Err(SupervisorError::Invalid);
         }
@@ -237,9 +243,12 @@ impl Supervisor {
         let startup = spec.startup_timeout();
         let restart_limit = spec.restart_limit();
         let binary = system_ssh()?;
+        let incarnation = new_incarnation()?;
         let attempt = spawn_attempt(&self.wrapper, &self.runtime, &binary, None, &spec, startup)?;
         let snapshot = InstanceSnapshot {
             id: id.clone(),
+            incarnation,
+            profile: spec.profile_binding(),
             engine: EngineId::OpenSsh,
             version: "system".into(),
             state: InstanceState::Starting,
@@ -276,6 +285,29 @@ impl Supervisor {
             self.instances.remove(id);
         }
         Ok(())
+    }
+    /// Stop only the exact captured launch identity, not a newer reuse of its id.
+    pub fn stop_bound(
+        &mut self,
+        id: &InstanceId,
+        incarnation: &InstanceId,
+        profile_id: &str,
+        revision: u64,
+    ) -> Result<(), SupervisorError> {
+        let snapshot = &self
+            .instances
+            .get(id)
+            .ok_or(SupervisorError::NotFound)?
+            .snapshot;
+        if &snapshot.incarnation != incarnation
+            || !snapshot
+                .profile
+                .as_ref()
+                .is_some_and(|p| p.profile_id.as_str() == profile_id && p.revision == revision)
+        {
+            return Err(SupervisorError::IdentityMismatch);
+        }
+        self.stop(id)
     }
     pub fn begin_shutdown(&mut self) {
         self.shutting_down = true;
@@ -435,4 +467,13 @@ fn spawn_attempt(
         endpoint,
         deadline: Instant::now() + startup_timeout,
     })
+}
+
+fn new_incarnation() -> Result<InstanceId, SupervisorError> {
+    use ring::rand::{SecureRandom, SystemRandom};
+    let mut bytes = [0u8; 16];
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| SupervisorError::Runtime)?;
+    InstanceId::parse(&hex::encode(bytes))
 }

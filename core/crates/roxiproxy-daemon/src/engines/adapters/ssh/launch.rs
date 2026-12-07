@@ -9,6 +9,7 @@ use std::{
 /// Construct only from a validated internal profile and its matching vault
 /// credential. No user-supplied ssh flags or command strings.
 pub struct SshLaunch {
+    profile: crate::engines::models::ProfileBinding,
     host: String,
     port: u16,
     credential: SshCredential,
@@ -31,7 +32,11 @@ impl SshLaunch {
         {
             return Err(SupervisorError::Invalid);
         }
+        if profile.revision == 0 {
+            return Err(SupervisorError::Invalid);
+        }
         Ok(Self {
+            profile: crate::engines::models::ProfileBinding::from_profile(profile),
             host: profile.spec.host.clone(),
             port: profile.spec.port,
             credential: SshCredential::parse(credential)?,
@@ -49,6 +54,9 @@ fn private_file(path: &Path, bytes: &[u8]) -> Result<(), SupervisorError> {
     file.write_all(bytes).map_err(|_| SupervisorError::Runtime)
 }
 impl LaunchSpec for SshLaunch {
+    fn profile_binding(&self) -> Option<crate::engines::models::ProfileBinding> {
+        Some(self.profile.clone())
+    }
     fn args(&self, endpoint: SocketAddr, dir: &Path) -> Result<Vec<OsString>, SupervisorError> {
         self.credential.validate_auth()?;
         if endpoint.ip() != std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST) {

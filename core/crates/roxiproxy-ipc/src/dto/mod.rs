@@ -10,3 +10,5 @@ mod instance;
 pub use instance::{InstanceInfo, InstancePhase, valid_instance_id};
 mod profile_inventory;
 pub use profile_inventory::{PROFILE_PAGE_LIMIT, ProfilePage, SavedProfileInfo};
+mod connection;
+pub use connection::{ConnectionIdentity, ConnectionInfo};

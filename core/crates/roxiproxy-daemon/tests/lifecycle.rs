@@ -502,3 +502,68 @@ async fn real_daemon_profile_inventory_is_read_only_paginated_and_versioned() {
     daemon.signal("-TERM");
     assert!(daemon.wait().success());
 }
+
+#[tokio::test]
+async fn real_daemon_v5_empty_inventory_and_exact_stop_validation() {
+    use roxiproxy_ipc::{
+        adapters::list_connections,
+        dto::{ConnectionIdentity, RemoteErrorCode, Reply},
+    };
+    let f = Fixture::new();
+    let mut daemon = f.spawn();
+    daemon.ready(&f.socket()).await;
+    assert!(
+        list_connections(&f.socket(), WAIT)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let identity = ConnectionIdentity {
+        instance_id: "00000000000000000000000000000001".into(),
+        incarnation: "00000000000000000000000000000002".into(),
+        profile_id: "00000000000000000000000000000003".into(),
+        revision: 1,
+    };
+    for (version, consent, expected) in [
+        (5, false, RemoteErrorCode::ConsentRequired),
+        (5, true, RemoteErrorCode::InstanceNotFound),
+        (4, true, RemoteErrorCode::InvalidRequest),
+    ] {
+        let mut stream = UnixStream::connect(f.socket()).await.unwrap();
+        write_frame(
+            &mut stream,
+            &Request {
+                id: 1,
+                version: 0,
+                body: Method::Hello {
+                    min_version: version,
+                    max_version: version,
+                },
+            },
+            WAIT,
+        )
+        .await
+        .unwrap();
+        let reply: Response = read_frame(&mut stream, WAIT).await.unwrap();
+        assert!(matches!(reply.body,Reply::Hello{version:v,..} if v==version));
+        write_frame(
+            &mut stream,
+            &Request {
+                id: 2,
+                version,
+                body: Method::StopConnection {
+                    identity: identity.clone(),
+                    consent,
+                },
+            },
+            WAIT,
+        )
+        .await
+        .unwrap();
+        let reply: Response = read_frame(&mut stream, WAIT).await.unwrap();
+        assert_eq!(reply.body, Reply::Error { code: expected });
+    }
+    assert!(probe(&f.socket(), WAIT).await.is_ok());
+    daemon.signal("-TERM");
+    assert!(daemon.wait().success());
+}

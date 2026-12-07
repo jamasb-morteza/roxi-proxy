@@ -58,6 +58,22 @@ pub enum Command {
         #[arg(long)]
         after: Option<String>,
     },
+    /// List profile-bound instances without certifying route readiness (IPC v5).
+    #[cfg(target_os = "linux")]
+    Connections,
+    /// Stop exactly the observed connection incarnation.
+    #[cfg(target_os = "linux")]
+    StopConnection {
+        instance_id: String,
+        #[arg(long)]
+        incarnation: String,
+        #[arg(long)]
+        profile_id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        consent: bool,
+    },
     /// List actual daemon-owned engine instances (IPC v3).
     #[cfg(target_os = "linux")]
     Instances,

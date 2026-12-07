@@ -8,6 +8,7 @@ pub enum Capability {
     Cancel,
     Instances,
     ProfileInventory,
+    ConnectionLifecycle,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,6 +23,8 @@ pub enum RemoteErrorCode {
     InstanceNotFound,
     InstanceStopFailed,
     ProfileStoreUnavailable,
+    ConnectionIdentityMismatch,
+    ConsentRequired,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,6 +44,12 @@ pub enum Reply {
         capabilities: Vec<Capability>,
     },
     Pong,
+    Connections {
+        connections: Vec<super::ConnectionInfo>,
+    },
+    ConnectionStopAccepted {
+        identity: super::ConnectionIdentity,
+    },
     Profiles {
         page: super::ProfilePage,
     },

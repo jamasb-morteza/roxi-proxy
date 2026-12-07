@@ -30,6 +30,8 @@ pub enum InstanceState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstanceSnapshot {
     pub id: InstanceId,
+    pub incarnation: InstanceId,
+    pub profile: Option<super::ProfileBinding>,
     pub engine: EngineId,
     pub version: String,
     pub state: InstanceState,
@@ -41,6 +43,9 @@ pub struct InstanceSnapshot {
 /// Implementations must run in foreground, bind only the supplied loopback
 /// endpoint, not spawn children and avoid putting credentials in argv.
 pub trait LaunchSpec: Send + Sync {
+    fn profile_binding(&self) -> Option<super::ProfileBinding> {
+        None
+    }
     fn args(
         &self,
         endpoint: SocketAddr,

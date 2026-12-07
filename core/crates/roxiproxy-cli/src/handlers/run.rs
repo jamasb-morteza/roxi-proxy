@@ -107,6 +107,28 @@ pub fn run() -> ExitCode {
             cli.json,
         ),
         #[cfg(target_os = "linux")]
+        Command::Connections => run_async(actions::connections::connections(&paths), cli.json),
+        #[cfg(target_os = "linux")]
+        Command::StopConnection {
+            instance_id,
+            incarnation,
+            profile_id,
+            revision,
+            consent,
+        } => run_async(
+            actions::connections::stop(
+                &paths,
+                roxiproxy_ipc::dto::ConnectionIdentity {
+                    instance_id,
+                    incarnation,
+                    profile_id,
+                    revision,
+                },
+                consent,
+            ),
+            cli.json,
+        ),
+        #[cfg(target_os = "linux")]
         Command::Instances => run_async(actions::instances::instances(&paths), cli.json),
         #[cfg(target_os = "linux")]
         Command::StopInstance { id, consent } => {

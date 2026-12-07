@@ -14,6 +14,10 @@ ColumnLayout {
         allowed:root.showProfiles&&root.bridge.report.state==="ready"&&!root.bridge.busy
     }
 
+    NativeHandlers.ConnectionBridge {
+        id:connectionInventory
+        allowed:root.showProfiles&&root.bridge.report.state==="ready"&&!root.bridge.busy
+    }
     function description(state) {
         switch (state) {
         case "unchecked": return qsTr("Core status has not been checked.")
@@ -146,6 +150,11 @@ ColumnLayout {
         foreground: Commons.Color.popups.text
         enabled: !root.bridge.busy
         onClicked: root.bridge.refresh()
+    }
+    ConnectionInventory {
+        Layout.fillWidth:true
+        visible:root.showProfiles
+        bridge:connectionInventory
     }
     ProfileInventory {
         Layout.fillWidth:true

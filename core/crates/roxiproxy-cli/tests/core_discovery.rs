@@ -450,3 +450,51 @@ async fn profiles_cli_rejects_bad_cursor_and_legacy_server() {
     );
     task.await.unwrap();
 }
+
+#[tokio::test]
+async fn connection_cli_requires_consent_before_ipc() {
+    let f = Fixture::new();
+    let id = "00000000000000000000000000000001";
+    let args = [
+        "stop-connection",
+        id,
+        "--incarnation",
+        id,
+        "--profile-id",
+        id,
+        "--revision",
+        "1",
+    ];
+    assert_eq!(
+        f.invoke(&args, 1).await["error"]["code"],
+        "CONSENT_REQUIRED"
+    );
+    let bad = [
+        "stop-connection",
+        id,
+        "--incarnation",
+        "bad",
+        "--profile-id",
+        id,
+        "--revision",
+        "1",
+        "--consent",
+    ];
+    assert_eq!(
+        f.invoke(&bad, 1).await["error"]["code"],
+        "INVALID_CONNECTION_IDENTITY"
+    );
+    assert!(!f.runtime.join("roxiproxy").exists());
+    let listener = f.listener();
+    let task = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        serve_connection(stream, Duration::from_secs(3))
+            .await
+            .unwrap();
+    });
+    assert_eq!(
+        f.invoke(&["connections"], 1).await["error"]["code"],
+        "CONNECTION_PROTOCOL_UNSUPPORTED"
+    );
+    task.await.unwrap();
+}
