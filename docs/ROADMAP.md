@@ -106,7 +106,7 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 ## RP-12 — advanced connection intelligence [P2, TODO]
 - Explicit policy-driven failover, chaining, load balancing, smart selection, traffic analytics, quality scoring and provider distribution. Never silently fall back to direct; dependency-safe chain import remains P0.
 
-## RP-13 — RoxiProxy interactive TUI and monitor [P1, TODO]
+## RP-13 — RoxiProxy interactive TUI and monitor [P3, BACKLOG / DEFERRED]
 - First-class menu-driven terminal client, not just a dashboard. `roxiproxy tui` and `roxiproxy monitor`; proposed Ratatui/Crossterm/Tokio. See TUI.md.
 - RP-13.01 shell, Core status/service actions after RP-02.04.
 - RP-13.02 connection CRUD/lifecycle, probes, timelines and histograms after RP-04.
@@ -114,7 +114,7 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 - RP-13.04 applications/groups, subscriptions/import, engines and launch recovery after RP-04/RP-05.
 - RP-13.05 routing, device, DNS and kill switch controls after RP-06.
 - RP-13.06 events/logs/settings, command palette, terminal UX and integration tests.
-- Shared versioned IPC and Action + DTO, no direct configuration/engine access, no fabricated metrics, no silent direct fallback. TUI is P1 and does not change current RP-02.04 priority.
+- Shared versioned IPC and Action + DTO, no direct configuration/engine access, no fabricated metrics, no silent direct fallback. TUI is P3, deferred until Core, installer, Omarchy integration and provider/routing parity are stable. Do not start TUI implementation or add dependencies unless explicitly reprioritized; current RP-02.04 priority is unchanged.
 
 ## Release gates
 P0 complete, real Omarchy clean-install/update tests, provider and migration parity, no unmanaged privileged changes, documented supported platforms, verified artifacts and rollback. Record exact commands, test output and remaining limitations for every task. Work on existing main when a repository is initialized; no new worktree or branch without explicit authorization.

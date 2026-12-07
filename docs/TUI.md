@@ -1,6 +1,6 @@
 # RoxiProxy — interactive terminal client
 
-Status: planned. A first-class btop-inspired interactive client, not just a monitor.
+Status: P3 backlog / deferred until Core, installer, Omarchy integration and provider/routing parity are stable. A first-class btop-inspired interactive client, not just a monitor.
 Proposed stack: Ratatui + Crossterm + Tokio; confirm dependency and terminal compatibility at implementation. Entry point: roxiproxy tui (full client), roxiproxy monitor (opens monitoring view). Existing noninteractive CLI/JSON remains unchanged. No separate daemon or direct provider execution by the TUI.
 
 ## Navigation and operations
@@ -28,11 +28,11 @@ Use bounded event subscriptions, reconnect with backoff and fresh snapshots afte
 
 ## Delivery sequence
 
-- RP-13.01 P1: interactive shell, navigation, Core status and lifecycle actions after RP-02.04; real IPC and terminal restoration tests.
-- RP-13.02 P1: connection dashboard, CRUD and connect/disconnect/test actions after RP-04; real provider probe history and histogram, keyboard/mouse navigation.
-- RP-13.03 P1: streaming throughput/counters and explicitly bounded active speed tests after RP-04F and relevant provider capabilities; exact-route tests, stale/missing data and cancellation.
-- RP-13.04 P1: applications/groups, subscriptions/import, engines and recovery menus after RP-04/RP-05; dependency-safe controls.
-- RP-13.05 P1: routing, DNS, kill switch and device actions after RP-06; privilege/confirmation and rollback tests.
-- RP-13.06 P1: logs, settings, command palette, UI polish, resize/theme/accessibility, reconnect and integration acceptance. Extended analytics/quality scoring RP-12 remains P2.
+- RP-13.01 P3: interactive shell, navigation, Core status and lifecycle actions after RP-02.04; real IPC and terminal restoration tests.
+- RP-13.02 P3: connection dashboard, CRUD and connect/disconnect/test actions after RP-04; real provider probe history and histogram, keyboard/mouse navigation.
+- RP-13.03 P3: streaming throughput/counters and explicitly bounded active speed tests after RP-04F and relevant provider capabilities; exact-route tests, stale/missing data and cancellation.
+- RP-13.04 P3: applications/groups, subscriptions/import, engines and recovery menus after RP-04/RP-05; dependency-safe controls.
+- RP-13.05 P3: routing, DNS, kill switch and device actions after RP-06; privilege/confirmation and rollback tests.
+- RP-13.06 P3: logs, settings, command palette, UI polish, resize/theme/accessibility, reconnect and integration acceptance. Extended analytics/quality scoring RP-12 remains P2.
 
-Acceptance: real Core actions through versioned APIs, no duplicate domain logic; terminal/PTY integration, snapshots, keyboard and failure tests; no fake measurements; live network tests isolated and authorized; quit preserves daemon. UI can be incrementally delivered as domain APIs become available. Current next task RP-02.04 remains unchanged.
+Acceptance: real Core actions through versioned APIs, no duplicate domain logic; terminal/PTY integration, snapshots, keyboard and failure tests; no fake measurements; live network tests isolated and authorized; quit preserves daemon. UI can be incrementally delivered once explicitly reprioritized after the main product is stable. Do not add TUI dependencies or start implementation now. Current next task RP-02.04 remains unchanged.
