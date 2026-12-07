@@ -64,3 +64,5 @@ route/readiness acceptance and authorization, credential import and UI,
 Xray and earlier blocked external route tests remain open. No active plugin
 deployment, production profile access, or host network changes. RP-04C.04B
 and RP-04C.04B.02 remain PARTIAL.
+
+Subsequent stabilization fixed a deterministic flock open-description lifetime race (historical underlying code unavailable), passed 20 parallel Supervisor suites and 206 regular tests, reduced debug Daemon to 9,326,200 bytes, reran existing real Native and SSH local route fixtures, and deployed the additive native panel to the installed legacy plugin. See STABILIZATION_2026_12_07.md. Public start and persistent endpoint remain open.

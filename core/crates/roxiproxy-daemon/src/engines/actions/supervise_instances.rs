@@ -129,7 +129,7 @@ impl Supervisor {
         spec: Box<dyn LaunchSpec>,
     ) -> Result<InstanceSnapshot, SupervisorError> {
         self.check_start(&id, &*spec)?;
-        let lease = lease_engine(&self.providers, &trust).map_err(|_| SupervisorError::Lease)?;
+        let lease = lease_engine(&self.providers, &trust).map_err(lease_error)?;
         self.start_leased(id, trust, spec, lease)
     }
     pub async fn start_external(
@@ -154,7 +154,7 @@ impl Supervisor {
         if trust.engine != spec.kind() {
             return Err(SupervisorError::Invalid);
         }
-        let lease = lease_engine(&self.providers, &trust).map_err(|_| SupervisorError::Lease)?;
+        let lease = lease_engine(&self.providers, &trust).map_err(lease_error)?;
         roxiproxy_installer::engines::actions::require_selected(&self.providers, &trust)
             .map_err(|_| SupervisorError::Lease)?;
         let observed = roxiproxy_installer::engines::actions::probe_engine_version(
@@ -441,7 +441,7 @@ impl Supervisor {
                 // Reverify signed bytes on restart, while the old shared lease fences mutations.
                 let next = if let Some(trust) = &instance.trust {
                     lease_engine(&self.providers, trust)
-                        .map_err(|_| SupervisorError::Lease)
+                        .map_err(lease_error)
                         .and_then(|lease| {
                             spawn_attempt(
                                 &self.wrapper,
@@ -549,4 +549,9 @@ fn new_incarnation() -> Result<InstanceId, SupervisorError> {
         .fill(&mut bytes)
         .map_err(|_| SupervisorError::Runtime)?;
     InstanceId::parse(&hex::encode(bytes))
+}
+
+fn lease_error(error: roxiproxy_installer::errors::InstallError) -> SupervisorError {
+    tracing::warn!(code = error.code(), "Engine lease acquisition refused");
+    SupervisorError::Lease
 }

@@ -33,3 +33,11 @@ impl EngineLease {
         super::RuntimeFence::create(engine)
     }
 }
+
+impl Drop for EngineLease {
+    fn drop(&mut self) {
+        // The durable runtime fence protects unconfirmed child exit. Release
+        // the cooperative shared lock explicitly at the owner boundary.
+        let _ = rustix::fs::flock(&self._lock, rustix::fs::FlockOperation::Unlock);
+    }
+}

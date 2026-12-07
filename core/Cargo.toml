@@ -38,3 +38,11 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+# Keep debug assertions and unoptimized behavior, but do not ship debug
+# symbols in local executable artifacts. Dependencies retain build metadata.
+[profile.dev]
+strip = "debuginfo"
+
+[profile.release]
+strip = "debuginfo"

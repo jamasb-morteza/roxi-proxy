@@ -32,3 +32,33 @@ impl InstallLock {
         Ok(Self { _file: file })
     }
 }
+
+impl Drop for InstallLock {
+    fn drop(&mut self) {
+        // flock belongs to the open file description, which another thread's
+        // fork can temporarily inherit even with CLOEXEC. Explicit release
+        // ends ownership at the RAII boundary, rather than at final fd close.
+        let _ = flock(&self._file, FlockOperation::Unlock);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn exclusive_drop_releases_even_if_open_description_is_duplicated() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("install.lock");
+        let lock = InstallLock::acquire(&path).unwrap();
+        let inherited = lock._file.try_clone().unwrap();
+        assert!(matches!(
+            InstallLock::acquire(&path),
+            Err(InstallError::Busy)
+        ));
+        drop(lock);
+        let fresh = InstallLock::acquire(&path)
+            .expect("owner release must not depend on inherited descriptor lifetime");
+        drop(fresh);
+        drop(inherited);
+    }
+}
