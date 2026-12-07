@@ -1127,3 +1127,41 @@ async fn actual_failed_verification_never_emits_installation_success() {
     assert_eq!(stages, ["discovering", "bundled_payload", "verifying"]);
     assert!(!f.paths.data.exists());
 }
+
+#[tokio::test]
+async fn service_status_blocks_recovery_and_missing_without_service_access() {
+    use roxiproxy_installer::{actions::inspect_managed_service, dto::BootstrapState};
+    let f = Fixture::new();
+    let (paths, policy) = bootstrap_fixture(&f);
+    for state in [
+        BootstrapState::Missing,
+        BootstrapState::RecoveryRequired,
+        BootstrapState::UnsafeRuntime,
+        BootstrapState::Conflict,
+    ] {
+        let status = inspect_managed_service(&paths, &f.paths, state, Some(&policy)).await;
+        assert!(status.actions.is_empty());
+        assert_eq!(status.detail, Some("CORE_STATE_BLOCKED"));
+    }
+    assert!(!f.paths.data.exists());
+}
+
+#[tokio::test]
+async fn service_status_rejects_foreign_unit_without_mutation() {
+    use roxiproxy_installer::{actions::inspect_managed_service, dto::BootstrapState};
+    let f = Fixture::new();
+    let (paths, policy) = bootstrap_fixture(&f);
+    let unit = paths.user_service_file();
+    fs::create_dir_all(unit.parent().unwrap()).unwrap();
+    fs::write(&unit, "foreign unit").unwrap();
+    let status = inspect_managed_service(
+        &paths,
+        &f.paths,
+        BootstrapState::InstalledUnverified,
+        Some(&policy),
+    )
+    .await;
+    assert_eq!(status.ownership, "foreign");
+    assert!(status.actions.is_empty());
+    assert_eq!(fs::read_to_string(unit).unwrap(), "foreign unit");
+}

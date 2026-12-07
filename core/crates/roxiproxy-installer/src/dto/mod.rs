@@ -12,3 +12,5 @@ mod uninstall_report;
 pub use uninstall_report::UninstallReport;
 mod installation_plan;
 pub use installation_plan::InstallationPlan;
+mod service_status;
+pub use service_status::ServiceStatus;

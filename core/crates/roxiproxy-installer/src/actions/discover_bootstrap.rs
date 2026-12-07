@@ -30,6 +30,7 @@ pub async fn discover_bootstrap(
                 Ok(peer) => {
                     let mut report =
                         BootstrapReport::new(BootstrapState::Ready, Some("IPC_VERIFIED"));
+                    report.ipc_protocol = Some(peer.version);
                     report.core_version = Some(peer.core_version);
                     return Ok(report);
                 }

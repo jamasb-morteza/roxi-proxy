@@ -19,3 +19,5 @@ mod uninstall_core;
 pub use uninstall_core::uninstall_core;
 mod plan_installation;
 pub use plan_installation::plan_installation;
+mod inspect_managed_service;
+pub use inspect_managed_service::inspect_managed_service;

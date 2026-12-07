@@ -460,3 +460,172 @@ async fn crash_child() {
     .await;
     panic!("crash boundary unexpectedly returned: {result:?}");
 }
+
+#[tokio::test]
+#[ignore = "requires actual native binaries and a real systemd user manager"]
+async fn real_isolated_service_status() {
+    use super::{
+        inspect_managed_service::inspect_with_service, manage_service::manage_with_service,
+    };
+    use crate::{
+        dto::{BootstrapState, ServiceOperation},
+        models::BootstrapPolicy,
+    };
+    let first = PathBuf::from(std::env::var_os("ROXI_TEST_V1_DIR").unwrap());
+    let root = tempfile::Builder::new()
+        .prefix("roxiproxy-rp0204-")
+        .tempdir()
+        .unwrap();
+    let home = root.path().join("home");
+    let runtime = root.path().join("runtime");
+    fs::create_dir(&home).unwrap();
+    fs::create_dir(&runtime).unwrap();
+    fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700)).unwrap();
+    let paths = AppPaths::from_environment(XdgEnvironment {
+        home: Some(home),
+        runtime_dir: Some(runtime),
+        ..Default::default()
+    })
+    .unwrap();
+    let install = InstallPaths {
+        data: paths.data_dir().into(),
+        bin: paths.bin_dir().into(),
+        external_bins: vec![],
+    };
+    let name = format!(
+        "{}.service",
+        root.path().file_name().unwrap().to_str().unwrap()
+    );
+    let file = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap())
+        .join("systemd/user")
+        .join(&name);
+    assert!(!file.exists());
+    let service = ServiceTarget::test(name.clone(), file.clone());
+    let _guard = UnitGuard { name, file };
+    let key = Ed25519KeyPair::from_pkcs8(
+        Ed25519KeyPair::generate_pkcs8(&SystemRandom::new())
+            .unwrap()
+            .as_ref(),
+    )
+    .unwrap();
+    let (b, p) = bundle(
+        root.path(),
+        "0.1.0",
+        &first.join("roxiproxy"),
+        &first.join("roxiproxy-daemon"),
+        &key,
+    );
+    install_core(&install, &verify_release(&b, &p).unwrap()).unwrap();
+    let policy = BootstrapPolicy {
+        trust: p,
+        download_base: None,
+    };
+    let status = inspect_with_service(
+        &paths,
+        &install,
+        BootstrapState::InstalledUnverified,
+        Some(&policy),
+        &service,
+    )
+    .await;
+    assert_eq!(status.ownership, "absent");
+    assert_eq!(status.actions, ["start"]);
+    manage_with_service(
+        &paths,
+        &install,
+        &policy,
+        ServiceOperation::Start,
+        true,
+        &service,
+    )
+    .await
+    .unwrap();
+    let status = inspect_with_service(
+        &paths,
+        &install,
+        BootstrapState::Ready,
+        Some(&policy),
+        &service,
+    )
+    .await;
+    assert!(status.ready);
+    assert_eq!(status.ipc_protocol, Some(2));
+    assert_eq!(status.main_pid, Some(service.inspect().await.unwrap().pid));
+    assert_eq!(status.actions, ["stop", "restart", "enable"]);
+    println!(
+        "Actual managed status: {}",
+        serde_json::to_string(&status).unwrap()
+    );
+    let untrusted =
+        inspect_with_service(&paths, &install, BootstrapState::Ready, None, &service).await;
+    assert!(untrusted.ready);
+    assert!(untrusted.actions.is_empty());
+    manage_with_service(
+        &paths,
+        &install,
+        &policy,
+        ServiceOperation::Enable,
+        true,
+        &service,
+    )
+    .await
+    .unwrap();
+    let status = inspect_with_service(
+        &paths,
+        &install,
+        BootstrapState::Ready,
+        Some(&policy),
+        &service,
+    )
+    .await;
+    assert_eq!(status.enabled, Some(true));
+    assert!(status.actions.contains(&"disable"));
+    manage_with_service(
+        &paths,
+        &install,
+        &policy,
+        ServiceOperation::Disable,
+        true,
+        &service,
+    )
+    .await
+    .unwrap();
+    manage_with_service(
+        &paths,
+        &install,
+        &policy,
+        ServiceOperation::Restart,
+        true,
+        &service,
+    )
+    .await
+    .unwrap();
+    manage_with_service(
+        &paths,
+        &install,
+        &policy,
+        ServiceOperation::Stop,
+        true,
+        &service,
+    )
+    .await
+    .unwrap();
+    let status = inspect_with_service(
+        &paths,
+        &install,
+        BootstrapState::InstalledUnverified,
+        Some(&policy),
+        &service,
+    )
+    .await;
+    assert_eq!(status.active.as_deref(), Some("inactive"));
+    assert_eq!(status.main_pid, None);
+    assert!(!status.ready);
+    assert_eq!(status.enabled, Some(false));
+    assert_eq!(status.actions, ["start", "enable"]);
+    println!(
+        "Actual stopped status: {}",
+        serde_json::to_string(&status).unwrap()
+    );
+    assert!(!paths.socket_file().unwrap().exists());
+}

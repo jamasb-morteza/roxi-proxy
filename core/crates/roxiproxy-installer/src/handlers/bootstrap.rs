@@ -4,7 +4,8 @@ use roxiproxy_core::paths::AppPaths;
 use roxiproxy_installer::{
     actions::{
         ActivationOperation, activate_version, bootstrap_install_with_progress, discover_bootstrap,
-        manage_service, plan_installation, recover_activation, uninstall_core,
+        inspect_managed_service, manage_service, plan_installation, recover_activation,
+        uninstall_core,
     },
     dto::ServiceOperation,
     errors::InstallError,
@@ -79,6 +80,7 @@ async fn execute(args: BootstrapArgs) -> Result<serde_json::Value, InstallError>
         BootstrapCommand::Status { bundle } => {
             let mut report = discover_bootstrap(&paths, &install).await?;
             let mut plan = None;
+            let include_service = bundle.is_some();
             if report.can_install {
                 match BootstrapPolicy::compiled() {
                     Ok(policy) => {
@@ -97,7 +99,20 @@ async fn execute(args: BootstrapArgs) -> Result<serde_json::Value, InstallError>
                     }
                 }
             }
+            let service = if include_service
+                && matches!(
+                    report.state,
+                    roxiproxy_installer::dto::BootstrapState::Ready
+                        | roxiproxy_installer::dto::BootstrapState::InstalledUnverified
+                        | roxiproxy_installer::dto::BootstrapState::Unresponsive
+                ) {
+                let policy = BootstrapPolicy::compiled().ok();
+                Some(inspect_managed_service(&paths, &install, report.state, policy.as_ref()).await)
+            } else {
+                None
+            };
             let mut result = serde_json::json!(report);
+            result["service"] = serde_json::json!(service);
             result["installation"] = serde_json::json!(plan);
             Ok(result)
         }

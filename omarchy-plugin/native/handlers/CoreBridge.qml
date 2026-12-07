@@ -3,6 +3,8 @@ import Quickshell
 import Quickshell.Io
 import "../actions/DiscoverCore.js" as DiscoverCore
 import "../actions/InstallCore.js" as InstallCore
+import "../actions/ManageService.js" as ManageService
+import "../dto/ServiceStatus.js" as ServiceStatus
 import "../dto/BootstrapStatus.js" as BootstrapStatus
 import "../dto/InstallationProgress.js" as InstallationProgress
 
@@ -12,6 +14,10 @@ Scope {
     property url bundleUrl: Qt.resolvedUrl("../../payload")
     readonly property bool busy: pending || worker.running || refreshQueued
     readonly property bool installing: pending && operation === "install"
+    readonly property bool managing: pending && operation === "service"
+    property string serviceAction: ""
+    property string serviceError: ""
+    property string serviceOutcome: ""
     property bool pending: false
     property bool refreshQueued: false
     property var progress: InstallationProgress.initial()
@@ -32,7 +38,7 @@ Scope {
         if (!pending) return
         const wasInstall = operation === "install"
         // Fence the gap between the mutation result and the authoritative refresh.
-        if (wasInstall) refreshQueued = true
+        if (wasInstall || operation === "service") refreshQueued = true
         pending = false
         launchDeadline.stop()
         deadline.stop()
@@ -49,10 +55,41 @@ Scope {
                     root.refresh()
                 } else refreshRetry.start()
             })
+        } else if (operation === "service") {
+            serviceError = result.detail || ""
+            serviceOutcome = serviceError ? "failed" : "verifying_status"
+            queueRefresh()
         } else if (installationOutcome === "verifying_status") {
             installationOutcome = result.state === "ready" ? "ready" : "unverified"
         }
+        if (operation === "status" && serviceOutcome === "verifying_status") {
+            const service = result.service
+            const confirmed = service?.ownership === "managed" &&
+                (["start","restart"].includes(serviceAction) ? service.ready :
+                serviceAction === "stop" ? service.active === "inactive" && service.main_pid === null :
+                serviceAction === "enable" ? service.enabled === true : service.enabled === false)
+            serviceOutcome = confirmed ? "confirmed" : "unverified"
+        }
         completed()
+    }
+
+    function queueRefresh() {
+        Qt.callLater(() => {
+            if (!worker.running) {
+                root.refreshQueued = false
+                root.refresh()
+            } else refreshRetry.start()
+        })
+    }
+
+    function manage(action, consent) {
+        if (busy) return false
+        const args = ManageService.command(bootstrapUrl, report, action, consent)
+        if (!args.length) return false
+        serviceAction = action
+        serviceError = ""
+        serviceOutcome = "running"
+        return launch(args, "service")
     }
 
     function launch(args, kind) {
@@ -61,14 +98,14 @@ Scope {
         started = false
         operation = kind
         takingLonger = false
-        report = { state: kind === "install" ? "installing" : "checking", core_version: null,
+        report = { state: kind === "install" ? "installing" : kind === "service" ? "managing" : "checking", core_version: null,
                    can_install: false, consent_required: false, detail: null, installation: null }
         if (!args.length) {
             finish(BootstrapStatus.failure("INVALID_BOOTSTRAP_PATH"))
             return false
         }
         launchDeadline.restart()
-        deadline.interval = kind === "install" ? 300000 : 40000
+        deadline.interval = kind !== "status" ? 300000 : 45000
         deadline.restart()
         worker.command = args
         worker.running = true
@@ -128,7 +165,7 @@ Scope {
         interval: 40000
         onTriggered: {
             if (!root.pending) return
-            if (root.installing) {
+            if (root.installing || root.managing) {
                 // Never kill a mutating installer due to a UI timeout.
                 root.takingLonger = true
             } else {
@@ -147,7 +184,11 @@ Scope {
             launchDeadline.stop()
         }
         onExited: function(exitCode, exitStatus) {
-            if (root.pending)
+            if (!root.pending) return
+            if (root.operation === "service") {
+                const error = ServiceStatus.decodeResult(output.text, exitCode, exitStatus, root.serviceAction)
+                root.finish(error ? BootstrapStatus.failure(error) : { state: "checking", detail: null, service: null })
+            } else
                 root.finish(BootstrapStatus.decode(output.text, exitCode, exitStatus, root.operation === "install"))
         }
     }

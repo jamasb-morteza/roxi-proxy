@@ -11,6 +11,7 @@ ColumnLayout {
     function description(state) {
         switch (state) {
         case "unchecked": return qsTr("Core status has not been checked.")
+        case "managing": return qsTr("Applying Core service operation…")
         case "installing": return qsTr("Installing Core and verifying service readiness…")
         case "checking": return qsTr("Checking Core…")
         case "ready": return qsTr("Core is responding over local IPC.")
@@ -88,6 +89,17 @@ ColumnLayout {
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
     }
+    Text {
+        Layout.fillWidth: true
+        visible: !!root.bridge.report.ipc_protocol
+        text: qsTr("Negotiated IPC protocol: v%1").arg(root.bridge.report.ipc_protocol || "")
+        textFormat: Text.PlainText
+        color: Commons.Color.popups.text
+    }
+    ServiceManagement {
+        Layout.fillWidth: true
+        bridge: root.bridge
+    }
     InstallationProgress {
         Layout.fillWidth: true
         bridge: root.bridge
@@ -107,7 +119,7 @@ ColumnLayout {
     Text {
         Layout.fillWidth: true
         visible: root.bridge.takingLonger
-        text: qsTr("Installation is taking longer than expected. Do not start another installation.")
+        text: qsTr("Operation is taking longer than expected. Do not start another operation.")
         textFormat: Text.PlainText
         color: Commons.Color.popups.text
         wrapMode: Text.Wrap

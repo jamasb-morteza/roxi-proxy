@@ -47,8 +47,8 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 - RP-03.01 [DONE: development bridge]: native read-only Core tab, fixed argv Bootstrap, strict status DTO, async bounded refresh; 10 real Quickshell scenarios with two refreshes each (actual Rust IPC plus error fixtures). Full Wayland host acceptance remains RP-03.06. See NATIVE_QML_BRIDGE.md.
 - RP-03.02 [DONE: development consent integration]: signed read-only bundle preflight, pinned online eligibility, inline confirmation, fixed install argv, duplicate fencing, post-install status refresh; 3 new Rust tests and 2 native QML fixture scenarios; actual signed CLI preflight verified. Real QML install and host acceptance remain RP-03.06. See NATIVE_INSTALL_CONSENT.md.
 - RP-03.03 [DONE: development progress integration]: streaming allowlisted installer phases, indeterminate progress, view-independent bridge, post-operation refresh fence, failure/retry guidance; two new Rust callback tests and two Quickshell progress fixture scenarios passed. Full shell teardown, actual QML installation and Wayland host acceptance remain open. See NATIVE_INSTALL_PROGRESS.md.
-- RP-03.04 [NEXT]: verified Core status and service management controls.
-- RP-03.05: signed update, repair, rollback and recovery UI.
+- RP-03.04 [DONE: development service UI]: managed ownership, PID-bound IPC, autostart and consented lifecycle controls with independent refresh; two new Rust tests, eight QML fixture scenarios and actual isolated systemd service-status acceptance. See NATIVE_SERVICE_MANAGEMENT.md.
+- RP-03.05 [NEXT]: signed update, repair, rollback and recovery UI.
 - RP-03.06: actual isolated Omarchy host/manifest/plugin add-remove acceptance.
 - Preserve native Quickshell UX; add missing/installing/ready/stopped/incompatible/update/repair/error screens; asynchronous Process calls and bounded retry.
 - Connect only after IPC health; expose start/restart/repair/update with understandable errors; never silently upgrade incompatible system-package installations.
@@ -56,7 +56,7 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 
 ## RP-04 — provider abstraction and parity [P0, TODO]
 - RP-04A: domain models, transactional storage/credentials, provider contract and capability registry.
-- RP-04B: engine lifecycle, concurrent instances, dynamic endpoints, readiness, crash/restart and ownership.
+- RP-04B: engine lifecycle, concurrent instances, dynamic endpoints, readiness, crash/restart and ownership; optional per-engine verified installation and responsive Engine Manager Tile catalog (ENGINE_MANAGER.md).
 - RP-04C: baseline proxy adapters (F-024).
 - RP-04D: profiles/groups, dependency-aware import, preview and transactional reimport.
 - RP-04E: subscription lifecycle and preservation of references.

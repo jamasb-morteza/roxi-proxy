@@ -32,3 +32,6 @@ Provider and platform contracts are capability-oriented, not tied to sing-box or
 
 ## Terminal client
 RoxiProxy TUI is a first-class client alongside QML and GPUI. Use Action + DTO, shared IPC and lifecycle API; render measured metrics and capability-aware menus. No direct storage, privileged routing or engine access. See TUI.md and RP-13 (P3, deferred).
+
+## Engine Manager UI
+RP-04 exposes an independent responsive Tile catalog for optional engines, backed by typed Core catalog/lifecycle APIs. Core installation does not download all engines. See ENGINE_MANAGER.md.

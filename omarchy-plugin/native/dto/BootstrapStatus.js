@@ -1,8 +1,9 @@
 .pragma library
+.import "ServiceStatus.js" as ServiceStatus
 
 function failure(code) {
     return { state: "error", core_version: null, can_install: false,
-        consent_required: false, detail: code, installation: null }
+        consent_required: false, detail: code, installation: null, service: null, ipc_protocol: null }
 }
 
 function decode(text, exitCode, exitStatus, installing = false) {
@@ -44,8 +45,14 @@ function decode(text, exitCode, exitStatus, installing = false) {
         || (plan.source === "unavailable") !== (plan.detail !== null)
         || (plan.source !== "unavailable") !== data.can_install))
         return failure("INVALID_RESPONSE")
+    const service = data.service ?? null
+    const protocol = data.ipc_protocol ?? null
+    if (!ServiceStatus.nullableInteger(protocol,65535)
+        || (protocol !== null && data.state !== "ready")
+        || (service !== null && (!ServiceStatus.valid(service) || !["ready","installed_unverified","unresponsive"].includes(data.state))))
+        return failure("INVALID_RESPONSE")
     if (installing && data.state !== "ready") return failure("INVALID_RESPONSE")
     return { state: data.state, core_version: data.core_version,
         can_install: data.can_install && plan !== null, consent_required: data.consent_required,
-        detail: data.detail, installation: plan }
+        detail: data.detail, installation: plan, service: service, ipc_protocol: protocol }
 }

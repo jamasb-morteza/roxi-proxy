@@ -22,6 +22,7 @@ pub struct BootstrapReport {
     pub consent_required: bool,
     pub source: Option<&'static str>,
     pub core_version: Option<String>,
+    pub ipc_protocol: Option<u16>,
     pub detail: Option<&'static str>,
 }
 impl BootstrapReport {
@@ -33,6 +34,7 @@ impl BootstrapReport {
             consent_required: missing,
             source: None,
             core_version: None,
+            ipc_protocol: None,
             detail,
         }
     }
