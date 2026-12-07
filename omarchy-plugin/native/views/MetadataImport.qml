@@ -8,6 +8,7 @@ ColumnLayout {
     id:root
     required property var bridge
     property bool expanded:false
+    readonly property bool reimport:bridge.mode==="reimport"
     property bool confirmed:false
     readonly property color ink:Commons.Color.popups.text
     readonly property bool dark:ink.r+ink.g+ink.b>1.5
@@ -15,7 +16,7 @@ ColumnLayout {
     readonly property color danger:dark?"#f4a6a6":"#ad3030"
     Ui.Button {
         Layout.fillWidth:true
-        text:root.expanded?qsTr("Hide metadata import"):qsTr("Import profile metadata…")
+        text:root.reimport?(root.expanded?qsTr("Hide metadata updates"):qsTr("Update saved profile metadata…")):(root.expanded?qsTr("Hide metadata import"):qsTr("Import profile metadata…"))
         foreground:root.ink;bordered:true
         enabled:!root.bridge.busy
         onClicked:root.expanded=!root.expanded
@@ -25,13 +26,13 @@ ColumnLayout {
         visible:root.expanded
         Text {
             Layout.fillWidth:true;color:root.ink;wrapMode:Text.Wrap
-            text:qsTr("Paste a version 1 JSON metadata batch. Up to 128 profiles. No connection links, authentication or provider-specific settings. Import only adds new metadata; it never replaces saved connections.")
+            text:root.reimport?qsTr("Paste version 1 updates containing an exact profile ID, expected_revision and spec. Existing group memberships are preserved. No authentication data is accepted."):qsTr("Paste a version 1 JSON metadata batch. Up to 128 profiles. No connection links, authentication or provider-specific settings. Import only adds new metadata; it never replaces saved connections.")
         }
         Controls.ScrollView {
             Layout.fillWidth:true;Layout.preferredHeight:140;clip:true
             Controls.TextArea {
                 id:input
-                placeholderText:qsTr('{"schema_version":1,"profiles":[…]}')
+                placeholderText:root.reimport?qsTr('{"schema_version":1,"updates":[…]}'):qsTr('{"schema_version":1,"profiles":[…]}')
                 wrapMode:TextEdit.WrapAnywhere
                 readOnly:root.bridge.busy
                 onTextChanged:{root.confirmed=false;root.bridge.invalidate()}
@@ -39,7 +40,7 @@ ColumnLayout {
         }
         Ui.Button {
             Layout.fillWidth:true
-            text:root.bridge.busy?qsTr("Working…"):qsTr("Preview import")
+            text:root.bridge.busy?qsTr("Working…"):root.reimport?qsTr("Preview updates"):qsTr("Preview import")
             foreground:root.ink;bordered:true
             enabled:root.bridge.allowed&&!root.bridge.busy&&input.text.length>0&&input.text.length<=65536
             onClicked:{root.confirmed=false;root.bridge.review(input.text)}
@@ -49,7 +50,7 @@ ColumnLayout {
             text:root.bridge.error==="PROFILE_CONFLICT"?qsTr("Saved profiles changed. Preview again before applying."):qsTr("Import unavailable: %1").arg(root.bridge.error)
         }
         Text {
-            Layout.fillWidth:true;visible:!!root.bridge.preview&&!root.bridge.preview.storage_initialized
+            Layout.fillWidth:true;visible:!root.reimport&&!!root.bridge.preview&&!root.bridge.preview.storage_initialized
             text:qsTr("The Core store has not been initialized. No storage was created. Initialize group storage explicitly using the CLI before importing.")
             color:root.ink;wrapMode:Text.Wrap
         }
@@ -58,28 +59,28 @@ ColumnLayout {
             delegate:RowLayout {
                 required property var modelData
                 Layout.fillWidth:true
-                Text {text:qsTr("Row %1").arg(modelData.index+1);color:root.ink;Layout.fillWidth:true}
+                Text {text:root.reimport?qsTr("Row %1 · %2").arg(modelData.index+1).arg(modelData.id.slice(0,8)):qsTr("Row %1").arg(modelData.index+1);color:root.ink;Layout.fillWidth:true}
                 Text {
-                    color:modelData.state==="new_metadata"?root.accent:modelData.state==="invalid"?root.danger:root.ink
-                    text:({"new_metadata":qsTr("New metadata"),"similar_metadata":qsTr("Similar · skip"),"repeated_metadata":qsTr("Repeated · skip"),"invalid":qsTr("Invalid")})[modelData.state]
+                    color:root.reimport?(modelData.changed?root.accent:root.ink):modelData.state==="new_metadata"?root.accent:modelData.state==="invalid"?root.danger:root.ink
+                    text:root.reimport?(modelData.endpoint_changed?qsTr("Endpoint change"):modelData.changed?qsTr("Metadata change"):qsTr("Unchanged")):({"new_metadata":qsTr("New metadata"),"similar_metadata":qsTr("Similar · skip"),"repeated_metadata":qsTr("Repeated · skip"),"invalid":qsTr("Invalid")})[modelData.state]
                 }
             }
         }
         Controls.CheckBox {
             Layout.fillWidth:true;visible:root.bridge.canApply
-            text:qsTr("Add new metadata only")
+            text:root.reimport?qsTr("Update only the reviewed saved profiles"):qsTr("Add new metadata only")
             checked:root.confirmed
             onClicked:root.confirmed=checked
         }
         Ui.Button {
             Layout.fillWidth:true;visible:root.bridge.canApply
-            text:qsTr("Apply reviewed import")
+            text:root.reimport?qsTr("Apply reviewed updates"):qsTr("Apply reviewed import")
             foreground:root.accent;bordered:true;enabled:root.confirmed
             onClicked:{if(root.bridge.apply(input.text,true))root.confirmed=false}
         }
         Text {
             Layout.fillWidth:true;visible:!!root.bridge.receipt;color:root.accent;wrapMode:Text.Wrap
-            text:qsTr("Committed: %1 added, %2 similar skipped, %3 repeated skipped. Refresh saved profiles. Runtime connectivity has not been tested.").arg(root.bridge.receipt?.inserted.length??0).arg(root.bridge.receipt?.skipped_similar??0).arg(root.bridge.receipt?.skipped_repeated??0)
+            text:root.reimport?qsTr("Committed: %1 updated, %2 unchanged. Refresh saved profiles. Runtime connectivity has not been tested.").arg(root.bridge.receipt?.updated.length??0).arg(root.bridge.receipt?.unchanged??0):qsTr("Committed: %1 added, %2 similar skipped, %3 repeated skipped. Refresh saved profiles. Runtime connectivity has not been tested.").arg(root.bridge.receipt?.inserted.length??0).arg(root.bridge.receipt?.skipped_similar??0).arg(root.bridge.receipt?.skipped_repeated??0)
         }
         Text {
             Layout.fillWidth:true;visible:root.bridge.notice==="unconfirmed";color:root.danger;wrapMode:Text.Wrap

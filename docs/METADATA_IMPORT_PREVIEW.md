@@ -131,3 +131,21 @@ duplicate/missing/stale ID rejection and no-op revision preservation.
 230 regular Rust tests passed, zero failed, 11 default-ignored. Strict
 Clippy, formatting and diff checks passed. No live plugin, real user
 database, credential input or network changes.
+
+## RP-04D.02C.04B — source reimport UI
+
+The source Core panel now offers a separate collapsed metadata update
+section alongside append-only import. The existing process bridge
+and view are shared, with explicit import/reimport modes and a dedicated
+reimport DTO. Reimport requires exact stable IDs and safe positive
+revisions, preserves the exact reviewed input, rejects duplicate IDs
+and checks every preview/receipt identity and revision. Endpoint
+changes are distinguished from other metadata changes. Unchanged rows
+are not mutated. Review is consumed on apply, no automatic retry,
+credential entry, external source fetch or live connection activation.
+Actual isolated CLI/SQLite + Quickshell acceptance verified a changed
+and unchanged row, group membership preserved, wrong receipt identity,
+consent/duplicate/revision/input/overlap gates, re-preview and review
+withdrawal. Nine earlier QML scenarios also passed. 230 regular Rust
+tests passed, 11 default-ignored, strict Clippy and format passed.
+No live rollout or physical desktop-click acceptance.

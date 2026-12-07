@@ -30,6 +30,11 @@ ColumnLayout {
         id:metadataImport
         allowed:root.showProfiles&&root.bridge.report.state==="ready"&&!root.bridge.busy
     }
+    NativeHandlers.MetadataImportBridge {
+        id:metadataReimport
+        mode:"reimport"
+        allowed:root.showProfiles&&root.bridge.report.state==="ready"&&!root.bridge.busy
+    }
     function description(state) {
         switch (state) {
         case "unchecked": return qsTr("Core status has not been checked.")
@@ -184,6 +189,11 @@ ColumnLayout {
         Layout.fillWidth:true
         visible:root.showProfiles
         bridge:metadataImport
+    }
+    MetadataImport {
+        Layout.fillWidth:true
+        visible:root.showProfiles
+        bridge:metadataReimport
     }
     ProfileInventory {
         Layout.fillWidth:true
