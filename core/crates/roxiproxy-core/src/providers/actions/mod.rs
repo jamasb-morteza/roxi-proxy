@@ -38,3 +38,7 @@ pub use manage_subscriptions::{
     create_subscription, delete_subscription, initialize_subscriptions, list_subscriptions,
     rename_subscription, replace_subscription_references, show_subscription,
 };
+#[cfg(target_os = "linux")]
+mod refresh_subscription;
+#[cfg(target_os = "linux")]
+pub use refresh_subscription::{apply_subscription_refresh, preview_subscription_refresh};

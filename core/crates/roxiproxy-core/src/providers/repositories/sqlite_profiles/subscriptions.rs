@@ -82,7 +82,7 @@ pub(super) fn verify_subscription_schema(conn: &Connection) -> Result<(), Provid
     }
     Ok(())
 }
-fn require_subscriptions(conn: &Connection) -> Result<(), ProviderError> {
+pub(super) fn require_subscriptions(conn: &Connection) -> Result<(), ProviderError> {
     if schema_version(conn)? != 3 {
         return Err(ProviderError::Schema);
     }
@@ -105,7 +105,7 @@ impl SqliteProfiles {
         tx.commit().map_err(storage)
     }
 }
-fn load(conn: &Connection, id: &SubscriptionId) -> Result<Subscription, ProviderError> {
+pub(super) fn load(conn: &Connection, id: &SubscriptionId) -> Result<Subscription, ProviderError> {
     let (revision, label): (i64, String) = conn
         .query_row(
             "SELECT revision,label FROM subscriptions WHERE id=?1",

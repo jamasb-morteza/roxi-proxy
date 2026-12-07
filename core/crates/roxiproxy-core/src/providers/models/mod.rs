@@ -19,3 +19,7 @@ pub use subscription::{
     MAX_SUBSCRIPTION_REFERENCES, MAX_SUBSCRIPTIONS, Subscription, SubscriptionId,
     SubscriptionReference, validate_source_key, validate_subscription_label,
 };
+#[cfg(target_os = "linux")]
+mod subscription_refresh;
+#[cfg(target_os = "linux")]
+pub(crate) use subscription_refresh::{RefreshItem, RefreshSnapshot};

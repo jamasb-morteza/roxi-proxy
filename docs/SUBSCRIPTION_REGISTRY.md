@@ -62,3 +62,47 @@ and diff checks passed. No live database migration or installed plugin
 changes, no network fetches. Remaining RP-04E: reviewed source snapshots
 and reconciliation, supported fetch adapters, refresh lifecycle/history,
 scheduling and UI/IPC acceptance.
+
+## RP-04E.02 — reviewed local metadata snapshot refresh
+
+A strict version-1 JSON object carries subscription_id, expected_revision
+and items (maximum 256 items and 65536 input bytes). Each item contains
+source_key, expected_profile_revision and spec (structural ProfileSpec).
+For a previously unseen key the expected profile revision is null.
+Existing keys require the current profile revision. Duplicate keys,
+stale source/profile revisions, invalid metadata and unknown fields
+are refused. No credentials or external subscription payloads are accepted.
+
+    roxiproxy subscription preview-refresh --json < snapshot.json
+    roxiproxy subscription apply-refresh --review-token REVIEW_TOKEN --consent --json < snapshot.json
+
+Preview is read-only and classifies added, updated, unchanged and
+detached entries. Its checksum binds exact input bytes, source identity,
+revision and references, all profile metadata/revisions and whether
+current referenced profiles are shared by another subscription. Apply
+checks consent, checksum and the complete plan inside an immediate
+transaction. New source keys create independent metadata records;
+there is no heuristic merging. Existing keys retain stable IDs.
+Changed profiles shared by another source are refused, as are changes
+to credential-bound endpoints. Group membership is never modified.
+Missing source keys detach the reference only, preserving profiles,
+including those still used elsewhere. An explicitly empty snapshot
+detaches all entries after review and consent. Unchanged snapshots
+do not advance revisions. Source revision advances on changed metadata
+or references. A failed write rolls back both profile and reference
+changes. A detached key reappearing later is treated as new; durable
+historical source-key reconciliation is not yet implemented.
+
+This is local reviewed metadata refresh, not external retrieval or
+automatic synchronization. The checksum is a staleness fence, not
+an authorization grant. No runtime readiness is asserted; continuous
+daemon coordination, remote fetch, refresh history and scheduling
+remain open.
+
+Five additional tests passed: read-only preview, stable IDs, membership
+preservation, detach/no-op, shared dependency and stale/duplicate refusal,
+injected reference-write failure rollback, concurrent apply (one commit),
+and actual CLI review/consent/exact-input/deletion-preservation checks.
+Full locked offline workspace: 239 passed, zero failed, 11 default-ignored.
+Strict Clippy, formatting and git diff check passed. No live database,
+network or installed plugin changed.

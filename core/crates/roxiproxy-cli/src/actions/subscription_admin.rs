@@ -6,9 +6,11 @@ use roxiproxy_core::{
     paths::AppPaths,
     providers::{
         actions::{
-            create_subscription, delete_subscription, initialize_subscriptions, list_subscriptions,
+            apply_subscription_refresh, create_subscription, delete_subscription,
+            initialize_subscriptions, list_subscriptions, preview_subscription_refresh,
             rename_subscription, replace_subscription_references, show_subscription,
         },
+        dto::MAX_PREVIEW_BYTES,
         errors::ProviderError,
         models::{
             MAX_SUBSCRIPTION_REFERENCES, ProfileId, SubscriptionId, SubscriptionReference,
@@ -17,6 +19,16 @@ use roxiproxy_core::{
     },
 };
 
+fn read_snapshot() -> Result<Vec<u8>, ProviderError> {
+    use std::io::Read;
+    let mut raw = Vec::new();
+    std::io::stdin()
+        .lock()
+        .take(MAX_PREVIEW_BYTES as u64 + 1)
+        .read_to_end(&mut raw)
+        .map_err(|_| ProviderError::InvalidField("refresh_snapshot"))?;
+    Ok(raw)
+}
 pub fn run(
     paths: &AppPaths,
     command: SubscriptionAdminCommand,
@@ -24,6 +36,24 @@ pub fn run(
     let data = paths.data_dir();
     use SubscriptionAdminCommand::*;
     Ok(match command {
+        PreviewRefresh => SubscriptionAdminResponse::RefreshPreview(preview_subscription_refresh(
+            data,
+            &read_snapshot()?,
+        )?),
+        ApplyRefresh {
+            review_token,
+            consent,
+        } => {
+            if !consent {
+                return Err(ProviderError::ConsentRequired.into());
+            }
+            SubscriptionAdminResponse::Refreshed(apply_subscription_refresh(
+                data,
+                &read_snapshot()?,
+                &review_token,
+                consent,
+            )?)
+        }
         Init { consent } => {
             initialize_subscriptions(data, consent)?;
             SubscriptionAdminResponse::Initialized { schema_version: 3 }

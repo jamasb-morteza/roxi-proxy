@@ -268,6 +268,15 @@ pub enum GroupAdminCommand {
 #[cfg(target_os = "linux")]
 #[derive(Debug, Subcommand)]
 pub enum SubscriptionAdminCommand {
+    /// Review a complete local metadata snapshot without writing.
+    PreviewRefresh,
+    /// Apply a reviewed snapshot transactionally; detach removed items only.
+    ApplyRefresh {
+        #[arg(long)]
+        review_token: String,
+        #[arg(long)]
+        consent: bool,
+    },
     /// Explicitly upgrade an existing v2 profile store to v3.
     Init {
         #[arg(long)]

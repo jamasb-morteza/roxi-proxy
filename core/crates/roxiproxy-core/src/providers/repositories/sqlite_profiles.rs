@@ -1,6 +1,7 @@
 mod groups;
 mod metadata_import;
 mod metadata_snapshot;
+mod subscription_refresh;
 mod subscriptions;
 use crate::providers::{
     adapters::{
