@@ -1,6 +1,6 @@
 # RoxiProxy — implementation roadmap
 
-Status: migration baseline and RP-01.01–07 Linux development foundation completed (workspace, config, CLI, IPC, daemon, discovery/health, event streaming and subscription cancellation); remaining Core features and installer pending.
+Status: migration baseline and RP-01.01–07 Linux development foundation completed (workspace, config, CLI, IPC, daemon, discovery/health, event streaming and subscription cancellation); RP-02.01 development release verification completed; remaining Core features and installer pending.
 Canonical feature inventory: docs/FEATURES.md. Product goal: application-oriented network management, provider/platform independent.
 Primary goal: a user adds the Omarchy plugin with one command, then can install missing Core with one click, without developer runtimes or terminal commands for basic operation.
 
@@ -30,9 +30,9 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 - Define discovery precedence, compatible version range, XDG storage, socket permissions and lifecycle ownership.
 - Acceptance: offline unit tests; real status distinguishes missing/stopped/healthy/incompatible; no fake routing success.
 
-## RP-02 — self-bootstrap and release payload [P0, NEXT]
-- RP-02.01: define versioned release manifest, trusted signing key and artifact verification, platform/architecture matrix and development fixtures.
-- RP-02.02: verified staging, atomic version install and stable executable entrypoints.
+## RP-02 — self-bootstrap and release payload [P0, IN PROGRESS]
+- RP-02.01 [DONE: development verification]: versioned manifest, external trust policy, Ed25519/SHA-256, Linux x86_64 ELF checks, 15 tests and actual signed-binary smoke; production pinned key and release signing remain gates. See RELEASE_VERIFICATION.md.
+- RP-02.02 [NEXT]: verified staging, atomic version install and stable executable entrypoints.
 - RP-02.03: bootstrap discovery and consent, bundled/offline payload and pinned download fallback.
 - RP-02.04: user systemd unit lifecycle, actual readiness, upgrade/repair/rollback and install lock.
 - RP-02.05: isolated install/update/uninstall/recovery acceptance tests; package-managed conflict handling.

@@ -1,6 +1,6 @@
 # RoxiProxy Core
 
-Rust workspace: domain core, CLI, IPC and daemon crates. IPC provides a tested Unix transport, hello and ping; the Linux daemon supports a private socket, single-instance lifecycle and graceful shutdown. CLI discover/status/doctor/ping provide read-only discovery and real IPC health. Protocol 2 adds bounded daemon event streaming and explicit subscription cancellation; protocol 1 remains compatible.
+Rust workspace: domain core, CLI, IPC, daemon and release verification crates. IPC provides a tested Unix transport, hello and ping; the Linux daemon supports a private socket, single-instance lifecycle and graceful shutdown. CLI discover/status/doctor/ping provide read-only discovery and real IPC health. Protocol 2 adds bounded daemon event streaming and explicit subscription cancellation; protocol 1 remains compatible.
 
 Development checks (from this directory):
 
@@ -9,4 +9,4 @@ Development checks (from this directory):
     cargo clippy --workspace --all-targets --locked --offline -- -D warnings
     cargo run --locked --offline -p roxiproxy-cli -- --version
 
-RP-01.01–07 Linux development foundation complete; next RP-02.01 signed release manifest and artifact verification. See ../docs/ROADMAP.md.
+RP-01.01–07 Linux development foundation complete; RP-02.01 development release verification complete; next RP-02.02 atomic installation. See ../docs/RELEASE_VERIFICATION.md. See ../docs/ROADMAP.md.
