@@ -58,6 +58,12 @@ pub enum Command {
         #[arg(long)]
         after: Option<String>,
     },
+    /// Local profile metadata administration (no connection activation).
+    #[cfg(target_os = "linux")]
+    Profile {
+        #[command(subcommand)]
+        command: ProfileAdminCommand,
+    },
     /// List profile-bound instances without certifying route readiness (IPC v5).
     #[cfg(target_os = "linux")]
     Connections,
@@ -147,4 +153,32 @@ pub struct DiagnosticIdentityArgs {
     pub profile_id: String,
     #[arg(long)]
     pub revision: u64,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Subcommand)]
+pub enum ProfileAdminCommand {
+    Show {
+        id: String,
+    },
+    /// Read a bounded ProfileSpec JSON from stdin. Does not accept credentials.
+    Create {
+        #[arg(long)]
+        consent: bool,
+    },
+    /// Replace metadata with exact revision; retain credential only for same endpoint.
+    Update {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        consent: bool,
+    },
+    Delete {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        consent: bool,
+    },
 }

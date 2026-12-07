@@ -79,7 +79,9 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
           - RP-04C.04B.02B.01 [DONE: scoped native listener development]: authenticated loopback listener for one explicit destination, shared resource admission, exact-generation HTTPS diagnostic, cancel/drain, no route authorization. Actual HTTP upstream local byte relay, rejection and stop test passed ten repeated runs; 207 regular tests passed. See NATIVE_LISTENER.md. Subsequent slice verifies the scoped listener for all three native upstreams.
           - RP-04C.04B.02B.02 [DONE: scoped native diagnostic API and TLS acceptance]: actual local TLS through SOCKS5/HTTP/HTTPS with disposable test CA, 403/204 observations, untrusted CA rejection, generation-fenced monotonic health expiry, v6 start/list/probe/stop and CLI/QML source. 213 regular Rust tests and 19 QML scenarios passed. No public app endpoint or route authorization. See NATIVE_DIAGNOSTICS.md.
           - RP-04C.04B.02B.03 [OPEN]: app-facing session/route authorization and revision reconciliation, real application routing acceptance. External per-protocol and official release acceptance remain outstanding.
-- RP-04D: profiles/groups, dependency-aware import, preview and transactional reimport.
+- RP-04D [PARTIAL]: profiles/groups, dependency-aware import, preview and transactional reimport.
+  - RP-04D.01 [DONE: local metadata administration]: bounded stdin spec, consented create/update/delete with revision fences, read-only show, credential-binding preservation. 216 regular tests passed. No credential entry, public activation or GUI mutation. See PROFILE_ADMIN.md.
+  - RP-04D.02 [OPEN]: credential entry, group management, import/reimport and coordinated mutation lifecycle.
 - RP-04E: subscription lifecycle and preservation of references.
 - RP-04F: exact-route probes, persisted history, freshness and bounded monitoring.
 - Provider registry and adapters: SOCKS5, HTTP(S), SSH, sing-box/Xray-backed VMess/VLESS/Trojan/Shadowsocks; validate capabilities/configs. WireGuard/OpenVPN/L2TP after baseline.

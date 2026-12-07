@@ -6,3 +6,5 @@ mod engine_inventory;
 pub use engine_inventory::{DiscoveryState, EngineInventory, EngineObservation};
 mod native_probe;
 pub use native_probe::NativeProbeReport;
+mod profile_metadata;
+pub use profile_metadata::ProfileMetadata;

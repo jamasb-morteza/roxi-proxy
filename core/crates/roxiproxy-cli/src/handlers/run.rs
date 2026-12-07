@@ -107,6 +107,10 @@ pub fn run() -> ExitCode {
             cli.json,
         ),
         #[cfg(target_os = "linux")]
+        Command::Profile { command } => {
+            emit(actions::profile_admin::run(&paths, command), cli.json)
+        }
+        #[cfg(target_os = "linux")]
         Command::Connections => run_async(actions::connections::connections(&paths), cli.json),
         #[cfg(target_os = "linux")]
         Command::StopConnection {

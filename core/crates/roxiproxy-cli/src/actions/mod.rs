@@ -43,4 +43,6 @@ pub mod connections;
 #[cfg(target_os = "linux")]
 pub mod native_diagnostics;
 #[cfg(target_os = "linux")]
+pub mod profile_admin;
+#[cfg(target_os = "linux")]
 pub mod profiles;

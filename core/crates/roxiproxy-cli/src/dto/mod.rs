@@ -25,3 +25,7 @@ pub use status::{DaemonStatus, PeerResponse, StatusResponse};
 mod events;
 #[cfg(target_os = "linux")]
 pub use events::EventsResponse;
+#[cfg(target_os = "linux")]
+mod profile_admin;
+#[cfg(target_os = "linux")]
+pub use profile_admin::ProfileAdminResponse;
