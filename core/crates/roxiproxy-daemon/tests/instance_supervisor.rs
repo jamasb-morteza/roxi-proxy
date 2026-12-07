@@ -61,6 +61,14 @@ impl Fixture {
         Self::with_binary(parent, None)
     }
     fn with_binary(parent: Option<&Path>, binary: Option<&Path>) -> Self {
+        Self::with_engine(parent, binary, EngineKind::SingBox, "1.0.0")
+    }
+    fn with_engine(
+        parent: Option<&Path>,
+        binary: Option<&Path>,
+        kind: EngineKind,
+        version: &str,
+    ) -> Self {
         let root = match parent {
             Some(p) => tempfile::tempdir_in(p),
             None => tempfile::tempdir(),
@@ -74,7 +82,7 @@ impl Fixture {
         let bundle = root.path().join("bundle");
         fs::create_dir(&bundle).unwrap();
         if let Some(binary) = binary {
-            fs::copy(binary, bundle.join("sing-box")).unwrap();
+            fs::copy(binary, bundle.join(kind.name())).unwrap();
         } else {
             let source = root.path().join("fixture.c");
             fs::write(&source, FIXTURE).unwrap();
@@ -83,7 +91,7 @@ impl Fixture {
                     .args(["-O2", "-Wall", "-Werror"])
                     .arg(&source)
                     .arg("-o")
-                    .arg(bundle.join("sing-box"))
+                    .arg(bundle.join(kind.name()))
                     .status()
                     .unwrap()
                     .success()
@@ -96,11 +104,11 @@ impl Fixture {
         )
         .unwrap();
         let trust = EngineTrust {
-            engine: EngineKind::SingBox,
-            version: "1.0.0".parse().unwrap(),
+            engine: kind,
+            version: version.parse().unwrap(),
             public_key: key.public_key().as_ref().try_into().unwrap(),
         };
-        let raw = fs::read(bundle.join("sing-box")).unwrap();
+        let raw = fs::read(bundle.join(kind.name())).unwrap();
         let manifest = EngineManifest {
             schema_version: 1,
             product: "RoxiProxy Engine".into(),
@@ -109,7 +117,7 @@ impl Fixture {
             target: "linux-x86_64".into(),
             key_id: trust.key_id(),
             artifact: ArtifactEntry {
-                name: "sing-box".into(),
+                name: kind.name().into(),
                 size: raw.len() as u64,
                 sha256: hex::encode(digest::digest(&digest::SHA256, &raw)),
             },
@@ -761,5 +769,152 @@ async fn selected_external_refuses_missing_selection_and_unverified_version_outp
             &f.providers.join("sing-box")
         )
         .is_ok()
+    );
+}
+
+fn config_diagnostic_fixture(
+    kind: EngineKind,
+) -> (
+    roxiproxy_core::providers::models::Profile,
+    roxiproxy_core::providers::models::Credential,
+) {
+    use roxiproxy_core::providers::models::{
+        Credential, EngineId, Profile, ProfileId, ProfileSpec, Protocol, Security, Transport,
+    };
+    let p = Profile {
+        id: ProfileId::parse(id(1).as_str()).unwrap(),
+        revision: 1,
+        has_credential: true,
+        spec: ProfileSpec {
+            label: "config-only fixture".into(),
+            engine: match kind {
+                EngineKind::SingBox => EngineId::SingBox,
+                EngineKind::Xray => EngineId::Xray,
+            },
+            protocol: Protocol::Vmess,
+            host: "127.0.0.1".into(),
+            port: 8443,
+            transport: Transport::Tcp,
+            security: Security::None,
+        },
+    };
+    let c=Credential::new(br#"{"schema_version":1,"auth":{"kind":"vmess","uuid":"f7af8e27-47c3-4f89-847b-9ecfaeb2a462"},"transport":{"kind":"tcp"},"security":{"kind":"none"}}"#.to_vec()).unwrap();
+    (p, c)
+}
+
+#[tokio::test]
+async fn configuration_diagnostic_checks_only_selected_verified_binary() {
+    use roxiproxy_daemon::engines::actions::validate_selected_config;
+    use roxiproxy_installer::engines::actions::{VersionOperation, manage_version};
+    let scratch = tempfile::tempdir().unwrap();
+    // Inert executable: reports a version and checks exact argv; no sockets.
+    let source = scratch.path().join("check.c");
+    fs::write(&source,r#"
+#include <stdio.h>
+#include <string.h>
+int main(int argc,char **argv){
+    if(argc==2 && !strcmp(argv[1],"version")){
+        puts(ENGINE_VERSION);return 0;
+    }
+    if(IS_XRAY && argc==5 && !strcmp(argv[1],"run") && !strcmp(argv[2],"-test") && !strcmp(argv[3],"-c")) return CHECK_STATUS;
+    if(!IS_XRAY && argc==4 && !strcmp(argv[1],"check") && !strcmp(argv[2],"-c")) return CHECK_STATUS;
+    return 3;
+}
+"#).unwrap();
+    for (kind, reported, status) in [
+        (EngineKind::SingBox, "1.0.0", 0),
+        (EngineKind::Xray, "1.0.0", 0),
+        (EngineKind::SingBox, "1.0.1", 0),
+        (EngineKind::Xray, "1.0.0", 1),
+    ] {
+        let binary = scratch.path().join("binary");
+        let text = match kind {
+            EngineKind::SingBox => format!("sing-box version {reported}"),
+            EngineKind::Xray => format!("Xray {reported} (fixture)"),
+        };
+        assert!(
+            Command::new("/usr/bin/cc")
+                .arg(&source)
+                .arg(format!("-DENGINE_VERSION=\"{text}\""))
+                .arg(format!("-DIS_XRAY={}", u8::from(kind == EngineKind::Xray)))
+                .arg(format!("-DCHECK_STATUS={status}"))
+                .arg("-o")
+                .arg(&binary)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let f = Fixture::with_engine(None, Some(&binary), kind, "1.0.0");
+        let (p, c) = config_diagnostic_fixture(kind);
+        assert!(matches!(
+            validate_selected_config(&f.providers, p, c, &f.trust, false).await,
+            Err(SupervisorError::ConsentRequired)
+        ));
+        let (p, c) = config_diagnostic_fixture(kind);
+        assert!(matches!(
+            validate_selected_config(&f.providers, p, c, &f.trust, true).await,
+            Err(SupervisorError::Lease)
+        ));
+        manage_version(&f.providers, &f.trust, VersionOperation::Select, true).unwrap();
+        let (p, c) = config_diagnostic_fixture(kind);
+        let result = validate_selected_config(&f.providers, p, c, &f.trust, true).await;
+        if reported != "1.0.0" {
+            assert!(matches!(
+                result,
+                Err(SupervisorError::EngineVersionMismatch)
+            ));
+        } else if status != 0 {
+            assert!(matches!(
+                result,
+                Err(SupervisorError::ConfigValidationFailed)
+            ));
+        } else {
+            let report = result.unwrap();
+            assert!(report.config_valid && !report.runtime_ready);
+            assert_eq!(report.version, "1.0.0");
+        }
+        assert!(
+            roxiproxy_installer::engines::models::require_no_runtime_fences(
+                &f.providers.join(kind.name())
+            )
+            .is_ok()
+        );
+        assert!(!f.runtime.exists());
+    }
+}
+
+#[tokio::test]
+#[ignore = "opt-in configuration-only validation of signed local sing-box snapshot"]
+async fn actual_selected_sing_box_config_diagnostic() {
+    use roxiproxy_daemon::engines::actions::validate_selected_config;
+    use roxiproxy_installer::engines::actions::{VersionOperation, manage_version};
+    let binary = Path::new("/usr/bin/sing-box");
+    let output = Command::new(binary).arg("version").output().unwrap();
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    let version = text
+        .lines()
+        .next()
+        .unwrap()
+        .strip_prefix("sing-box version ")
+        .unwrap();
+    let f = Fixture::with_engine(None, Some(binary), EngineKind::SingBox, version);
+    manage_version(&f.providers, &f.trust, VersionOperation::Select, true).unwrap();
+    let (p, c) = config_diagnostic_fixture(EngineKind::SingBox);
+    let report = validate_selected_config(&f.providers, p, c, &f.trust, true)
+        .await
+        .unwrap();
+    assert_eq!(report.version, version);
+    assert!(report.config_valid && !report.runtime_ready);
+    assert!(!f.runtime.exists());
+    assert!(
+        roxiproxy_installer::engines::models::require_no_runtime_fences(
+            &f.providers.join("sing-box")
+        )
+        .is_ok()
+    );
+    println!(
+        "Actual signed selected sing-box {} config-only diagnostic: PASS",
+        report.version
     );
 }

@@ -245,3 +245,36 @@ fn actual_sing_box_config_validation() {
         println!("Actual sing-box check {protocol:?}/{transport:?}/{security:?}: PASS");
     }
 }
+
+#[test]
+#[ignore = "opt-in configuration-only validation with installed Xray"]
+fn actual_xray_config_validation() {
+    for (protocol, transport, security, auth, wire, tls) in cases() {
+        let dir = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
+        let spec = ExternalLaunch::new(
+            profile(EngineId::Xray, protocol, transport, security),
+            credential(auth, wire, tls),
+            0,
+        )
+        .unwrap();
+        spec.args("127.0.0.1:12345".parse().unwrap(), dir.path())
+            .unwrap();
+        let result = std::process::Command::new("/usr/bin/xray")
+            .args(["run", "-test", "-c"])
+            .arg(dir.path().join("config.json"))
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", dir.path())
+            .env("XRAY_JSON_STRICT", "true")
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "Xray config check {protocol:?}/{transport:?}/{security:?} failed"
+        );
+        println!("Actual Xray config check {protocol:?}/{transport:?}/{security:?}: PASS");
+    }
+}

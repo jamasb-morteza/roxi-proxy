@@ -1,9 +1,11 @@
 use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum SupervisorError {
+    #[error("managed engine rejected configuration or validation could not finish")]
+    ConfigValidationFailed,
     #[error("reported engine version does not match signed release")]
     EngineVersionMismatch,
-    #[error("SSH profile launch requires explicit consent")]
+    #[error("profile operation requires explicit consent")]
     ConsentRequired,
     #[error("saved profile or matching credential unavailable")]
     ProfileUnavailable,

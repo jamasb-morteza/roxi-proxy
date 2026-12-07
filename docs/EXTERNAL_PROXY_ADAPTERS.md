@@ -95,3 +95,43 @@ profile launch are verified. No official engine download or production
 trust key supplied. RP-04C.04 public daemon profile-start and exact
 route readiness remains subsequent. No active plugin, user data or
 host network changes.
+
+## Supplemental configuration-only acceptance
+
+Added an independent internal validate_external_config action and typed
+ConfigValidation DTO, with explicit consent, independently pinned signer,
+selected-version resolution, shared lease and actual binary version
+matching. Fixed official configuration-test arguments only: sing-box
+check -c and Xray run -test -c with XRAY_JSON_STRICT=true. A private
+0700 temporary directory and 0600 config, cleared environment, discarded
+stdout/stderr, five-second check deadline, bounded termination and
+durable fence protect the diagnostic. Successful validation removes the
+temporary directory and returns config_valid=true, runtime_ready=false.
+No listener or route is started by this operation. This is an independent
+internal diagnostic, not yet exposed in CLI/QML and not automatically
+invoked by the production launch path. The earlier abrupt-crash private
+scratch recovery limitation still applies.
+
+Official command references:
+https://sing-box.sagernet.org/configuration/
+https://xtls.github.io/en/document/command
+https://xtls.github.io/en/config/env.html
+
+Evidence: 194 regular tests passed, zero failed, 11 default-ignored.
+New signed inert ELF test verifies both engines' exact config-only
+arguments, refusal without consent or selected version, version mismatch,
+nonzero check status, successful report without runtime readiness,
+and cleanup of fences. An additional opt-in actual selected signed
+sing-box 1.14.8 config-only diagnostic passed with disposable test
+signer, no runtime directory created. An optional actual Xray config-only
+test is defined but was not run because Xray is not installed. No binary
+download or system installation was performed. Strict Clippy, locked
+offline build, format and diff checks passed. Debug daemon 66721496 B
+remains below the 64 MiB cap. Actual external-protocol traffic and Xray
+runtime acceptance remain unverified; the previously blocked route-test
+request was not retried. RP-04C.03 stays PARTIAL.
+
+Reproduce signed config-only diagnostic:
+    cd core
+    cargo test --locked --offline -p roxiproxy-daemon --test instance_supervisor configuration_diagnostic_checks_only_selected_verified_binary
+    cargo test --locked --offline -p roxiproxy-daemon --test instance_supervisor actual_selected_sing_box_config_diagnostic -- --ignored --nocapture
