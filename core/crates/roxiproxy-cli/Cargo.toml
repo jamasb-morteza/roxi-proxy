@@ -1,0 +1,16 @@
+[package]
+name = "roxiproxy-cli"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "roxiproxy"
+path = "src/main.rs"
+
+[dependencies]
+roxiproxy-core.workspace = true
+clap.workspace = true

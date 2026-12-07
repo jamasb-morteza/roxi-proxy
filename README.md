@@ -2,7 +2,7 @@
 
 Product workspace for a reusable Rust core, the Omarchy QML plugin, and a future GPUI desktop application.
 
-- `core/`: independent Rust core (implementation pending).
+- `core/`: independent Rust core (workspace foundation implemented).
 - `omarchy-plugin/`: source-only snapshot of the existing installed plugin, migration baseline; not yet the new self-bootstrapping implementation.
 - `docs/ROADMAP.md`: implementation stages and acceptance criteria.
 

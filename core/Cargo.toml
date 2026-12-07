@@ -1,0 +1,21 @@
+[workspace]
+members = [
+    "crates/roxiproxy-core",
+    "crates/roxiproxy-cli",
+    "crates/roxiproxy-ipc",
+    "crates/roxiproxy-daemon",
+]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+roxiproxy-core = { path = "crates/roxiproxy-core" }
+serde = { version = "1", features = ["derive"] }
+clap = { version = "4", features = ["derive"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
