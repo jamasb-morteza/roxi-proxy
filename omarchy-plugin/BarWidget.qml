@@ -1334,83 +1334,109 @@ BarWidget {
       }
       Controls.ScrollView {
         Layout.fillWidth: true
-        Layout.preferredHeight: Style.space(620)
+        Layout.preferredHeight: Style.space(root.deviceAdvanced ? 620 : 470)
         visible: root.activeTab === 2
         contentWidth: availableWidth
         clip: true
         ColumnLayout {
           width: parent.width
           spacing: Style.space(12)
-          Device.StatusCard {
-            status:root.tunStatus
-            busy:root.deviceBusy
-            operation:root.connectAfterSave || worker.running ? root.operation : ""
-            error:root.deviceError
-            canConnect:!root.deviceHint && root.tunStatus.known===true
-            connectHint:root.deviceHint
-            onConnectRequested:root.saveDeviceConnection(true)
-            onDisconnectRequested:root.invoke("tun-off", [])
-            onSetupRequested:root.invoke("tun-setup", [])
-            onRefreshRequested:{root.deviceError="";root.invoke("list", [])}
-          }
-          Label {text:"Proxy connection";font.bold:true}
-          RowLayout {
+          GridLayout {
             Layout.fillWidth:true
-            Action {text:"Manual";selected:!root.deviceAuto;enabled:!root.deviceBusy;onClicked:root.deviceAuto=false}
-            Action {text:"Automatic · last probe";selected:root.deviceAuto;enabled:!root.deviceBusy;onClicked:root.deviceAuto=true}
-          }
-          Ui.Dropdown {
-            Layout.fillWidth:true
-            label:"Proxy group"
-            value:root.deviceGroup
-            options:[{value:"",label:"All connections"}].concat(Object.keys(root.groups.profiles || {}).map(id=>({value:id,label:root.groups.profiles[id]})))
-            onChanged:function(selected){root.deviceGroup=selected}
-            enabled:!root.deviceBusy
-          }
-          Selection {
-            id:systemProxy
-            model:root.deviceCandidates
-            triggerLabel:currentText || "No connections"
-            enabled:!root.deviceBusy
-          }
-          Label {
-            Layout.fillWidth:true
-            visible:root.deviceAuto
-            text:root.deviceBest ? "Best recent result: "+root.deviceBest.label : "No fresh successful result. Probe a connection below."
-            color:root.deviceBest?Commons.Color.accent:Commons.Color.popups.text
-            font.pixelSize:Style.font.caption
-          }
-          RowLayout {
-            Layout.fillWidth:true
-            Label {
+            columns:width>=600?2:1
+            columnSpacing:16
+            rowSpacing:12
+              Device.StatusCard {
+                Layout.preferredWidth: 300
+                Layout.minimumWidth: 0
+                Layout.alignment: Qt.AlignTop
+                status:root.tunStatus
+                busy:root.deviceBusy
+                operation:root.connectAfterSave || worker.running ? root.operation : ""
+                error:root.deviceError
+                canConnect:!root.deviceHint && root.tunStatus.known===true
+                connectHint:root.deviceHint
+                onConnectRequested:root.saveDeviceConnection(true)
+                onDisconnectRequested:root.invoke("tun-off", [])
+                onSetupRequested:root.invoke("tun-setup", [])
+                onRefreshRequested:{root.deviceError="";root.invoke("list", [])}
+              }
+            Rectangle {
               Layout.fillWidth:true
-              text:root.deviceSample ? (root.deviceSample.success ? "Selected proxy probe: "+root.deviceSample.latency_ms+" ms" : "Last proxy probe: failed")+" · "+Qt.formatDateTime(new Date(root.deviceSample.checked_at*1000),"HH:mm:ss") : "Last proxy probe: not checked"
-              font.pixelSize:Style.font.caption
-              opacity:0.8
+              Layout.preferredWidth:480
+              Layout.minimumWidth:0
+              Layout.alignment:Qt.AlignTop
+              implicitHeight:deviceControls.implicitHeight+28
+              radius:12
+              color:Qt.rgba(Commons.Color.popups.text.r,Commons.Color.popups.text.g,Commons.Color.popups.text.b,0.035)
+              border.color:Qt.rgba(Commons.Color.popups.text.r,Commons.Color.popups.text.g,Commons.Color.popups.text.b,0.12)
+              ColumnLayout {
+                id:deviceControls
+                anchors.fill:parent
+                anchors.margins:14
+                spacing:10
+                  Label {text:"Connection";font.bold:true;font.pixelSize:Style.font.subtitle}
+                  RowLayout {
+                    Layout.fillWidth:true
+                    Action {text:"Manual";selected:!root.deviceAuto;enabled:!root.deviceBusy;onClicked:root.deviceAuto=false}
+                    Action {text:"Auto · fastest";selected:root.deviceAuto;enabled:!root.deviceBusy;onClicked:root.deviceAuto=true}
+                  }
+                  Ui.Dropdown {
+                    Layout.fillWidth:true
+                    label:"Group"
+                    value:root.deviceGroup
+                    options:[{value:"",label:"All connections"}].concat(Object.keys(root.groups.profiles || {}).map(id=>({value:id,label:root.groups.profiles[id]})))
+                    onChanged:function(selected){root.deviceGroup=selected}
+                    enabled:!root.deviceBusy
+                  }
+                  Selection {
+                    id:systemProxy
+                    model:root.deviceCandidates
+                    triggerLabel:currentText || "No connections"
+                    enabled:!root.deviceBusy
+                  }
+                  Label {
+                    Layout.fillWidth:true
+                    visible:root.deviceAuto
+                    text:root.deviceBest ? "Best recent result: "+root.deviceBest.label : "No fresh successful result. Probe a connection below."
+                    color:root.deviceBest?Commons.Color.accent:Commons.Color.popups.text
+                    font.pixelSize:Style.font.caption
+                  }
+                  RowLayout {
+                    Layout.fillWidth:true
+                    Label {
+                      Layout.fillWidth:true
+                      text:root.deviceSample ? (root.deviceSample.success ? root.deviceSample.latency_ms+" ms" : "Probe failed")+" · "+Qt.formatDateTime(new Date(root.deviceSample.checked_at*1000),"HH:mm:ss") : "Not tested"
+                      color:root.deviceSample ? (root.deviceSample.success ? "#8bd5b5" : "#f4a6a6") : Commons.Color.popups.text
+                      font.pixelSize:Style.font.caption
+                      opacity:0.8
+                    }
+                    Action {Layout.fillWidth:false;text:probeWorker.running?"Testing…":"Test connection";enabled:!root.deviceBusy&&systemProxy.currentIndex>=0;onClicked:root.probeDevice()}
+                  }
+                  Label {Layout.fillWidth:true;visible:root.deviceAuto;text:"Auto uses successful probes from the last 5 minutes.";font.pixelSize:Style.font.caption;opacity:0.7}
+                  Ui.PanelSeparator { Layout.fillWidth: true }
+                  Ui.Dropdown {
+                    id:routingMode
+                    Layout.fillWidth:true
+                    label:"Route traffic"
+                    options:[{value:"global",label:"All internet traffic"},{value:"include",label:"Selected destinations only"}]
+                    value:"global"
+                    enabled:!root.deviceBusy
+                    onChanged:function(selected){value=selected}
+                  }
+                  Label {
+                    Layout.fillWidth:true
+                    text:routingMode.value==="global"?"Private networks and configured exclusions bypass the proxy.":"Only destinations in the Include list use the proxy. Add them in Advanced."
+                    font.pixelSize:Style.font.caption;opacity:0.75
+                  }
+                  Action {
+                    visible:root.tunStatus.active
+                    text:"Apply changes"
+                    enabled:!root.deviceBusy&&!root.deviceHint
+                    onClicked:root.saveDeviceConnection(true)
+                  }
+              }
             }
-            Action {Layout.fillWidth:false;text:probeWorker.running?"Checking…":"Probe selected";enabled:!root.deviceBusy&&systemProxy.currentIndex>=0;onClicked:root.probeDevice()}
-          }
-          Label {Layout.fillWidth:true;text:"Automatic uses successful saved probes no older than 5 minutes. A proxy probe is not a whole-device check.";font.pixelSize:Style.font.caption;opacity:0.7}
-          Ui.PanelSeparator { Layout.fillWidth: true }
-          Ui.Dropdown {
-            id:routingMode
-            Layout.fillWidth:true
-            label:"Routing mode"
-            options:[{value:"global",label:"Global · proxy by default"},{value:"include",label:"Include only · direct by default"}]
-            value:"global"
-            enabled:!root.deviceBusy
-            onChanged:function(selected){value=selected}
-          }
-          Label {
-            Layout.fillWidth:true
-            text:routingMode.value==="global"?"Private networks and configured exclusions bypass the proxy.":"Only destinations in the Include list use the proxy. Add them in Advanced."
-            font.pixelSize:Style.font.caption;opacity:0.75
-          }
-          Action {
-            visible:root.tunStatus.active
-            text:"Apply new connection / routing settings"
-            enabled:!root.deviceBusy&&!root.deviceHint
-            onClicked:root.saveDeviceConnection(true)
           }
           Action {
             text:root.deviceAdvanced?"▾ Advanced settings":"▸ Advanced settings"

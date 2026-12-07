@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls as Controls
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui as Ui
@@ -26,53 +27,67 @@ Rectangle {
     readonly property color blue: dark?"#93c5fd":"#235ba1"
     readonly property color tone: phase==="active"?green:phase==="failed"?red:["connecting","disconnecting","setup"].includes(phase)?blue:phase==="missing"||phase==="unknown"?amber:foreground
     Layout.fillWidth:true
-    implicitHeight: body.implicitHeight+32
-    radius:14
+    implicitHeight: body.implicitHeight+28
+    Component.onCompleted: console.log("RoxiProxy Whole Device compact v2 loaded")
+    radius:12
     color:Qt.rgba(foreground.r,foreground.g,foreground.b,0.045)
     border.color:Qt.rgba(tone.r,tone.g,tone.b,0.25)
     ColumnLayout {
         id:body
         anchors.fill:parent
-        anchors.margins:16
+        anchors.margins:14
         spacing:10
         RowLayout {
             Layout.fillWidth:true
-            Text {text:qsTr("WHOLE DEVICE");color:root.foreground;font.bold:true;font.pixelSize:11;opacity:0.65;Layout.fillWidth:true}
-            Ui.Button {text:qsTr("Refresh");iconText:"󰑐";bordered:true;foreground:root.foreground;enabled:!root.busy;onClicked:root.refreshRequested()}
+            Text {text:qsTr("DEVICE VPN");color:root.foreground;font.bold:true;font.pixelSize:11;opacity:0.65;Layout.fillWidth:true}
+            Ui.Button {text:"";tooltipText:qsTr("Refresh status");iconText:"󰑐";bordered:true;foreground:root.foreground;enabled:!root.busy;onClicked:root.refreshRequested()}
         }
         Rectangle {
             Layout.alignment:Qt.AlignHCenter
-            Layout.preferredWidth:76;Layout.preferredHeight:76;radius:38
+            Layout.preferredWidth:64;Layout.preferredHeight:64;radius:32
             color:Qt.rgba(root.tone.r,root.tone.g,root.tone.b,0.10)
             border.width:2;border.color:Qt.rgba(root.tone.r,root.tone.g,root.tone.b,0.65)
-            Text {anchors.centerIn:parent;text:"󰐥";font.family:Style.font.family;font.pixelSize:35;color:root.tone}
+            Text {anchors.centerIn:parent;text:"󰐥";font.family:Style.font.family;font.pixelSize:30;color:root.tone}
         }
         Text {
-            Layout.fillWidth:true;horizontalAlignment:Text.AlignHCenter;font.bold:true;font.pixelSize:22;color:root.tone;wrapMode:Text.Wrap
+            Layout.fillWidth:true;horizontalAlignment:Text.AlignHCenter;font.bold:true;font.pixelSize:20;color:root.tone;wrapMode:Text.Wrap
             text:({"active":qsTr("TUN active"),"inactive":qsTr("Disconnected"),"connecting":qsTr("Connecting…"),"disconnecting":qsTr("Disconnecting…"),"setup":qsTr("Installing support…"),"failed":qsTr("Attention required"),"missing":qsTr("Setup required"),"unknown":qsTr("Status unknown")})[root.phase]
         }
         Text {
             Layout.fillWidth:true;horizontalAlignment:Text.AlignHCenter;wrapMode:Text.Wrap;color:root.foreground;opacity:0.8
-            text:root.phase==="active"?qsTr("System service and TUN interface are active. Internet reachability is not verified."):
+            text:root.phase==="active"?qsTr("System routing active. Internet not verified."):
                  root.phase==="connecting"?qsTr("Saving settings and requesting administrator approval."):
                  root.phase==="disconnecting"?qsTr("Waiting for the system service to stop."):
                  root.phase==="missing"?qsTr("Install system TUN support once, then connect."):
                  root.phase==="unknown"?qsTr("Refresh to check system support and service status."):
                  root.phase==="failed"?qsTr("Review the error or refresh system status."):
-                 qsTr("Choose a connection below to route device traffic.")
+                 qsTr("Choose a proxy, then connect.")
         }
-        Ui.Button {
+        Controls.Button {
             id:primary
             objectName:"devicePrimary"
-            Layout.fillWidth:true;Layout.preferredHeight:44
-            selected:!root.status.serviceActive&&!root.status.interfaceUp
-            bordered:true;focusable:true
-            foreground:root.status.serviceActive||root.status.interfaceUp?root.red:root.green
-            accent:primary.foreground
-            text:root.busy?qsTr("Please wait…"):root.status.serviceActive||root.status.interfaceUp?qsTr("Disconnect"):!root.status.installed?qsTr("Set up TUN support"):qsTr("Connect")
-            enabled:!root.busy&&root.status.known===true&&(root.status.serviceActive||root.status.interfaceUp||!root.status.installed||root.canConnect)
+            Layout.fillWidth:true
+            Layout.preferredHeight:46
+            property bool disconnecting:root.status.serviceActive||root.status.interfaceUp
+            property color ink:disconnecting?root.red:root.green
+            text:root.busy?qsTr("Please wait…"):disconnecting?qsTr("Disconnect"):!root.status.installed?qsTr("Set up TUN"):qsTr("Connect")
+            enabled:!root.busy&&root.status.known===true&&(disconnecting||!root.status.installed||root.canConnect)
+            contentItem:Text {
+                text:primary.text
+                font.bold:true;font.pixelSize:15
+                horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter
+                color:primary.disconnecting?root.red:root.dark?"#12251c":"#ffffff"
+                opacity:primary.enabled?1:0.5
+            }
+            background:Rectangle{
+                radius:8
+                color:primary.disconnecting?Qt.rgba(root.red.r,root.red.g,root.red.b,0.1):primary.down?Qt.darker(root.green,1.15):root.green
+                border.width:primary.activeFocus?2:1
+                border.color:primary.disconnecting?root.red:primary.activeFocus?root.foreground:root.green
+                opacity:primary.enabled?1:0.35
+            }
             onClicked:{
-                if(root.status.serviceActive||root.status.interfaceUp)root.disconnectRequested()
+                if(disconnecting)root.disconnectRequested()
                 else if(!root.status.installed)root.setupRequested()
                 else root.connectRequested()
             }

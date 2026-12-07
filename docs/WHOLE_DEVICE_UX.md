@@ -68,3 +68,36 @@ Reproduce:
     PYTHONPATH="$PWD/omarchy-plugin" python3 -m unittest discover -s omarchy-plugin/tests -p 'test_*.py'
     python3 omarchy-plugin/tests/native/test_whole_device.py
     python3 omarchy-plugin/tests/native/test_whole_device_visual.py
+
+## Follow-up — compact dashboard and authentication agent
+
+The user reported the older appearance persisted and pkexec returned
+authorization failure. Actual diagnosis: the system polkitd was running
+and Wayland session was active, but the official omarchy.polkit service
+plugin was disabled. A harmless noninteractive pkexec /usr/bin/true
+diagnostic returned 127, "No authentication agent found." Enabled the
+official plugin with omarchy plugin enable omarchy.polkit. Quickshell
+logged "omarchy polkit agent registered", including after shell restart.
+No authorization policy changed, no password bypass, no root helper edits.
+The user must still approve the real TUN operation.
+
+Second layout is a compact responsive dashboard: status card and
+connection controls alongside each other at width >=600, single column
+on narrow panels; prominent solid mint Connect and outlined red Disconnect,
+shorter labels, collapsed advanced settings, reduced normal panel height.
+The authorization failure message now gives the actual Omarchy enable
+command when no password prompt appeared. Existing selection and route
+semantics preserved. 24 Python tests, real Quickshell state/selection
+test, two offscreen card renders (296x316 and 496x316), widget syntax and
+manifest validation passed. The full actual panel was not visually
+inspected or activated with a real route.
+
+Installed widget and status card staged and updated with backup at
+~/.config/omarchy/roxiproxy-compact-backup-9i5opbs6/. ReloadPlugins
+returned successfully but new component marker was absent from live
+Quickshell logs. Official omarchy-restart-shell resolved the runtime
+loading issue: real shell ping and plugin summon returned ok and the
+new instance logged "RoxiProxy Whole Device compact v2 loaded".
+Both app-proxy and polkit plugins enabled. The exact internal cause of
+the earlier stale component was not established. TUN service remains
+inactive; no live system route or proxy credential changes.

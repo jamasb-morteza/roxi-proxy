@@ -104,7 +104,7 @@ def authenticate(action, request_path=None):
         if result.returncode == 126:
             raise ValueError("Administrator approval was cancelled. Click Connect again when ready.")
         if result.returncode == 127:
-            raise ValueError("Administrator authorization failed or no authentication agent is available.")
+            raise ValueError("Administrator authorization failed. If no password prompt appeared, enable Omarchy Polkit Agent: omarchy plugin enable omarchy.polkit")
         try:
             response = json.loads(result.stdout)
         except (ValueError, TypeError):
