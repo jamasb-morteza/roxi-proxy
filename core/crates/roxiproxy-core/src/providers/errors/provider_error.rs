@@ -1,6 +1,22 @@
 use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum ProviderError {
+    #[error("proxy connection or negotiation failed")]
+    ProxyConnect,
+    #[error("proxy rejected authentication")]
+    ProxyAuthentication,
+    #[error("proxy refused the requested tunnel")]
+    ProxyRejected,
+    #[error("proxy returned an invalid response")]
+    ProxyResponse,
+    #[error("TLS identity verification or negotiation failed")]
+    TlsVerification,
+    #[error("route operation timed out")]
+    RouteTimeout,
+    #[error("route probe requires explicit consent")]
+    ConsentRequired,
+    #[error("destination returned an invalid probe response")]
+    ProbeResponse,
     #[error("invalid provider profile field: {0}")]
     InvalidField(&'static str),
     #[error("engine and protocol combination is unsupported")]
@@ -25,6 +41,14 @@ pub enum ProviderError {
 impl ProviderError {
     pub fn code(&self) -> &'static str {
         match self {
+            Self::ProxyConnect => "PROXY_CONNECT_FAILED",
+            Self::ProxyAuthentication => "PROXY_AUTH_FAILED",
+            Self::ProxyRejected => "PROXY_REJECTED",
+            Self::ProxyResponse => "PROXY_INVALID_RESPONSE",
+            Self::TlsVerification => "TLS_VERIFICATION_FAILED",
+            Self::RouteTimeout => "ROUTE_TIMEOUT",
+            Self::ConsentRequired => "CONSENT_REQUIRED",
+            Self::ProbeResponse => "PROBE_INVALID_RESPONSE",
             Self::InvalidField(_) => "INVALID_PROFILE",
             Self::UnsupportedProvider => "UNSUPPORTED_PROVIDER",
             Self::UnsupportedOperation => "UNSUPPORTED_OPERATION",

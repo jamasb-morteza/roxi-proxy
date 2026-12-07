@@ -35,6 +35,21 @@ pub enum Command {
     /// Inspect engine candidates and package metadata without executing candidates.
     #[cfg(target_os = "linux")]
     Engines,
+    /// Probe an exact saved native profile via an explicitly chosen HTTPS destination.
+    #[cfg(target_os = "linux")]
+    ProbeNative {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        host: String,
+        #[arg(long, default_value_t = 443)]
+        port: u16,
+        #[arg(long,default_value_t=5000,value_parser=clap::value_parser!(u64).range(100..=30000))]
+        timeout_ms: u64,
+        #[arg(long)]
+        consent: bool,
+    },
     /// List actual daemon-owned engine instances (IPC v3).
     #[cfg(target_os = "linux")]
     Instances,

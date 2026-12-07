@@ -385,3 +385,24 @@ fn busy_transaction_is_bounded_and_does_not_change_profile() {
     conn.execute_batch("ROLLBACK").unwrap();
     assert_eq!(repo.get(&p.id).unwrap(), p);
 }
+
+#[test]
+fn existing_repository_open_is_read_only_and_never_initializes() {
+    let root = tempfile::tempdir().unwrap();
+    let missing = root.path().join("missing");
+    assert!(SqliteProfiles::open_existing(&missing).is_err());
+    assert!(!missing.exists());
+    let mut repo = SqliteProfiles::open(root.path()).unwrap();
+    let p = repo.create(&spec(), Some(&secret())).unwrap();
+    drop(repo);
+    let bytes = fs::read(db(root.path())).unwrap();
+    let mut readonly = SqliteProfiles::open_existing(root.path()).unwrap();
+    assert_eq!(readonly.get(&p.id).unwrap(), p);
+    assert_eq!(
+        readonly.credential(&p.id, 1).unwrap().unwrap().expose(),
+        secret().expose()
+    );
+    assert!(readonly.create(&spec(), None).is_err());
+    drop(readonly);
+    assert_eq!(fs::read(db(root.path())).unwrap(), bytes);
+}

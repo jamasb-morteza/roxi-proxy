@@ -7,6 +7,12 @@ use std::{
 };
 
 pub(crate) fn secure_directory(path: &Path) -> Result<(), ProviderError> {
+    validate_directory(path, true)
+}
+pub(crate) fn existing_directory(path: &Path) -> Result<(), ProviderError> {
+    validate_directory(path, false)
+}
+fn validate_directory(path: &Path, create: bool) -> Result<(), ProviderError> {
     if rustix::process::geteuid().is_root()
         || !path.is_absolute()
         || path.components().any(|c| matches!(c, Component::ParentDir))
@@ -18,7 +24,7 @@ pub(crate) fn secure_directory(path: &Path) -> Result<(), ProviderError> {
     for component in path.components() {
         prefix.push(component);
         if let Err(e) = fs::symlink_metadata(&prefix) {
-            if e.kind() != ErrorKind::NotFound {
+            if e.kind() != ErrorKind::NotFound || !create {
                 return Err(ProviderError::Storage);
             }
             match fs::DirBuilder::new().mode(0o700).create(&prefix) {

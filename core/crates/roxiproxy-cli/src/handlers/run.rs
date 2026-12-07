@@ -90,6 +90,18 @@ pub fn run() -> ExitCode {
             cli.json,
         ),
         #[cfg(target_os = "linux")]
+        Command::ProbeNative {
+            id,
+            revision,
+            host,
+            port,
+            timeout_ms,
+            consent,
+        } => run_async(
+            actions::probe_saved_native(&paths, &id, revision, &host, port, timeout_ms, consent),
+            cli.json,
+        ),
+        #[cfg(target_os = "linux")]
         Command::Instances => run_async(actions::instances::instances(&paths), cli.json),
         #[cfg(target_os = "linux")]
         Command::StopInstance { id, consent } => {

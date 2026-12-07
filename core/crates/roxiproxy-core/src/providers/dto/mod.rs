@@ -4,3 +4,5 @@ pub use catalog::{Catalog, EngineEntry, ProviderEntry};
 mod engine_inventory;
 #[cfg(target_os = "linux")]
 pub use engine_inventory::{DiscoveryState, EngineInventory, EngineObservation};
+mod native_probe;
+pub use native_probe::NativeProbeReport;

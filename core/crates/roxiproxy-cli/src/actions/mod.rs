@@ -34,3 +34,7 @@ pub use inspect_engines::inspect_engines;
 
 #[cfg(target_os = "linux")]
 pub mod instances;
+#[cfg(target_os = "linux")]
+mod probe_native;
+#[cfg(target_os = "linux")]
+pub use probe_native::probe_saved_native;

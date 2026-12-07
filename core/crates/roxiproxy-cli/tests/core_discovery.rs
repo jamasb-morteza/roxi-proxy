@@ -319,3 +319,113 @@ async fn engine_candidates_are_read_only_and_never_runnable() {
             .all(|p| p["adapter_implemented"] == false)
     );
 }
+
+#[tokio::test]
+async fn native_probe_cli_requires_consent_and_exact_revision_without_fallback() {
+    use roxiproxy_core::providers::{
+        contracts::ProfileRepository,
+        models::{Credential, EngineId, ProfileSpec, Protocol, Security, Transport},
+        repositories::SqliteProfiles,
+    };
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+        time::timeout,
+    };
+    let f = Fixture::new();
+    let missing = "00000000000000000000000000000001";
+    let args = [
+        "probe-native",
+        missing,
+        "--revision",
+        "1",
+        "--host",
+        "127.0.0.1",
+    ];
+    let result = f.invoke(&args, 1).await;
+    assert_eq!(result["error"]["code"], "CONSENT_REQUIRED");
+    assert!(!f.home.join(".local/share/roxiproxy").exists());
+    let result = f.invoke(&[&args[..], &["--consent"]].concat(), 1).await;
+    assert_eq!(result["error"]["code"], "PROVIDER_STORAGE_ERROR");
+    assert!(!f.home.join(".local/share/roxiproxy").exists());
+    let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let destination = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let data = f.home.join(".local/share/roxiproxy");
+    let mut repo = SqliteProfiles::open(&data).unwrap();
+    let secret =
+        Credential::new(br#"{"username":"qa","password":"probe-secret"}"#.to_vec()).unwrap();
+    let p = repo
+        .create(
+            &ProfileSpec {
+                label: "fixture".into(),
+                engine: EngineId::Native,
+                protocol: Protocol::Socks5,
+                host: "127.0.0.1".into(),
+                port: proxy.local_addr().unwrap().port(),
+                transport: Transport::Tcp,
+                security: Security::None,
+            },
+            Some(&secret),
+        )
+        .unwrap();
+    drop(repo);
+    let bytes = fs::read(data.join("profiles/profiles.sqlite3")).unwrap();
+    let port = destination.local_addr().unwrap().port().to_string();
+    let result = f
+        .invoke(
+            &[
+                "probe-native",
+                p.id.as_str(),
+                "--revision",
+                "2",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                &port,
+                "--consent",
+            ],
+            1,
+        )
+        .await;
+    assert_eq!(result["error"]["code"], "PROFILE_CONFLICT");
+    assert!(
+        timeout(Duration::from_millis(100), proxy.accept())
+            .await
+            .is_err()
+    );
+    let task = tokio::spawn(async move {
+        let (mut stream, _) = proxy.accept().await.unwrap();
+        let mut greeting = [0; 3];
+        stream.read_exact(&mut greeting).await.unwrap();
+        assert_eq!(greeting, [5, 1, 2]);
+        stream.write_all(&[5, 0]).await.unwrap();
+    });
+    let result = f
+        .invoke(
+            &[
+                "probe-native",
+                p.id.as_str(),
+                "--revision",
+                "1",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                &port,
+                "--consent",
+            ],
+            1,
+        )
+        .await;
+    assert_eq!(result["error"]["code"], "PROXY_AUTH_FAILED");
+    assert!(!result.to_string().contains("probe-secret"));
+    task.await.unwrap();
+    assert!(
+        timeout(Duration::from_millis(100), destination.accept())
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        fs::read(data.join("profiles/profiles.sqlite3")).unwrap(),
+        bytes
+    );
+}

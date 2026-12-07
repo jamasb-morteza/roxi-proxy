@@ -45,6 +45,51 @@ pub struct SqliteProfiles {
     dir: PathBuf,
 }
 impl SqliteProfiles {
+    /// Open an existing private database without initializing a missing store.
+    pub fn open_existing(data_dir: &Path) -> Result<Self, ProviderError> {
+        let dir = data_dir.join("profiles");
+        crate::providers::adapters::existing_directory(&dir)?;
+        let path = dir.join(DB_NAME);
+        for suffix in ["-journal", "-wal", "-shm"] {
+            check_file(&dir.join(format!("{DB_NAME}{suffix}")))?;
+        }
+        if !check_file(&path)? {
+            return Err(ProviderError::NotFound);
+        }
+        let conn = Connection::open_with_flags(
+            &path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )
+        .map_err(storage)?;
+        conn.busy_timeout(Duration::from_secs(2)).map_err(storage)?;
+        conn.execute_batch(
+            "PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; PRAGMA temp_store=MEMORY;",
+        )
+        .map_err(storage)?;
+        let application: i64 = conn
+            .query_row("PRAGMA application_id", [], |r| r.get(0))
+            .map_err(storage)?;
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .map_err(storage)?;
+        if application != APP_ID || version != 1 {
+            return Err(ProviderError::Schema);
+        }
+        for name in ["profiles", "vault_meta"] {
+            let table: Option<String> = conn
+                .query_row(
+                    "SELECT type FROM sqlite_schema WHERE name=?1",
+                    [name],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(storage)?;
+            if table.as_deref() != Some("table") {
+                return Err(ProviderError::Schema);
+            }
+        }
+        Ok(Self { conn, dir })
+    }
     /// Explicit initialization, never called during read-only catalog discovery.
     pub fn open(data_dir: &Path) -> Result<Self, ProviderError> {
         let dir = data_dir.join("profiles");

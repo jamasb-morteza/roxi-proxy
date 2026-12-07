@@ -27,6 +27,7 @@ pub struct ProviderEntry {
     pub priority: Priority,
     pub verified_capabilities: RouteCapabilities,
     pub adapter_implemented: bool,
+    pub tunnel_connector_implemented: bool,
 }
 impl Catalog {
     pub fn current() -> Self {
@@ -52,6 +53,12 @@ impl Catalog {
                     priority: p.priority,
                     verified_capabilities: p.verified_capabilities,
                     adapter_implemented: p.adapter_implemented,
+                    tunnel_connector_implemented: cfg!(target_os = "linux")
+                        && p.engine == EngineId::Native
+                        && matches!(
+                            p.protocol,
+                            Protocol::Socks5 | Protocol::Http | Protocol::Https
+                        ),
                 })
                 .collect(),
         }

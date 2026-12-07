@@ -25,3 +25,11 @@ impl From<CoreError> for ErrorResponse {
         }
     }
 }
+impl From<roxiproxy_core::providers::errors::ProviderError> for ErrorResponse {
+    fn from(error: roxiproxy_core::providers::errors::ProviderError) -> Self {
+        Self {
+            code: error.code(),
+            message: error.to_string(),
+        }
+    }
+}
