@@ -37,3 +37,5 @@ Next RP-03.04: Core ownership/health/status details and safe service management 
 The next visual refinement and safe optional Log Viewer are tracked as RP-03.UX01 in INSTALLER_EXPERIENCE.md. Existing stage events are real; byte-level metrics and rich terminal rendering remain to be implemented.
 
 RP-03.UX01A: shared graphical installer card and bounded sanitized Log Viewer implemented; see NATIVE_INSTALLER_UI.md. Actual byte-level transfer events and persistent diagnostics remain RP-03.UX01B.
+
+RP-03.UX01B implements measured per-file download telemetry and private bounded operation history with manual status refresh and fresh-process restoration. See INSTALLER_TELEMETRY.md for contract, evidence and remaining release gates.

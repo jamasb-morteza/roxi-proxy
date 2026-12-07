@@ -5,7 +5,7 @@ pub use filesystem::{create_link, ensure_directory, exists, sync_dir, verify_lin
 pub use install_lock::InstallLock;
 pub use version_storage::{stage_version, validate_version};
 mod download;
-pub use download::fetch_payload;
+pub use download::{fetch_payload, fetch_payload_with_progress};
 mod activation;
 pub mod systemd;
 pub use activation::{repair_version, switch_current};
@@ -18,3 +18,5 @@ mod orphan_cleanup;
 pub use orphan_cleanup::clean_orphans;
 mod remove_version;
 pub use remove_version::remove_verified_version;
+mod operation_history;
+pub use operation_history::{OperationHistory, read_operation_history};

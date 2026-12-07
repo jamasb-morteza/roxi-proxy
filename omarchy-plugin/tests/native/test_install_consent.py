@@ -42,6 +42,26 @@ elif args == ["install","--bundle",bundle,"--consent"] + (["--offline"] if sourc
     event("discovering")
     event("discovering") # duplicate
     event("bundled_payload" if source=="bundled" else "downloading")
+    if source=="online":
+        def sample(file,received,total,rate=None,eta=None,complete=False):
+            print(json.dumps({"transfer":dict(file=file,received=received,total=total,bytes_per_second=rate,eta_seconds=eta,complete=complete)}),file=sys.stderr,flush=True)
+            time.sleep(.02)
+        sample("roxiproxy",0,4096) # out of order
+        sample("release.json",0,1024)
+        sample("release.json",512,1024,256,2)
+        sample("release.json",256,1024) # backwards
+        sample("release.json",1025,1024) # exceeds total
+        sample("release.json",1024,1024,512,0,True)
+        sample("release.sig",0,128)
+        sample("release.sig",128,128,complete=True)
+        sample("roxiproxy",0,4096)
+        sample("roxiproxy",2048,4096,1024,2)
+        sample("roxiproxy",4096,4096,2048,0,True)
+        sample("roxiproxy-daemon",0,None)
+        sample("roxiproxy-daemon",1024,None,512,10) # invalid ETA
+        sample("roxiproxy-daemon",1024,None,512)
+        sample("roxiproxy-daemon",2048,None,1024,complete=True)
+
     print(json.dumps({"stage":"verifying","extra":"untrusted"}),file=sys.stderr,flush=True)
     event("verifying")
     event("installing")

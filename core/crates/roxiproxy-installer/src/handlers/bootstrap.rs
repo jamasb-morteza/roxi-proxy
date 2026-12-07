@@ -3,19 +3,25 @@ use clap::Parser;
 use roxiproxy_core::paths::AppPaths;
 use roxiproxy_installer::{
     actions::{
-        ActivationOperation, activate_version, bootstrap_install_with_progress, discover_bootstrap,
-        inspect_managed_service, manage_service, plan_installation, plan_maintenance,
-        recover_activation, uninstall_core,
+        ActivationOperation, InstallEvent, activate_version, bootstrap_install_with_events,
+        discover_bootstrap, inspect_managed_service, manage_service, plan_installation,
+        plan_maintenance, recover_activation, uninstall_core,
     },
-    dto::ServiceOperation,
+    adapters::{OperationHistory, read_operation_history},
+    dto::{OperationKind, OperationPhase, ServiceOperation},
     errors::InstallError,
     models::{BootstrapPolicy, InstallPaths},
 };
-use std::process::ExitCode;
+use std::{io::Write, process::ExitCode};
 
 pub async fn run() -> ExitCode {
     let args = BootstrapArgs::parse();
-    match execute(args).await {
+    let mut history = None;
+    let result = execute(args, &mut history).await;
+    if let Some(history) = history {
+        history.finish(result.as_ref().err().map(InstallError::code));
+    }
+    match result {
         Ok(report) => {
             println!("{}", serde_json::json!({"ok":true,"data":report}));
             ExitCode::SUCCESS
@@ -29,7 +35,48 @@ pub async fn run() -> ExitCode {
         }
     }
 }
-async fn execute(args: BootstrapArgs) -> Result<serde_json::Value, InstallError> {
+// A closed diagnostic consumer must not panic the installer. The activation
+// transaction and durable history, not stderr delivery, govern mutation safety.
+fn emit_diagnostic(value: serde_json::Value) {
+    let _ = writeln!(std::io::stderr().lock(), "{}", value);
+}
+fn begin_history(
+    paths: &AppPaths,
+    history: &mut Option<OperationHistory>,
+    kind: OperationKind,
+    version: Option<String>,
+) -> Result<(), InstallError> {
+    match OperationHistory::begin(paths.state_dir(), kind, version) {
+        Ok(writer) => *history = Some(writer),
+        Err(InstallError::Busy) => return Err(InstallError::Busy),
+        Err(_) => emit_diagnostic(serde_json::json!({"history_warning":"HISTORY_UNAVAILABLE"})),
+    }
+    Ok(())
+}
+fn emit_stage(history: &mut Option<OperationHistory>, stage: &'static str) {
+    if let Some(writer) = history
+        && let Some(phase) = OperationPhase::from_stage(stage)
+    {
+        writer.stage(phase);
+    }
+    emit_diagnostic(serde_json::json!({"stage":stage}));
+}
+fn begin_maintenance(
+    paths: &AppPaths,
+    history: &mut Option<OperationHistory>,
+    kind: OperationKind,
+    version: Option<String>,
+) -> Result<(), InstallError> {
+    begin_history(paths, history, kind, version)?;
+    if let Some(writer) = history {
+        writer.stage(OperationPhase::ApplyingMaintenance);
+    }
+    Ok(())
+}
+async fn execute(
+    args: BootstrapArgs,
+    history: &mut Option<OperationHistory>,
+) -> Result<serde_json::Value, InstallError> {
     if !cfg!(target_arch = "x86_64") {
         return Err(InstallError::InvalidPolicy);
     }
@@ -73,6 +120,7 @@ async fn execute(args: BootstrapArgs) -> Result<serde_json::Value, InstallError>
                 return Err(InstallError::ConsentRequired);
             }
             let policy = BootstrapPolicy::compiled()?;
+            begin_maintenance(&paths, history, OperationKind::Recover, None)?;
             Ok(serde_json::json!(
                 recover_activation(&paths, &install, &policy.trust).await?
             ))
@@ -121,6 +169,10 @@ async fn execute(args: BootstrapArgs) -> Result<serde_json::Value, InstallError>
             result["maintenance"] = serde_json::json!(maintenance);
             result["service"] = serde_json::json!(service);
             result["installation"] = serde_json::json!(plan);
+            if include_service {
+                result["operation_history"] =
+                    serde_json::json!(read_operation_history(paths.state_dir()).ok());
+            }
             Ok(result)
         }
         BootstrapCommand::Install {
@@ -139,25 +191,39 @@ async fn execute(args: BootstrapArgs) -> Result<serde_json::Value, InstallError>
                 return Err(InstallError::BootstrapBlocked);
             }
             let policy = BootstrapPolicy::compiled()?;
-            let mut report = bootstrap_install_with_progress(
+            begin_history(
+                &paths,
+                history,
+                OperationKind::Install,
+                Some(policy.trust.expected_version.to_string()),
+            )?;
+            let mut report = bootstrap_install_with_events(
                 &paths,
                 &install,
                 &bundle,
                 &policy,
                 consent,
                 offline,
-                |stage| eprintln!("{}", serde_json::json!({"stage":stage})),
+                |event| match event {
+                    InstallEvent::Stage(stage) => emit_stage(history, stage),
+                    InstallEvent::Transfer(event) => {
+                        emit_diagnostic(serde_json::json!({"transfer":&event}));
+                        if let Some(writer) = history {
+                            writer.transfer(event);
+                        }
+                    }
+                },
             )
             .await?;
             if report.state == roxiproxy_installer::dto::BootstrapState::Installed {
-                eprintln!("{}", serde_json::json!({"stage":"starting_service"}));
+                emit_stage(history, "starting_service");
                 let service =
                     manage_service(&paths, &install, &policy, ServiceOperation::Start, consent)
                         .await?;
-                eprintln!("{}", serde_json::json!({"stage":"enabling_service"}));
+                emit_stage(history, "enabling_service");
                 manage_service(&paths, &install, &policy, ServiceOperation::Enable, consent)
                     .await?;
-                eprintln!("{}", serde_json::json!({"stage":"service_ready"}));
+                emit_stage(history, "service_ready");
                 report.state = roxiproxy_installer::dto::BootstrapState::Ready;
                 report.detail = Some("IPC_VERIFIED");
                 report.core_version = service.version;
@@ -169,6 +235,12 @@ async fn execute(args: BootstrapArgs) -> Result<serde_json::Value, InstallError>
                 return Err(InstallError::ConsentRequired);
             }
             let policy = BootstrapPolicy::compiled()?;
+            begin_maintenance(
+                &paths,
+                history,
+                OperationKind::Update,
+                Some(policy.trust.expected_version.to_string()),
+            )?;
             Ok(serde_json::json!(
                 activate_version(
                     &paths,
@@ -184,6 +256,12 @@ async fn execute(args: BootstrapArgs) -> Result<serde_json::Value, InstallError>
                 return Err(InstallError::ConsentRequired);
             }
             let policy = BootstrapPolicy::compiled()?;
+            begin_maintenance(
+                &paths,
+                history,
+                OperationKind::Repair,
+                Some(policy.trust.expected_version.to_string()),
+            )?;
             Ok(serde_json::json!(
                 activate_version(
                     &paths,
@@ -199,7 +277,14 @@ async fn execute(args: BootstrapArgs) -> Result<serde_json::Value, InstallError>
                 return Err(InstallError::ConsentRequired);
             }
             let policy = BootstrapPolicy::compiled()?;
-            let version = version.parse().map_err(|_| InstallError::InvalidPolicy)?;
+            let version: semver::Version =
+                version.parse().map_err(|_| InstallError::InvalidPolicy)?;
+            begin_maintenance(
+                &paths,
+                history,
+                OperationKind::Rollback,
+                Some(version.to_string()),
+            )?;
             Ok(serde_json::json!(
                 activate_version(
                     &paths,

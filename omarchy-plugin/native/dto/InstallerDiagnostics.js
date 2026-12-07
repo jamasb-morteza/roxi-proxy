@@ -7,7 +7,8 @@ const events = [
     "service_ready", "INSTALL_RESULT_RECHECK_REQUIRED", "IPC_READINESS_CONFIRMED",
     "IPC_READINESS_UNVERIFIED", "STATUS_RECHECK_COMPLETE", "STATUS_RECHECK_FAILED",
     "MAINTENANCE_CONSENT_ACCEPTED", "MAINTENANCE_RESULT_RECHECK_REQUIRED",
-    "MAINTENANCE_CONFIRMED", "MAINTENANCE_UNVERIFIED", "OPERATION_TAKING_LONGER"
+    "MAINTENANCE_CONFIRMED", "MAINTENANCE_UNVERIFIED", "OPERATION_TAKING_LONGER",
+    "HISTORY_UNAVAILABLE", "applying_maintenance", "COMMAND_SUCCEEDED"
 ]
 const errors = [
     "RECOVERY_REQUIRED", "INVALID_JOURNAL", "SERVICE_CONFLICT", "ACTIVATION_ROLLED_BACK",
@@ -31,3 +32,5 @@ function append(entries, severity, code) {
     }
     return entries.concat([{time: new Date().toISOString(), severity: severity, code: code}]).slice(-128)
 }
+
+function validHistoryError(code) { return typeof code === "string" && (errors.includes(code) || code === "UNRECOGNIZED_ERROR") }

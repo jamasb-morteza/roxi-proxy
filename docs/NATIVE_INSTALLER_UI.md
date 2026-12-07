@@ -25,3 +25,5 @@ The visual script optionally accepts --output-dir for an existing QA directory a
 
 ## Remaining
 RP-03.UX01B: measured byte-level acquisition telemetry, real rate/ETA only where supported, bounded durable diagnostics and reconnectable observation; richer backend maintenance phases as supported. Full Wayland popup, keyboard/focus/RTL, screen-height and actual managed-service acceptance remain RP-03.06B environment gates. The standalone terminal renderer and first-party package integration remain RP-08.UX01; Engine Tile integration remains RP-04B. No new runtime dependency was introduced.
+
+RP-03.UX01B implements measured per-file download telemetry and private bounded operation history with manual status refresh and fresh-process restoration. See INSTALLER_TELEMETRY.md for contract, evidence and remaining release gates.

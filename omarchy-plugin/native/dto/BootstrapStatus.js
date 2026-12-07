@@ -1,10 +1,11 @@
 .pragma library
 .import "ServiceStatus.js" as ServiceStatus
 .import "MaintenancePlan.js" as MaintenancePlan
+.import "OperationHistory.js" as OperationHistory
 
 function failure(code) {
     return { state: "error", core_version: null, can_install: false,
-        consent_required: false, detail: code, installation: null, service: null, ipc_protocol: null, maintenance: null }
+        consent_required: false, detail: code, installation: null, service: null, ipc_protocol: null, maintenance: null, operation_history: null }
 }
 
 function decode(text, exitCode, exitStatus, installing = false) {
@@ -54,8 +55,10 @@ function decode(text, exitCode, exitStatus, installing = false) {
         return failure("INVALID_RESPONSE")
     const maintenance = data.maintenance ?? null
     if (maintenance !== null && !MaintenancePlan.valid(maintenance, data.state)) return failure("INVALID_RESPONSE")
+    // Diagnostics are optional and cannot invalidate otherwise authoritative Core status.
+    const history = OperationHistory.valid(data.operation_history) ? data.operation_history : null
     if (installing && data.state !== "ready") return failure("INVALID_RESPONSE")
     return { state: data.state, core_version: data.core_version,
         can_install: data.can_install && plan !== null, consent_required: data.consent_required,
-        detail: data.detail, installation: plan, service: service, ipc_protocol: protocol, maintenance: maintenance }
+        detail: data.detail, installation: plan, service: service, ipc_protocol: protocol, maintenance: maintenance, operation_history: history }
 }

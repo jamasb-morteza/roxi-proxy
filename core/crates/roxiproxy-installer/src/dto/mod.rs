@@ -16,3 +16,10 @@ mod service_status;
 pub use service_status::ServiceStatus;
 mod maintenance_plan;
 pub use maintenance_plan::MaintenancePlan;
+mod transfer_progress;
+pub use transfer_progress::{ReleaseFile, TransferProgress};
+mod operation_history;
+pub use operation_history::{
+    HISTORY_BYTES, HISTORY_LIMIT, HistorySnapshot, OperationKind, OperationOutcome, OperationPhase,
+    OperationRecord, PHASE_LIMIT, PhaseObservation, known_error,
+};

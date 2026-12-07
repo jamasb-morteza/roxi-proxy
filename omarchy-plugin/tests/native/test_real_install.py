@@ -93,6 +93,14 @@ def main(reload_shell=False):
             installed = data / "versions/0.1.0" / artifact["name"]
             assert hashlib.sha256(installed.read_bytes()).hexdigest() == artifact["sha256"]
             assert (home / ".local/bin" / artifact["name"]).is_symlink()
+        history_path = home / ".local/state/roxiproxy/installer-history/operations.json"
+        history = json.loads(history_path.read_text())
+        assert history_path.stat().st_mode & 0o777 == 0o600
+        record = history["records"][0]
+        assert history["schema_version"] == 1 and record["kind"] == "install"
+        assert any(p["stage"] == "installed" for p in record["phases"])
+        assert record["outcome"] in (("unfinished", "failed") if reload_shell else ("failed",))
+        print("Durable operation history:", record["id"], record["outcome"], flush=True)
         assert not (runtime / "roxiproxy/core.sock").exists()
         print("Real signed files verified, unavailable manager handled, no host service access: PASS")
 

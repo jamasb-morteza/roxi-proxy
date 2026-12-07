@@ -9,6 +9,7 @@ ShellRoot {
     property bool observedPublication: false
     function fail(message) { console.error("ROXI_FAIL " + message); Qt.quit() }
     NativeViews.CoreStatus { bridge: coreBridge; width: 480 }
+    NativeViews.InstallerHistory { id: saved; bridge: coreBridge; width: 480 }
     NativeHandlers.CoreBridge {
         id: coreBridge
         onPhaseChanged: function(stage) {
@@ -25,6 +26,20 @@ ShellRoot {
                     || report.detail !== "START_OR_REPAIR_REQUIRED"
                     || installationOutcome !== "" || coreBridge.install(true))
                     return root.fail("fresh shell incorrectly offers install: " + JSON.stringify(report))
+                const record = operationHistory?.records?.[0]
+                if (!record || record.kind !== "install" || record.version !== "0.1.0"
+                    || !record.phases.some(p => p.stage === "installed")
+                    || !["unfinished","failed"].includes(record.outcome))
+                    return root.fail("durable history missing or invalid " + JSON.stringify(operationHistory))
+                console.log("ROXI_PASS durable history restored " + record.outcome + " phases=" + JSON.stringify(record.phases))
+                if (saved.records.length !== 1 || saved.selected.id !== record.id)
+                    return root.fail("history view did not select latest record")
+                saved.expanded = true
+                saved.logViewer.expanded = true
+                saved.logViewer.query = "verified files installed"
+                if (saved.logViewer.filtered.length !== 1 || saved.logViewer.filtered[0].code !== "installed")
+                    return root.fail("restored history search mismatch")
+                console.log("ROXI_PASS durable history visible and searchable after reopen: " + record.outcome)
                 console.log("ROXI_PASS fresh shell detects installed-unverified and blocks duplicate install")
                 Qt.quit()
                 return

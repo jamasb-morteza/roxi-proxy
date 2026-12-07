@@ -21,3 +21,5 @@ Acceptance: responsive tile layout at narrow/wide sizes, actual detected install
 
 ## Shared installation experience
 Each engine tile shows its real operation progress and opens the reusable installation card with optional sanitized Log Viewer. Match Core and Plugin installation visual language, measured download data and safe terminal presentation; INSTALLER_EXPERIENCE.md is a P0 acceptance requirement.
+
+RP-03.UX01B implements measured per-file download telemetry and private bounded operation history with manual status refresh and fresh-process restoration. See INSTALLER_TELEMETRY.md for contract, evidence and remaining release gates.

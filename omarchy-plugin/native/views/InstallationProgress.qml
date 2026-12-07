@@ -1,4 +1,5 @@
 import QtQuick
+import "../dto/TransferProgress.js" as TransferProgress
 
 InstallerProgressCard {
     id: root
@@ -10,6 +11,19 @@ InstallerProgressCard {
     operationActive: bridge.installationOutcome === "running" || bridge.installationOutcome === "verifying_status"
     outcome: bridge.installationOutcome
     entries: bridge.installationLogs
+    readonly property var currentTransfer: bridge.progress.current === "downloading" ? bridge.transfer : null
+    transferFraction: currentTransfer && currentTransfer.total !== null ? currentTransfer.received / currentTransfer.total : -1
+    transferLabel: currentTransfer ? qsTr("File %1 / 4 · %2").arg(TransferProgress.fileIndex(currentTransfer.file)).arg(currentTransfer.file) : ""
+    transferSummary: {
+        const t = currentTransfer
+        if (!t) return ""
+        let parts = [TransferProgress.formatBytes(t.received) + (t.total === null
+            ? " · " + qsTr("Size unknown") : " / " + TransferProgress.formatBytes(t.total))]
+        if (t.bytes_per_second !== null) parts.push(qsTr("%1/s avg").arg(TransferProgress.formatBytes(t.bytes_per_second)))
+        if (t.eta_seconds !== null && !t.complete) parts.push(qsTr("ETA ~%1 s (file)").arg(t.eta_seconds))
+        if (t.complete) parts.push(qsTr("Transfer complete, verification pending"))
+        return parts.join(" · ")
+    }
     elapsedSeconds: bridge.installationElapsed
     stages: labels.map((label, index) => ({label: label, status: rowStatus(index)}))
     summary: operationActive

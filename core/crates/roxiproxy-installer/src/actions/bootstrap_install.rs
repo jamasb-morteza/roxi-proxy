@@ -1,7 +1,7 @@
 use crate::{
     actions::{discover_bootstrap, install_core},
-    adapters::{exists, fetch_payload},
-    dto::{BootstrapReport, BootstrapState},
+    adapters::{exists, fetch_payload_with_progress},
+    dto::{BootstrapReport, BootstrapState, TransferProgress},
     errors::InstallError,
     models::{BootstrapPolicy, InstallPaths},
 };
@@ -29,6 +29,28 @@ pub async fn bootstrap_install_with_progress(
     offline: bool,
     mut progress: impl FnMut(&'static str),
 ) -> Result<BootstrapReport, InstallError> {
+    bootstrap_install_with_events(paths, install, bundle, policy, consent, offline, |event| {
+        if let InstallEvent::Stage(stage) = event {
+            progress(stage);
+        }
+    })
+    .await
+}
+
+pub enum InstallEvent {
+    Stage(&'static str),
+    Transfer(TransferProgress),
+}
+
+pub async fn bootstrap_install_with_events(
+    paths: &AppPaths,
+    install: &InstallPaths,
+    bundle: &Path,
+    policy: &BootstrapPolicy,
+    consent: bool,
+    offline: bool,
+    mut progress: impl FnMut(InstallEvent),
+) -> Result<BootstrapReport, InstallError> {
     if rustix::process::geteuid().is_root() {
         return Err(InstallError::RootForbidden);
     }
@@ -38,7 +60,7 @@ pub async fn bootstrap_install_with_progress(
     if !consent {
         return Err(InstallError::ConsentRequired);
     }
-    progress("discovering");
+    progress(InstallEvent::Stage("discovering"));
     let report = discover_bootstrap(paths, install).await?;
     if report.state == BootstrapState::Ready {
         return Ok(report);
@@ -49,7 +71,7 @@ pub async fn bootstrap_install_with_progress(
     // Any present bundle is authoritative: a corrupt/partial bundle never silently falls back.
     let downloaded;
     let (directory, source) = if exists(bundle)? {
-        progress("bundled_payload");
+        progress(InstallEvent::Stage("bundled_payload"));
         (bundle, "bundled")
     } else {
         if offline {
@@ -60,11 +82,13 @@ pub async fn bootstrap_install_with_progress(
             .as_ref()
             .ok_or(InstallError::PayloadUnavailable)?;
         downloaded = tempfile::tempdir()?;
-        progress("downloading");
-        fetch_payload(base, downloaded.path())?;
+        progress(InstallEvent::Stage("downloading"));
+        fetch_payload_with_progress(base, downloaded.path(), |event| {
+            progress(InstallEvent::Transfer(event))
+        })?;
         (downloaded.path(), "downloaded")
     };
-    progress("verifying");
+    progress(InstallEvent::Stage("verifying"));
     let release = verify_release(directory, &policy.trust)?;
     // Recheck liveness after download; installer repeats path conflict checks under lock.
     let report = discover_bootstrap(paths, install).await?;
@@ -74,9 +98,9 @@ pub async fn bootstrap_install_with_progress(
     if report.state != BootstrapState::Missing {
         return Err(InstallError::BootstrapBlocked);
     }
-    progress("installing");
+    progress(InstallEvent::Stage("installing"));
     let installed = install_core(install, &release)?;
-    progress("installed");
+    progress(InstallEvent::Stage("installed"));
     let mut report = BootstrapReport::new(BootstrapState::Installed, Some("SERVICE_START_PENDING"));
     report.source = Some(source);
     report.core_version = Some(installed.version);

@@ -15,6 +15,8 @@ Rectangle {
     property var stages: []
     property var entries: []
     property real transferFraction: -1
+    property string transferSummary: ""
+    property string transferLabel: ""
     property real elapsedSeconds: -1
     readonly property bool determinate: isFinite(transferFraction) && transferFraction >= 0 && transferFraction <= 1
     readonly property bool succeeded: outcome === "ready" || outcome === "confirmed"
@@ -138,6 +140,24 @@ Rectangle {
                 onToggled: root.motionEnabled = !checked
                 palette.windowText: root.foreground
             }
+        }
+        Text {
+            Layout.fillWidth: true
+            visible: root.transferLabel.length > 0
+            text: root.transferLabel
+            color: root.foreground
+            font.bold: true
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+        }
+        Text {
+            Layout.fillWidth: true
+            visible: root.transferSummary.length > 0
+            text: root.transferSummary
+            color: root.foreground
+            opacity: 0.9
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
         }
         Repeater {
             model: root.stages

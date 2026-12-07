@@ -108,6 +108,10 @@ ColumnLayout {
         Layout.fillWidth: true
         bridge: root.bridge
     }
+    InstallerHistory {
+        Layout.fillWidth: true
+        bridge: root.bridge
+    }
     InstallConsent {
         Layout.fillWidth: true
         bridge: root.bridge

@@ -8,6 +8,7 @@ ShellRoot {
     property int step: 0
     property string expectedSource: Quickshell.env("ROXI_TEST_SOURCE")
     property var observed: []
+    property var observedTransfers: []
     property bool hiddenDuringInstall: false
     property bool expectedSuccess: Quickshell.env("ROXI_TEST_SUCCESS") === "1"
     function fail(message) { console.error("ROXI_FAIL " + message); Qt.quit() }
@@ -15,6 +16,13 @@ ShellRoot {
     NativeViews.InstallConsent { id: consentView; bridge: coreBridge; width: 480 }
     NativeHandlers.CoreBridge {
         id: coreBridge
+        onTransferChangedSample: {
+            const t=coreBridge.transfer
+            root.observedTransfers = root.observedTransfers.concat([t.file + ":" + t.received])
+            if (t.total === null ? progressView.determinate || progressView.transferSummary.includes("ETA")
+                : !progressView.determinate || Math.abs(progressView.transferFraction-t.received/t.total)>0.0001)
+                root.fail("incorrect transfer presentation " + JSON.stringify(t))
+        }
         onPhaseChanged: function(stage) {
             root.observed = root.observed.concat([stage])
             if (stage === "verifying") {
@@ -57,6 +65,13 @@ ShellRoot {
                 if (JSON.stringify(root.observed) !== JSON.stringify(expected) || !root.hiddenDuringInstall
                     || installationOutcome !== (root.expectedSuccess ? "ready" : "failed"))
                     return root.fail("invalid progress " + JSON.stringify(root.observed) + " " + installationOutcome)
+                const transfers = root.expectedSource === "online" ? [
+                    "release.json:0","release.json:512","release.json:1024",
+                    "release.sig:0","release.sig:128",
+                    "roxiproxy:0","roxiproxy:2048","roxiproxy:4096",
+                    "roxiproxy-daemon:0","roxiproxy-daemon:1024","roxiproxy-daemon:2048"] : []
+                if (JSON.stringify(root.observedTransfers) !== JSON.stringify(transfers))
+                    return root.fail("unexpected transfer samples " + JSON.stringify(root.observedTransfers))
                 const expectedLogs = ["INSTALL_CONSENT_ACCEPTED", ...expected]
                 if (root.expectedSuccess) expectedLogs.push("INSTALL_RESULT_RECHECK_REQUIRED", "IPC_READINESS_CONFIRMED")
                 else expectedLogs.push("SERVICE_NOT_READY", "STATUS_RECHECK_COMPLETE")

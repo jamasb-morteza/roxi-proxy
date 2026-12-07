@@ -2,7 +2,9 @@ mod install_core;
 pub use install_core::install_core;
 mod bootstrap_install;
 mod discover_bootstrap;
-pub use bootstrap_install::{bootstrap_install, bootstrap_install_with_progress};
+pub use bootstrap_install::{
+    InstallEvent, bootstrap_install, bootstrap_install_with_events, bootstrap_install_with_progress,
+};
 pub use discover_bootstrap::discover_bootstrap;
 mod manage_service;
 pub use manage_service::manage_service;

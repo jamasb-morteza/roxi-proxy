@@ -49,6 +49,9 @@ ColumnLayout {
         case "SERVICE_COMMAND_FAILED": return qsTr("Service manager command failed")
         case "ARTIFACT_HASH": return qsTr("Artifact checksum mismatch")
         case "BAD_SIGNATURE": return qsTr("Signature verification failed")
+        case "HISTORY_UNAVAILABLE": return qsTr("Durable diagnostics unavailable")
+        case "applying_maintenance": return qsTr("Applying verified maintenance")
+        case "COMMAND_SUCCEEDED": return qsTr("Installer command succeeded; check current Core status")
         case "DOWNLOAD_FAILED": return qsTr("Download failed")
         default: return qsTr("Operation diagnostic")
         }

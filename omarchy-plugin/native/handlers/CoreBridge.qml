@@ -10,6 +10,7 @@ import "../dto/ServiceStatus.js" as ServiceStatus
 import "../dto/BootstrapStatus.js" as BootstrapStatus
 import "../dto/InstallationProgress.js" as InstallationProgress
 import "../dto/InstallerDiagnostics.js" as InstallerDiagnostics
+import "../dto/TransferProgress.js" as TransferProgress
 
 Scope {
     id: root
@@ -29,6 +30,9 @@ Scope {
     property bool pending: false
     property bool refreshQueued: false
     property var progress: InstallationProgress.initial()
+    property var transfer: null
+    property var operationHistory: null
+    signal transferChangedSample()
     property var installationLogs: []
     property var maintenanceLogs: []
     property double operationStartedAt: 0
@@ -70,6 +74,7 @@ Scope {
         deadline.stop()
         takingLonger = false
         report = result
+        if (operation === "status") operationHistory = result.operation_history ?? null
         if (wasInstall) {
             installError = result.state === "ready" ? "" : result.detail || "INSTALL_FAILED"
             installationOutcome = result.state === "ready" ? "verifying_status" : "failed"
@@ -188,6 +193,7 @@ Scope {
         if (!args.length) return false
         installError = ""
         progress = InstallationProgress.initial()
+        transfer = null
         operationStartedAt = Date.now()
         installationElapsed = 0
         installationLogs = InstallerDiagnostics.append([], "info", "INSTALL_CONSENT_ACCEPTED")
@@ -198,7 +204,25 @@ Scope {
     }
 
     function consumeProgress(line) {
+        if (!installing && !maintaining) return
+        if (line.length <= 512) {
+            let event
+            try { event = JSON.parse(line) } catch (_) {}
+            if (event && Object.keys(event).length === 1 && event.history_warning === "HISTORY_UNAVAILABLE") {
+                if (installing) installationLogs = InstallerDiagnostics.append(installationLogs, "warning", "HISTORY_UNAVAILABLE")
+                if (maintaining) maintenanceLogs = InstallerDiagnostics.append(maintenanceLogs, "warning", "HISTORY_UNAVAILABLE")
+                return
+            }
+        }
         if (!installing) return
+        if (progress.current === "downloading") {
+            const observed = TransferProgress.accept(transfer, line)
+            if (observed !== transfer) {
+                transfer = observed
+                transferChangedSample()
+                return
+            }
+        }
         const next = InstallationProgress.accept(progress, line)
         if (next === progress) return
         progress = next

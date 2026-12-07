@@ -32,6 +32,10 @@ ShellRoot {
                     || !installError || JSON.stringify(root.stages) !== JSON.stringify(expected)
                     || coreBridge.install(true))
                     return root.fail("unexpected final result " + JSON.stringify(report) + " " + installError + " " + JSON.stringify(root.stages))
+                const record = operationHistory?.records?.[0]
+                if (!record || record.kind !== "install" || record.outcome !== "failed" || record.error_code !== installError
+                    || JSON.stringify(record.phases.map(p => p.stage)) !== JSON.stringify(expected))
+                    return root.fail("actual durable history mismatch " + JSON.stringify(operationHistory))
                 console.log("ROXI_PASS real install phases=" + JSON.stringify(root.stages) + " error=" + installError + " state=" + report.state)
                 Qt.quit()
             }
