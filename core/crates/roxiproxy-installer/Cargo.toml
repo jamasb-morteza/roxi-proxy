@@ -1,0 +1,27 @@
+[package]
+name = "roxiproxy-installer"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "roxiproxy-install"
+path = "src/main.rs"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+roxiproxy-core.workspace = true
+roxiproxy-release.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tempfile.workspace = true
+rustix.workspace = true
+clap.workspace = true
+hex.workspace = true
+semver.workspace = true
+
+[dev-dependencies]
+ring.workspace = true

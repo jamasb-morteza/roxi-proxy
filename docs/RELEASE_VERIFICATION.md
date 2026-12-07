@@ -1,6 +1,6 @@
 # Signed release contract — RP-02.01
 
-The roxiproxy-release crate implements read-only artifact verification. It returns an opaque VerifiedRelease containing the exact verified bytes; RP-02.02 must stage these bytes, not reopen payload paths. No installer or signing private key is shipped at this stage.
+The roxiproxy-release crate implements read-only artifact verification. It returns an opaque VerifiedRelease containing the exact verified bytes; RP-02.02 must stage these bytes, not reopen payload paths. No signing private key is shipped. RP-02.02 adds the separate development installer (ATOMIC_INSTALLATION.md).
 
 ## Payload
 A directory contains release.json, release.sig, roxiproxy and roxiproxy-daemon. No archive extraction or arbitrary artifact names. Manifest schema 1:
@@ -42,4 +42,4 @@ The current executable verifier supports Linux x86_64 only. Release-mode reprodu
 87/87 workspace tests passed (72 prior + 15 new release tests). Tampered signature, wrong public key and key ID, wrong release version/target, incompatible IPC, duplicate/traversal filenames, changed/truncated/oversized artifacts, wrong ELF architecture/header, unsupported schema/product, unknown fields, oversized manifest, malformed signature and symlink rejection tested. Exact verified bytes retained even after source modification. Strict Clippy, locked offline build/test and formatting passed. Separate actual debug binaries signed with a temporary OpenSSL Ed25519 key and verified via Rust CLI: roxiproxy 36153160 bytes and roxiproxy-daemon 28116768 bytes. Flipping one byte returned ARTIFACT_HASH and exit 1. No release was published, no real Core installed, no active plugin/network changed.
 
 ## Next
-RP-02.02: verified staging, atomic version install, stable executable entrypoints, ownership/conflict detection, idempotency and failure cleanup. Keep verified-release bytes as input; never trust a report alone or reopen untrusted payload after verification. Production pinning and signing remain mandatory before public distribution.
+RP-02.02 initial verified staging and activation implemented; see ATOMIC_INSTALLATION.md. Next RP-02.03 bootstrap and consent. Keep verified-release bytes as input; never trust a report alone or reopen untrusted payload after verification. Production pinning and signing remain mandatory before public distribution.

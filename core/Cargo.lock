@@ -346,6 +346,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "roxiproxy-installer"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "hex",
+ "ring",
+ "roxiproxy-core",
+ "roxiproxy-release",
+ "rustix",
+ "semver",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "roxiproxy-ipc"
 version = "0.1.0"
 dependencies = [

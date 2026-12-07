@@ -5,6 +5,7 @@ members = [
     "crates/roxiproxy-ipc",
     "crates/roxiproxy-daemon",
     "crates/roxiproxy-release",
+    "crates/roxiproxy-installer",
 ]
 resolver = "3"
 
@@ -16,6 +17,7 @@ publish = false
 [workspace.dependencies]
 roxiproxy-core = { path = "crates/roxiproxy-core" }
 roxiproxy-ipc = { path = "crates/roxiproxy-ipc" }
+roxiproxy-release = { path = "crates/roxiproxy-release" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 clap = { version = "4", features = ["derive"] }

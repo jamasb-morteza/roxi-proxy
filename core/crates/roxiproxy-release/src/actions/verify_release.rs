@@ -12,17 +12,17 @@ pub fn verify_release(
     directory: &Path,
     policy: &TrustPolicy,
 ) -> Result<VerifiedRelease, ReleaseError> {
-    let manifest = read_bounded(&directory.join("release.json"), MAX_MANIFEST_BYTES)?;
+    let manifest_bytes = read_bounded(&directory.join("release.json"), MAX_MANIFEST_BYTES)?;
     let sig = read_bounded(&directory.join("release.sig"), 128)?;
     let signature_bytes = hex::decode(&sig).map_err(|_| ReleaseError::InvalidEncoding)?;
     if signature_bytes.len() != 64 {
         return Err(ReleaseError::InvalidEncoding);
     }
     signature::UnparsedPublicKey::new(&signature::ED25519, policy.public_key)
-        .verify(&manifest, &signature_bytes)
+        .verify(&manifest_bytes, &signature_bytes)
         .map_err(|_| ReleaseError::BadSignature)?;
     let manifest: ReleaseManifest =
-        serde_json::from_slice(&manifest).map_err(|_| ReleaseError::InvalidManifest)?;
+        serde_json::from_slice(&manifest_bytes).map_err(|_| ReleaseError::InvalidManifest)?;
     if manifest.schema_version != 1 || manifest.product != "RoxiProxy" {
         return Err(ReleaseError::UnsupportedManifest);
     }
@@ -97,5 +97,7 @@ pub fn verify_release(
         target: manifest.target,
         key_id: manifest.key_id,
         artifacts,
+        manifest_bytes,
+        signature_bytes: sig,
     })
 }

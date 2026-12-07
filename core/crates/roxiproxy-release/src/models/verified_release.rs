@@ -21,8 +21,19 @@ pub struct VerifiedRelease {
     pub(crate) target: String,
     pub(crate) key_id: String,
     pub(crate) artifacts: Vec<VerifiedArtifact>,
+    pub(crate) manifest_bytes: Vec<u8>,
+    pub(crate) signature_bytes: Vec<u8>,
 }
 impl VerifiedRelease {
+    pub fn version(&self) -> &str {
+        &self.version
+    }
+    pub fn manifest_bytes(&self) -> &[u8] {
+        &self.manifest_bytes
+    }
+    pub fn signature_bytes(&self) -> &[u8] {
+        &self.signature_bytes
+    }
     pub fn artifacts(&self) -> &[VerifiedArtifact] {
         &self.artifacts
     }

@@ -1,0 +1,359 @@
+#![cfg(target_os = "linux")]
+use ring::{
+    digest,
+    rand::SystemRandom,
+    signature::{Ed25519KeyPair, KeyPair},
+};
+use roxiproxy_installer::{
+    actions::install_core, adapters::InstallLock, errors::InstallError, models::InstallPaths,
+};
+use roxiproxy_release::{
+    actions::verify_release,
+    dto::{ArtifactEntry, ReleaseManifest},
+    models::{TrustPolicy, VerifiedRelease},
+};
+use std::{
+    fs,
+    os::unix::fs::{PermissionsExt, symlink},
+    path::PathBuf,
+};
+
+struct Fixture {
+    _root: tempfile::TempDir,
+    paths: InstallPaths,
+    payload: PathBuf,
+    key: Ed25519KeyPair,
+}
+
+fn sha(bytes: &[u8]) -> String {
+    hex::encode(digest::digest(&digest::SHA256, bytes))
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("share/roxiproxy");
+        let bin = root.path().join("bin");
+        let payload = root.path().join("payload");
+        fs::create_dir(&payload).unwrap();
+        let key = Ed25519KeyPair::from_pkcs8(
+            Ed25519KeyPair::generate_pkcs8(&SystemRandom::new())
+                .unwrap()
+                .as_ref(),
+        )
+        .unwrap();
+        Self {
+            _root: root,
+            paths: InstallPaths {
+                data,
+                bin,
+                external_bins: vec![],
+            },
+            payload,
+            key,
+        }
+    }
+
+    fn release(&self, version: &str) -> VerifiedRelease {
+        let policy = TrustPolicy {
+            public_key: self.key.public_key().as_ref().try_into().unwrap(),
+            expected_version: version.parse().unwrap(),
+            expected_target: "linux-x86_64".into(),
+            ipc_min: 1,
+            ipc_max: 2,
+        };
+        // A real native ELF serves only as signed test input. It is not executed by the installer.
+        let bytes = fs::read("/usr/bin/true").unwrap();
+        let artifacts = ["roxiproxy", "roxiproxy-daemon"]
+            .into_iter()
+            .map(|name| {
+                fs::write(self.payload.join(name), &bytes).unwrap();
+                ArtifactEntry {
+                    name: name.into(),
+                    size: bytes.len() as u64,
+                    sha256: sha(&bytes),
+                }
+            })
+            .collect();
+        let manifest = ReleaseManifest {
+            schema_version: 1,
+            product: "RoxiProxy".into(),
+            version: version.into(),
+            key_id: policy.key_id(),
+            target: "linux-x86_64".into(),
+            ipc_min: 1,
+            ipc_max: 2,
+            artifacts,
+        };
+        let manifest_bytes = serde_json::to_vec(&manifest).unwrap();
+        fs::write(self.payload.join("release.json"), &manifest_bytes).unwrap();
+        fs::write(
+            self.payload.join("release.sig"),
+            hex::encode(self.key.sign(&manifest_bytes)),
+        )
+        .unwrap();
+        verify_release(&self.payload, &policy).unwrap()
+    }
+
+    fn install(&self, release: &VerifiedRelease) -> roxiproxy_installer::dto::InstallReport {
+        install_core(&self.paths, release).unwrap()
+    }
+    fn version(&self) -> PathBuf {
+        self.paths.data.join("versions/0.1.0")
+    }
+    fn current(&self) -> PathBuf {
+        self.paths.data.join("current")
+    }
+}
+
+#[test]
+fn install_exact_verified_payload_and_permissions() {
+    let f = Fixture::new();
+    let release = f.release("0.1.0");
+    // All staged content must originate from in-memory verified bytes.
+    fs::remove_dir_all(&f.payload).unwrap();
+    let result = f.install(&release);
+    assert_eq!(result.state, "installed");
+    assert!(!result.service_started);
+    assert_eq!(
+        fs::read_link(f.current()).unwrap(),
+        PathBuf::from("versions/0.1.0")
+    );
+    assert_eq!(
+        fs::read(f.paths.bin.join("roxiproxy")).unwrap(),
+        release.artifacts()[0].bytes()
+    );
+    assert_eq!(
+        fs::read(f.version().join("release.json")).unwrap(),
+        release.manifest_bytes()
+    );
+    assert_eq!(
+        fs::read(f.version().join("release.sig")).unwrap(),
+        release.signature_bytes()
+    );
+    assert_eq!(
+        fs::metadata(f.version()).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    assert_eq!(
+        fs::metadata(f.version().join("roxiproxy"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o700
+    );
+    assert_eq!(
+        fs::metadata(f.version().join("release.json"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+    assert_eq!(
+        fs::read_dir(f.paths.data.join("versions")).unwrap().count(),
+        1
+    );
+}
+
+#[test]
+fn idempotent_repeat_preserves_existing_version() {
+    use std::os::unix::fs::MetadataExt;
+    let f = Fixture::new();
+    let release = f.release("0.1.0");
+    f.install(&release);
+    let inode = fs::metadata(f.version().join("roxiproxy")).unwrap().ino();
+    assert_eq!(f.install(&release).state, "already_installed");
+    assert_eq!(
+        fs::metadata(f.version().join("roxiproxy")).unwrap().ino(),
+        inode
+    );
+    assert_eq!(
+        fs::read_dir(f.paths.data.join("versions")).unwrap().count(),
+        1
+    );
+}
+
+#[test]
+fn external_entrypoint_blocks_without_overwrite() {
+    let mut f = Fixture::new();
+    let release = f.release("0.1.0");
+    let other = f._root.path().join("package-bin");
+    fs::create_dir(&other).unwrap();
+    fs::write(other.join("roxiproxy"), "package owned").unwrap();
+    f.paths.external_bins.push(other.clone());
+    assert!(matches!(
+        install_core(&f.paths, &release),
+        Err(InstallError::Conflict(_))
+    ));
+    assert_eq!(
+        fs::read_to_string(other.join("roxiproxy")).unwrap(),
+        "package owned"
+    );
+    assert!(!f.current().exists());
+    assert!(!f.version().exists());
+}
+
+#[test]
+fn existing_user_executable_blocks_both_entrypoints() {
+    let f = Fixture::new();
+    let release = f.release("0.1.0");
+    fs::create_dir(&f.paths.bin).unwrap();
+    fs::write(f.paths.bin.join("roxiproxy-daemon"), "keep").unwrap();
+    assert!(matches!(
+        install_core(&f.paths, &release),
+        Err(InstallError::Conflict(_))
+    ));
+    assert_eq!(
+        fs::read_to_string(f.paths.bin.join("roxiproxy-daemon")).unwrap(),
+        "keep"
+    );
+    assert!(!f.paths.bin.join("roxiproxy").exists());
+    assert!(!f.version().exists());
+}
+
+#[test]
+fn foreign_dangling_symlink_blocks_installation() {
+    let f = Fixture::new();
+    let release = f.release("0.1.0");
+    fs::create_dir(&f.paths.bin).unwrap();
+    symlink("unknown", f.paths.bin.join("roxiproxy")).unwrap();
+    assert!(matches!(
+        install_core(&f.paths, &release),
+        Err(InstallError::Conflict(_))
+    ));
+    assert_eq!(
+        fs::read_link(f.paths.bin.join("roxiproxy")).unwrap(),
+        PathBuf::from("unknown")
+    );
+}
+
+#[test]
+fn active_other_version_requires_explicit_upgrade() {
+    let f = Fixture::new();
+    let release = f.release("0.1.0");
+    f.install(&release);
+    let newer = f.release("0.2.0");
+    assert!(matches!(
+        install_core(&f.paths, &newer),
+        Err(InstallError::UpgradeRequired)
+    ));
+    assert_eq!(
+        fs::read_link(f.current()).unwrap(),
+        PathBuf::from("versions/0.1.0")
+    );
+    assert!(!f.paths.data.join("versions/0.2.0").exists());
+}
+
+#[test]
+fn corrupt_existing_version_never_silently_repaired() {
+    let f = Fixture::new();
+    let release = f.release("0.1.0");
+    f.install(&release);
+    fs::write(f.version().join("roxiproxy"), "corrupt").unwrap();
+    assert!(matches!(
+        install_core(&f.paths, &release),
+        Err(InstallError::VersionConflict)
+    ));
+    assert_eq!(
+        fs::read_to_string(f.version().join("roxiproxy")).unwrap(),
+        "corrupt"
+    );
+}
+
+#[test]
+fn retry_after_interrupted_activation_reuses_verified_version() {
+    let f = Fixture::new();
+    let release = f.release("0.1.0");
+    f.install(&release);
+    fs::remove_file(f.current()).unwrap();
+    fs::remove_file(f.paths.bin.join("roxiproxy-daemon")).unwrap();
+    assert!(
+        fs::symlink_metadata(f.paths.bin.join("roxiproxy"))
+            .unwrap()
+            .is_symlink()
+    );
+    assert_eq!(f.install(&release).state, "installed");
+    assert_eq!(
+        fs::read(f.paths.bin.join("roxiproxy-daemon")).unwrap(),
+        release.artifacts()[1].bytes()
+    );
+    assert_eq!(
+        fs::read_dir(f.paths.data.join("versions")).unwrap().count(),
+        1
+    );
+}
+
+#[test]
+fn installer_lock_prevents_concurrent_activation() {
+    let f = Fixture::new();
+    let release = f.release("0.1.0");
+    fs::create_dir_all(&f.paths.data).unwrap();
+    let lock = InstallLock::acquire(&f.paths.data.join("install.lock")).unwrap();
+    assert!(matches!(
+        install_core(&f.paths, &release),
+        Err(InstallError::Busy)
+    ));
+    assert!(!f.current().exists());
+    drop(lock);
+    f.install(&release);
+}
+
+#[test]
+fn unsafe_symlink_directory_rejected() {
+    let f = Fixture::new();
+    let release = f.release("0.1.0");
+    fs::create_dir_all(f.paths.data.parent().unwrap()).unwrap();
+    let target = f._root.path().join("foreign");
+    fs::create_dir(&target).unwrap();
+    symlink(&target, &f.paths.data).unwrap();
+    assert!(matches!(
+        install_core(&f.paths, &release),
+        Err(InstallError::UnsafeDirectory)
+    ));
+    assert_eq!(fs::read_dir(target).unwrap().count(), 0);
+}
+
+#[test]
+fn unsafe_world_writable_directory_rejected() {
+    let f = Fixture::new();
+    let release = f.release("0.1.0");
+    fs::create_dir(&f.paths.bin).unwrap();
+    fs::set_permissions(&f.paths.bin, fs::Permissions::from_mode(0o777)).unwrap();
+    assert!(matches!(
+        install_core(&f.paths, &release),
+        Err(InstallError::UnsafeDirectory)
+    ));
+    assert_eq!(
+        fs::metadata(&f.paths.bin).unwrap().permissions().mode() & 0o777,
+        0o777
+    );
+}
+
+#[test]
+fn settings_and_provider_data_are_untouched() {
+    let f = Fixture::new();
+    let release = f.release("0.1.0");
+    let config = f._root.path().join("config.toml");
+    fs::write(&config, "keep").unwrap();
+    let provider = f.paths.data.join("providers");
+    fs::create_dir_all(&provider).unwrap();
+    fs::write(provider.join("data"), "keep").unwrap();
+    f.install(&release);
+    assert_eq!(fs::read_to_string(config).unwrap(), "keep");
+    assert_eq!(fs::read_to_string(provider.join("data")).unwrap(), "keep");
+}
+
+#[test]
+fn existing_unmanaged_current_preserved() {
+    let f = Fixture::new();
+    let release = f.release("0.1.0");
+    fs::create_dir_all(&f.paths.data).unwrap();
+    fs::write(f.current(), "unmanaged").unwrap();
+    assert!(matches!(
+        install_core(&f.paths, &release),
+        Err(InstallError::Conflict(_))
+    ));
+    assert_eq!(fs::read_to_string(f.current()).unwrap(), "unmanaged");
+}
