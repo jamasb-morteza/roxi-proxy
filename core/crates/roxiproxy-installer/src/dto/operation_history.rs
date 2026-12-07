@@ -13,6 +13,9 @@ pub enum OperationKind {
     Repair,
     Rollback,
     Recover,
+    Select,
+    Unselect,
+    Uninstall,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

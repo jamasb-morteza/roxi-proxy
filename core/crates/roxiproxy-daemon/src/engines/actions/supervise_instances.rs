@@ -3,7 +3,10 @@ use crate::engines::{
     errors::SupervisorError,
     models::{InstanceId, InstanceSnapshot, InstanceState, LaunchSpec},
 };
-use roxiproxy_installer::engines::{actions::lease_engine, models::EngineLease};
+use roxiproxy_installer::engines::{
+    actions::lease_engine,
+    models::{EngineLease, RuntimeFence},
+};
 use roxiproxy_release::models::EngineTrust;
 use std::{
     collections::BTreeMap,
@@ -20,6 +23,7 @@ const MAX_RESTARTS: u8 = 3;
 
 struct Attempt {
     child: Child,
+    fence: RuntimeFence,
     _directory: tempfile::TempDir,
     endpoint: SocketAddr,
     deadline: Instant,
@@ -39,7 +43,11 @@ struct Instance {
 }
 impl Instance {
     fn exited(&mut self) {
-        self.attempt = None;
+        if let Some(attempt) = self.attempt.take()
+            && attempt.fence.confirm_exit().is_err()
+        {
+            tracing::warn!("Engine exit confirmed; runtime fence cleanup requires review");
+        }
         self.snapshot.endpoint = None;
         self.snapshot.pid = None;
         if self.explicit_stop {
@@ -279,9 +287,17 @@ fn spawn_attempt(
     // The engine cannot inherit this listener. Release only immediately before
     // spawning; the ownership gate rejects a port stolen during this window.
     drop(reservation);
-    let child = spawn_child(wrapper, lease, args, directory.path())?;
+    let fence = lease.runtime_fence().map_err(|_| SupervisorError::Lease)?;
+    let child = match spawn_child(wrapper, lease, args, directory.path()) {
+        Ok(child) => child,
+        Err(error) => {
+            let _ = fence.confirm_exit();
+            return Err(error);
+        }
+    };
     Ok(Attempt {
         child,
+        fence,
         _directory: directory,
         endpoint,
         deadline: Instant::now() + startup_timeout,

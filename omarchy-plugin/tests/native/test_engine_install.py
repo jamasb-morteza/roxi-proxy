@@ -134,7 +134,7 @@ def main():
                      "QT_QPA_PLATFORM":"offscreen","QT_QUICK_BACKEND":"software","ROXI_TEST_SCREENSHOT_DIR":str(ui)},
             capture_output=True,text=True,timeout=70)
         output=result.stdout+result.stderr
-        assert result.returncode==0 and "ROXI_PASS actual signed Engine Manager" in output and "ROXI_PASS actual responsive" in output and "ROXI_FAIL" not in output,output
+        assert result.returncode==0 and "ROXI_PASS actual signed Engine Manager" in output and "ROXI_PASS actual responsive" in output and "ROXI_PASS actual QML version inventory" in output and "ROXI_FAIL" not in output,output
         assert not any(term in output for term in ("ReferenceError:", "TypeError:", "Binding loop detected", "Unable to assign")),output
         installed=ui/"home/.local/share/roxiproxy/providers/sing-box/versions/1.0.0/sing-box"
         assert installed.read_bytes()==(bundles[("sing-box","1.0.0")]/"sing-box").read_bytes()
@@ -146,6 +146,31 @@ def main():
                 with (output_dir/name).open("xb") as file:file.write(data)
         for line in output.splitlines():
             if "ROXI_PASS" in line:print(line,flush=True)
+        # Actual CLI maintenance (not simulated). Preserve one version for
+        # subsequent assertions and restore the tampered Xray fixture.
+        ver,_=run(bootstrap,"engine-versions","sing-box")
+        assert len(ver["entries"])==2 and all(e["verified"] for e in ver["entries"])
+        assert len(ver["operation_history"]["records"])==4
+        args=("sing-box","--version","1.0.1")
+        selected,_=run(bootstrap,"engine-select",*args,"--consent")
+        assert selected["state"]=="selected"
+        error,_=run(bootstrap,"engine-uninstall",*args,"--consent",success=False)
+        assert error["code"]=="VERSION_CONFLICT"
+        unselected,_=run(bootstrap,"engine-unselect",*args,"--consent")
+        assert unselected["state"]=="unselected"
+        # Tamper/repair preserves bytes, including unknown local files.
+        dest=providers/"xray/versions/2.0.0"
+        (dest/"xray").write_bytes(b"damaged")
+        (dest/"private-note").write_text("preserve")
+        report,_=run(bootstrap,"engine-repair","xray","--version","2.0.0","--bundle",str(bundles[("xray","2.0.0")]),"--consent")
+        assert report["state"]=="repaired" and report["preserved_quarantine"]
+        assert (dest/"xray").read_bytes()==(bundles[("xray","2.0.0")]/"xray").read_bytes()
+        saved=list((providers/"xray").glob(".repair-*/previous/private-note"))
+        assert len(saved)==1 and saved[0].read_text()=="preserve"
+        history,_=run(bootstrap,"engine-versions","xray")
+        assert history["operation_history"]["records"][-1]["kind"]=="repair"
+        assert history["operation_history"]["records"][-1]["outcome"]=="succeeded"
+        print("Actual CLI maintenance, repair quarantine and durable history: PASS")
         key.unlink()
         dest = providers / "xray/versions/2.0.0/xray"
         dest.write_bytes(b"tampered")

@@ -9,6 +9,60 @@ pub struct BootstrapArgs {
 }
 #[derive(Subcommand)]
 pub enum BootstrapCommand {
+    EngineProbeVersion {
+        #[arg(value_enum)]
+        engine: EngineChoice,
+        #[arg(long)]
+        version: String,
+        #[arg(long)]
+        consent: bool,
+    },
+    EngineVersions {
+        #[arg(value_enum)]
+        engine: EngineChoice,
+    },
+    EngineSelect {
+        #[arg(value_enum)]
+        engine: EngineChoice,
+        #[arg(long)]
+        version: String,
+        #[arg(long)]
+        consent: bool,
+    },
+    EngineUnselect {
+        #[arg(value_enum)]
+        engine: EngineChoice,
+        #[arg(long)]
+        version: String,
+        #[arg(long)]
+        consent: bool,
+    },
+    EngineUninstall {
+        #[arg(value_enum)]
+        engine: EngineChoice,
+        #[arg(long)]
+        version: String,
+        #[arg(long)]
+        consent: bool,
+    },
+    EngineRepair {
+        #[arg(value_enum)]
+        engine: EngineChoice,
+        #[arg(long)]
+        version: String,
+        #[arg(long)]
+        bundle: PathBuf,
+        #[arg(long)]
+        consent: bool,
+    },
+    EngineDownload {
+        #[arg(value_enum)]
+        engine: EngineChoice,
+        #[arg(long)]
+        version: String,
+        #[arg(long)]
+        consent: bool,
+    },
     EngineCatalog {
         #[arg(long)]
         bundle: PathBuf,

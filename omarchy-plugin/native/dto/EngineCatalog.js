@@ -8,9 +8,9 @@ function version(value) { return typeof value === "string" && value.length<=80 &
 function code(value) { return typeof value === "string" && /^[A-Z][A-Z0-9_]{0,79}$/.test(value) }
 function reportValid(p,id) {
     return p && ["sing-box","xray"].includes(id) && p.engine===id && version(p.version)
-        && ["not_installed","available_verified","installed_verified","already_installed"].includes(p.state)
+        && ["not_installed","available_verified","available_online","installed_verified","already_installed"].includes(p.state)
         && p.runnable===false && p.process_started===false
-        && (p.state==="not_installed" ? p.verified_size===null : Number.isSafeInteger(p.verified_size)&&p.verified_size>0&&p.verified_size<=134217728)
+        && (["not_installed","available_online"].includes(p.state) ? p.verified_size===null : Number.isSafeInteger(p.verified_size)&&p.verified_size>0&&p.verified_size<=134217728)
 }
 function decode(text,exitCode,exitStatus) {
     if (exitStatus!==0 || text.length>65536) return {error:"BOOTSTRAP_PROCESS_FAILED"}
@@ -49,6 +49,6 @@ function stage(previous,line) {
     if (line.length>128) return previous
     let e
     try {e=JSON.parse(line)} catch (_) {return previous}
-    const next=["verifying","installing","installed"]
+    const next=previous[0]==="downloading"?["downloading","verifying","installing","installed"]:previous.length===0&&e?.engine_stage==="downloading"?["downloading"]:["verifying","installing","installed"]
     return e && Object.keys(e).length===1 && previous.length<next.length && e.engine_stage===next[previous.length] ? previous.concat(e.engine_stage) : previous
 }

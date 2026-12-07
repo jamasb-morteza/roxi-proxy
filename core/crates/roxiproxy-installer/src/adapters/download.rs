@@ -65,7 +65,7 @@ fn fetch_with_agent(
     Ok(())
 }
 
-fn copy_artifact(
+pub(crate) fn copy_artifact(
     reader: &mut impl Read,
     writer: &mut impl Write,
     file: ReleaseFile,

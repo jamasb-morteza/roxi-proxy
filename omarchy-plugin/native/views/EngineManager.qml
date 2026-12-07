@@ -4,6 +4,7 @@ import QtQuick.Controls as Controls
 import qs.Commons as Commons
 import qs.Ui as Ui
 import "../dto/TransferProgress.js" as TransferProgress
+import "../dto/EngineTransfer.js" as EngineTransfer
 
 ColumnLayout {
     id:root
@@ -20,11 +21,11 @@ ColumnLayout {
         const managed=e.plan?.state==="installed_verified"||e.plan?.state==="already_installed"
         return matches&&(statusFilter==="all"||statusFilter==="managed"&&managed
             ||statusFilter==="system"&&e.candidate_count>0
-            ||statusFilter==="available"&&e.plan?.state==="available_verified")
+            ||statusFilter==="available"&&["available_verified","available_online"].includes(e.plan?.state))
     })
     readonly property int columns:width>=720?3:width>=360?2:1
     function stageLabel(stage) {
-        switch(stage){case "verifying":return qsTr("Verify signed bundle");case "installing":return qsTr("Publish verified files");case "installed":return qsTr("Files installed");default:return qsTr("Check installed version")}
+        switch(stage){case "downloading":return qsTr("Download signed release");case "applying_maintenance":return qsTr("Apply verified maintenance");case "verifying":return qsTr("Verify signed bundle");case "installing":return qsTr("Publish verified files");case "installed":return qsTr("Files installed");default:return qsTr("Check installed version")}
     }
     Connections {
         target:root.bridge
@@ -79,7 +80,7 @@ ColumnLayout {
         }
         Text {
             Layout.fillWidth:true
-            text:root.selected?.plan?qsTr("Signed local release %1 · %2").arg(root.selected.plan.version).arg(TransferProgress.formatBytes(root.selected.plan.verified_size??0)):
+            text:root.selected?.plan?.state==="available_online"?qsTr("Pinned online release %1 · Size verified before download").arg(root.selected.plan.version):root.selected?.plan?qsTr("Signed local release %1 · %2").arg(root.selected.plan.version).arg(TransferProgress.formatBytes(root.selected.plan.verified_size??0)):
                 qsTr("Managed release unavailable (%1)").arg(root.selected?.detail??"UNKNOWN")
             color:Commons.Color.popups.text;textFormat:Text.PlainText;wrapMode:Text.Wrap
         }
@@ -90,8 +91,8 @@ ColumnLayout {
         }
         Ui.Button {
             Layout.fillWidth:true
-            visible:root.selected?.plan?.state==="available_verified"&&!root.confirming
-            text:qsTr("Install signed release…")
+            visible:["available_verified","available_online"].includes(root.selected?.plan?.state)&&!root.confirming
+            text:root.selected?.plan?.state==="available_online"?qsTr("Download & install…"):qsTr("Install signed release…")
             foreground:Commons.Color.popups.text;bordered:true
             enabled:!root.bridge.busy&&!root.bridge.blocked
             onClicked:root.confirming=true
@@ -106,6 +107,12 @@ ColumnLayout {
             Ui.Button {Layout.fillWidth:true;text:qsTr("Cancel");foreground:Commons.Color.popups.text;bordered:true;onClicked:root.confirming=false}
             Ui.Button {Layout.fillWidth:true;text:qsTr("Confirm");foreground:Commons.Color.popups.text;bordered:true;enabled:!root.bridge.busy&&!root.bridge.blocked;onClicked:{root.confirming=false;root.bridge.install(root.selectedId,true)}}
         }
+        EngineVersions {
+            Layout.fillWidth:true
+            bridge:root.bridge
+            engineId:root.selectedId
+            visible:["sing-box","xray"].includes(root.selectedId)
+        }
     }
     Ui.Button {
         Layout.fillWidth:true
@@ -119,17 +126,26 @@ ColumnLayout {
         Layout.fillWidth:true
         visible:root.bridge.outcome!==""&&(root.showOperation||operationActive)
         heading:qsTr("Engine · %1").arg(root.bridge.targetId)
-        subtitle:qsTr("Signed local release %1").arg(root.bridge.targetVersion)
+        subtitle:qsTr("%1 · %2").arg(root.bridge.operation).arg(root.bridge.targetVersion)
         outcome:root.bridge.outcome
         operationActive:["running","verifying_status"].includes(outcome)
         elapsedSeconds:root.bridge.elapsed
         entries:root.bridge.logs
-        stages:[
-            {label:root.stageLabel("verifying"),status:root.bridge.phases.length>=2?"done":outcome==="running"?"running":outcome==="failed"?"failed":"unreported"},
-            {label:root.stageLabel("installing"),status:root.bridge.phases.length>=3?"done":outcome==="running"&&root.bridge.phases.length===2?"running":outcome==="failed"&&root.bridge.phases.length===2?"failed":operationActive?"pending":"unreported"},
-            {label:qsTr("Reverify installed files"),status:outcome==="confirmed"?"done":outcome==="verifying_status"?"running":outcome==="unverified"?"failed":operationActive?"pending":"unreported"}
-        ]
-        summary:outcome==="confirmed"?qsTr("Signed files verified. Engine is not started."):outcome==="failed"?qsTr("Installation failed (%1). Review refreshed catalog.").arg(root.bridge.operationError):outcome==="unverified"?qsTr("Installed version could not be independently confirmed."):qsTr("Do not exit or reload the shell during installation.")
+        readonly property var sample:root.bridge.online&&root.bridge.phases.slice(-1)[0]==="downloading"?root.bridge.transfer:null
+        transferFraction:sample&&sample.total!==null?sample.received/sample.total:-1
+        transferLabel:sample?sample.file:""
+        transferSummary:EngineTransfer.summary(sample)
+        stages:{
+            const plan=root.bridge.operation!=="install"?["applying_maintenance"]:root.bridge.online?["downloading","verifying","installing"]:["verifying","installing"]
+            const observed=root.bridge.phases
+            const last=observed.slice(-1)[0]
+            const result=plan.map(stage=>({label:root.stageLabel(stage),status:
+                observed.indexOf(stage)>=0&&(last!==stage||outcome==="confirmed"||outcome==="verifying_status")?"done":
+                outcome==="failed"&&last===stage?"failed":outcome==="running"&&(last===stage||!last&&plan[0]===stage)?"running":operationActive?"pending":"unreported"}))
+            result.push({label:qsTr("Recheck stored version"),status:outcome==="confirmed"?"done":outcome==="verifying_status"?"running":outcome==="unverified"?"failed":operationActive?"pending":"unreported"})
+            return result
+        }
+        summary:outcome==="confirmed"?qsTr("Stored version state verified. No engine was started."):outcome==="failed"?qsTr("Installation failed (%1). Review refreshed catalog.").arg(root.bridge.operationError):outcome==="unverified"?qsTr("Installed version could not be independently confirmed."):qsTr("Do not exit or reload the shell during installation.")
     }
     GridLayout {
         Layout.fillWidth:true

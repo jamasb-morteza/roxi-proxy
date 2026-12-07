@@ -73,6 +73,31 @@ fn begin_maintenance(
     }
     Ok(())
 }
+fn begin_engine_history(
+    paths: &AppPaths,
+    history: &mut Option<OperationHistory>,
+    trust: &roxiproxy_release::models::EngineTrust,
+    kind: OperationKind,
+) -> Result<(), InstallError> {
+    let state = paths
+        .state_dir()
+        .join("engine-history")
+        .join(trust.engine.name());
+    match OperationHistory::begin(&state, kind, Some(trust.version.to_string())) {
+        Ok(writer) => *history = Some(writer),
+        Err(InstallError::Busy) => return Err(InstallError::Busy),
+        Err(_) => emit_diagnostic(serde_json::json!({"history_warning":"HISTORY_UNAVAILABLE"})),
+    }
+    Ok(())
+}
+fn engine_stage(history: &mut Option<OperationHistory>, stage: &'static str) {
+    if let Some(writer) = history
+        && let Some(phase) = OperationPhase::from_stage(stage)
+    {
+        writer.stage(phase);
+    }
+    emit_diagnostic(serde_json::json!({"engine_stage":stage}));
+}
 async fn execute(
     args: BootstrapArgs,
     history: &mut Option<OperationHistory>,
@@ -82,7 +107,150 @@ async fn execute(
     }
     let paths = AppPaths::discover()?;
     let install = InstallPaths::discover(&paths);
+    use roxiproxy_installer::engines::{
+        actions::{
+            EngineInstallEvent, VersionOperation, install_engine_online, list_versions,
+            manage_version, repair_engine,
+        },
+        models::{compiled_engine_url, engine_policy},
+    };
     match args.command {
+        BootstrapCommand::EngineProbeVersion {
+            engine,
+            version,
+            consent,
+        } => {
+            if !consent {
+                return Err(InstallError::ConsentRequired);
+            }
+            let trust = engine_policy(engine.into(), &version)?;
+            Ok(serde_json::json!(
+                roxiproxy_installer::engines::actions::probe_engine_version(
+                    &paths.providers_dir(),
+                    &trust,
+                    consent
+                )
+                .await?
+            ))
+        }
+        BootstrapCommand::EngineVersions { engine } => {
+            let trust = engine_policy(engine.into(), "0.0.0")?;
+            let mut result = serde_json::json!(list_versions(
+                &paths.providers_dir(),
+                trust.engine,
+                trust.public_key
+            )?);
+            result["operation_history"] = serde_json::json!(
+                read_operation_history(
+                    &paths
+                        .state_dir()
+                        .join("engine-history")
+                        .join(trust.engine.name())
+                )
+                .ok()
+            );
+            Ok(result)
+        }
+        BootstrapCommand::EngineSelect {
+            engine,
+            version,
+            consent,
+        } => {
+            if !consent {
+                return Err(InstallError::ConsentRequired);
+            }
+            let trust = engine_policy(engine.into(), &version)?;
+            begin_engine_history(&paths, history, &trust, OperationKind::Select)?;
+            engine_stage(history, "applying_maintenance");
+            Ok(serde_json::json!(manage_version(
+                &paths.providers_dir(),
+                &trust,
+                VersionOperation::Select,
+                consent
+            )?))
+        }
+        BootstrapCommand::EngineUnselect {
+            engine,
+            version,
+            consent,
+        } => {
+            if !consent {
+                return Err(InstallError::ConsentRequired);
+            }
+            let trust = engine_policy(engine.into(), &version)?;
+            begin_engine_history(&paths, history, &trust, OperationKind::Unselect)?;
+            engine_stage(history, "applying_maintenance");
+            Ok(serde_json::json!(manage_version(
+                &paths.providers_dir(),
+                &trust,
+                VersionOperation::Unselect,
+                consent
+            )?))
+        }
+        BootstrapCommand::EngineUninstall {
+            engine,
+            version,
+            consent,
+        } => {
+            if !consent {
+                return Err(InstallError::ConsentRequired);
+            }
+            let trust = engine_policy(engine.into(), &version)?;
+            begin_engine_history(&paths, history, &trust, OperationKind::Uninstall)?;
+            engine_stage(history, "applying_maintenance");
+            Ok(serde_json::json!(manage_version(
+                &paths.providers_dir(),
+                &trust,
+                VersionOperation::Uninstall,
+                consent
+            )?))
+        }
+        BootstrapCommand::EngineRepair {
+            engine,
+            version,
+            bundle,
+            consent,
+        } => {
+            if !consent {
+                return Err(InstallError::ConsentRequired);
+            }
+            let trust = engine_policy(engine.into(), &version)?;
+            begin_engine_history(&paths, history, &trust, OperationKind::Repair)?;
+            engine_stage(history, "applying_maintenance");
+            Ok(serde_json::json!(repair_engine(
+                &paths.providers_dir(),
+                &bundle,
+                &trust,
+                consent
+            )?))
+        }
+        BootstrapCommand::EngineDownload {
+            engine,
+            version,
+            consent,
+        } => {
+            if !consent {
+                return Err(InstallError::ConsentRequired);
+            }
+            let trust = engine_policy(engine.into(), &version)?;
+            let base = compiled_engine_url(&trust)?;
+            begin_engine_history(&paths, history, &trust, OperationKind::Install)?;
+            Ok(serde_json::json!(install_engine_online(
+                &paths.providers_dir(),
+                &base,
+                &trust,
+                consent,
+                |event| match event {
+                    EngineInstallEvent::Stage(stage) => engine_stage(history, stage),
+                    EngineInstallEvent::Transfer(event) => {
+                        emit_diagnostic(serde_json::json!({"engine_transfer":&event}));
+                        if let Some(writer) = history {
+                            writer.transfer(event);
+                        }
+                    }
+                }
+            )?))
+        }
         BootstrapCommand::EngineCatalog { bundle } => Ok(serde_json::json!(
             roxiproxy_installer::engines::actions::engine_catalog(&paths, &bundle).await
         )),
@@ -111,17 +279,20 @@ async fn execute(
             bundle,
             consent,
         } => {
-            use roxiproxy_installer::engines::{actions::install_engine, models::engine_policy};
             if !consent {
                 return Err(InstallError::ConsentRequired);
             }
-            Ok(serde_json::json!(install_engine(
-                &paths.providers_dir(),
-                &bundle,
-                &engine_policy(engine.into(), &version)?,
-                consent,
-                |stage| emit_diagnostic(serde_json::json!({"engine_stage":stage}))
-            )?))
+            let trust = engine_policy(engine.into(), &version)?;
+            begin_engine_history(&paths, history, &trust, OperationKind::Install)?;
+            Ok(serde_json::json!(
+                roxiproxy_installer::engines::actions::install_engine(
+                    &paths.providers_dir(),
+                    &bundle,
+                    &trust,
+                    consent,
+                    |stage| engine_stage(history, stage)
+                )?
+            ))
         }
         BootstrapCommand::Service { operation, consent } => {
             if !consent {

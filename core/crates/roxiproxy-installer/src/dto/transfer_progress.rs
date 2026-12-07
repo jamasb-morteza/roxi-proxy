@@ -11,6 +11,14 @@ pub enum ReleaseFile {
     Cli,
     #[serde(rename = "roxiproxy-daemon")]
     Daemon,
+    #[serde(rename = "engine.json")]
+    EngineManifest,
+    #[serde(rename = "engine.sig")]
+    EngineSignature,
+    #[serde(rename = "sing-box")]
+    SingBox,
+    #[serde(rename = "xray")]
+    Xray,
 }
 impl ReleaseFile {
     pub const ALL: [Self; 4] = [Self::Manifest, Self::Signature, Self::Cli, Self::Daemon];
@@ -20,12 +28,17 @@ impl ReleaseFile {
             Self::Signature => "release.sig",
             Self::Cli => "roxiproxy",
             Self::Daemon => "roxiproxy-daemon",
+            Self::EngineManifest => "engine.json",
+            Self::EngineSignature => "engine.sig",
+            Self::SingBox => "sing-box",
+            Self::Xray => "xray",
         }
     }
     pub fn limit(self) -> u64 {
         match self {
-            Self::Manifest => MAX_MANIFEST_BYTES,
-            Self::Signature => 128,
+            Self::Manifest | Self::EngineManifest => MAX_MANIFEST_BYTES,
+            Self::Signature | Self::EngineSignature => 128,
+            Self::SingBox | Self::Xray => roxiproxy_release::actions::MAX_ENGINE_BYTES,
             _ => MAX_ARTIFACT_BYTES,
         }
     }

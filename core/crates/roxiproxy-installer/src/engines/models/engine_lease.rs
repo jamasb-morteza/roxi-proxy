@@ -23,3 +23,13 @@ impl EngineLease {
         &self.version
     }
 }
+impl EngineLease {
+    pub fn runtime_fence(&self) -> Result<super::RuntimeFence, crate::errors::InstallError> {
+        let engine = self
+            .binary
+            .ancestors()
+            .nth(3)
+            .ok_or(crate::errors::InstallError::InvalidPaths)?;
+        super::RuntimeFence::create(engine)
+    }
+}

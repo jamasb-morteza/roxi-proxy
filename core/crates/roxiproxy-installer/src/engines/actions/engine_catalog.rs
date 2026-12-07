@@ -1,7 +1,7 @@
 use super::{inspect_engine, plan_engine};
 use crate::engines::{
     dto::{EngineCatalog, EngineTile},
-    models::engine_policy,
+    models::{compiled_engine_url, engine_policy},
 };
 use roxiproxy_core::{
     paths::AppPaths,
@@ -33,14 +33,22 @@ pub async fn engine_catalog(paths: &AppPaths, bundle: &Path) -> EngineCatalog {
             Some((kind, Some(version))) => match engine_policy(kind, version) {
                 Ok(trust) => match inspect_engine(&paths.providers_dir(), &trust) {
                     Ok(status) if status.state == "installed_verified" => (Some(status), None),
-                    Ok(_) => match plan_engine(
-                        &paths.providers_dir(),
-                        &bundle.join("engines").join(kind.name()),
-                        &trust,
-                    ) {
-                        Ok(plan) => (Some(plan), None),
-                        Err(error) => (None, Some(error.code())),
-                    },
+                    Ok(mut status) => {
+                        let local = bundle.join("engines").join(kind.name());
+                        match std::fs::symlink_metadata(&local) {
+                            Err(e)
+                                if e.kind() == std::io::ErrorKind::NotFound
+                                    && compiled_engine_url(&trust).is_ok() =>
+                            {
+                                status.state = "available_online";
+                                (Some(status), None)
+                            }
+                            _ => match plan_engine(&paths.providers_dir(), &local, &trust) {
+                                Ok(plan) => (Some(plan), None),
+                                Err(error) => (None, Some(error.code())),
+                            },
+                        }
+                    }
                     Err(error) => (None, Some(error.code())),
                 },
                 Err(error) => (None, Some(error.code())),

@@ -2,6 +2,8 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum InstallError {
+    #[error("managed engine version probe failed")]
+    EngineVersionProbe,
     #[error("an interrupted activation requires explicit recovery")]
     RecoveryRequired,
     #[error("activation journal is invalid or does not match the trusted installation")]
@@ -56,6 +58,7 @@ pub enum InstallError {
 impl InstallError {
     pub fn code(&self) -> &'static str {
         match self {
+            Self::EngineVersionProbe => "ENGINE_VERSION_PROBE_FAILED",
             Self::RecoveryRequired => "RECOVERY_REQUIRED",
             Self::InvalidJournal => "INVALID_JOURNAL",
             Self::ServiceConflict => "SERVICE_CONFLICT",

@@ -41,7 +41,7 @@ Rectangle {
         Text {Layout.fillWidth:true;text:root.entry.name;color:root.foreground;font.bold:true;textFormat:Text.PlainText;wrapMode:Text.Wrap}
         Text {
             Layout.fillWidth:true
-            text:root.managed?qsTr("Managed files verified"):root.external?qsTr("System candidate"):root.entry.delivery==="native"?qsTr("Native · planned"):root.entry.plan?.state==="available_verified"?qsTr("Signed release available"):qsTr("Not detected")
+            text:root.managed?qsTr("Managed files verified"):root.external?qsTr("System candidate"):root.entry.delivery==="native"?qsTr("Native · planned"):["available_verified","available_online"].includes(root.entry.plan?.state)?qsTr("Signed release available"):qsTr("Not detected")
             color:root.managed?root.accent:root.external?root.info:root.foreground
             font.pixelSize:11;wrapMode:Text.Wrap;textFormat:Text.PlainText
         }
@@ -71,7 +71,7 @@ Rectangle {
         Item {Layout.fillHeight:true}
         Ui.Button {
             Layout.fillWidth:true
-            text:root.entry.plan?.state==="available_verified"?qsTr("Install…"):qsTr("Details")
+            text:["available_verified","available_online"].includes(root.entry.plan?.state)?qsTr("Install…"):qsTr("Details")
             bordered:true;focusable:true;foreground:root.foreground
             onClicked:root.activated()
         }

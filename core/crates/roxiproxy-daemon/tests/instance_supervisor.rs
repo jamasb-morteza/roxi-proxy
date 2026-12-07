@@ -510,6 +510,16 @@ fn parent_death_kills_foreground_child() {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
+    let engine = fs::read_dir(root.path())
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|e| e.path().join("providers/sing-box"))
+        .find(|p| p.is_dir())
+        .unwrap();
+    assert!(matches!(
+        roxiproxy_installer::engines::models::require_no_runtime_fences(&engine),
+        Err(InstallError::RecoveryRequired)
+    ));
 }
 
 /// Only run in an isolated network namespace. No external target or upstream
@@ -556,6 +566,19 @@ async fn actual_sing_box_local_listeners() {
         "refusing to run outside isolated network namespace"
     );
     let f = Fixture::with_binary(None, Some(Path::new("/usr/bin/sing-box")));
+    let probe =
+        roxiproxy_installer::engines::actions::probe_engine_version(&f.providers, &f.trust, true)
+            .await
+            .unwrap();
+    assert!(!probe.runtime_ready);
+    assert_eq!(
+        probe.matches_release,
+        probe.reported_version == probe.version
+    );
+    println!(
+        "Actual signed sing-box version command: {}, manifest {}, matches: {}",
+        probe.reported_version, probe.version, probe.matches_release
+    );
     let mut s = f.supervisor();
     for n in [1, 2] {
         s.start(id(n), f.trust(), Box::new(SingBox)).unwrap();

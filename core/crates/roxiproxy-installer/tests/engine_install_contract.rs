@@ -277,3 +277,163 @@ fn shared_verified_leases_fence_mutation_until_last_release() {
     fs::write(f.version(&trust).join("xray"), "tampered").unwrap();
     assert!(lease_engine(&f.root, &trust).is_err());
 }
+
+#[test]
+fn managed_selection_rollback_and_uninstall_are_explicit() {
+    use roxiproxy_installer::engines::actions::{VersionOperation, list_versions, manage_version};
+    let f = Fixture::new();
+    let a = f.trust(EngineKind::Xray, "1.0.0");
+    let b = f.trust(EngineKind::Xray, "1.1.0");
+    assert!(
+        list_versions(&f.root, a.engine, a.public_key)
+            .unwrap()
+            .entries
+            .is_empty()
+    );
+    assert!(!f.root.exists());
+    f.payload(&a);
+    f.install(&a).unwrap();
+    f.payload(&b);
+    f.install(&b).unwrap();
+    let list = || list_versions(&f.root, a.engine, a.public_key).unwrap();
+    assert_eq!(list().entries.len(), 2);
+    assert_eq!(list().entries[0].version, "1.1.0");
+    assert!(list().entries.iter().all(|e| e.verified));
+    assert!(list().selected.is_none());
+    assert!(matches!(
+        manage_version(&f.root, &a, VersionOperation::Select, false),
+        Err(InstallError::ConsentRequired)
+    ));
+    manage_version(&f.root, &b, VersionOperation::Select, true).unwrap();
+    assert_eq!(list().selected.as_deref(), Some("1.1.0"));
+    assert!(matches!(
+        manage_version(&f.root, &b, VersionOperation::Uninstall, true),
+        Err(InstallError::VersionConflict)
+    ));
+    manage_version(&f.root, &a, VersionOperation::Select, true).unwrap();
+    assert_eq!(list().selected.as_deref(), Some("1.0.0"));
+    manage_version(&f.root, &b, VersionOperation::Uninstall, true).unwrap();
+    assert!(!f.version(&b).exists());
+    assert!(f.version(&a).exists());
+    manage_version(&f.root, &a, VersionOperation::Unselect, true).unwrap();
+    assert!(list().selected.is_none());
+    manage_version(&f.root, &a, VersionOperation::Uninstall, true).unwrap();
+    assert!(list().entries.is_empty());
+}
+#[test]
+fn repair_preserves_original_and_all_unknown_bytes() {
+    use roxiproxy_installer::engines::actions::{list_versions, repair_engine};
+    let f = Fixture::new();
+    let trust = f.trust(EngineKind::SingBox, "1.0.0");
+    f.payload(&trust);
+    f.install(&trust).unwrap();
+    let dir = f.version(&trust);
+    fs::write(dir.join("sing-box"), "damaged").unwrap();
+    fs::write(dir.join("unknown"), "keep me").unwrap();
+    let list = list_versions(&f.root, trust.engine, trust.public_key).unwrap();
+    assert!(!list.entries[0].verified);
+    assert!(repair_engine(&f.root, &f.bundle, &trust, false).is_err());
+    let report = repair_engine(&f.root, &f.bundle, &trust, true).unwrap();
+    assert!(report.preserved_quarantine);
+    assert_eq!(
+        inspect_engine(&f.root, &trust).unwrap().state,
+        "installed_verified"
+    );
+    let engine = f.root.join("sing-box");
+    let saved = fs::read_dir(engine)
+        .unwrap()
+        .filter_map(Result::ok)
+        .find(|e| e.file_name().to_string_lossy().starts_with(".repair-"))
+        .unwrap()
+        .path()
+        .join("previous");
+    assert_eq!(fs::read(saved.join("sing-box")).unwrap(), b"damaged");
+    assert_eq!(fs::read(saved.join("unknown")).unwrap(), b"keep me");
+    assert!(
+        !repair_engine(&f.root, &f.bundle, &trust, true)
+            .unwrap()
+            .preserved_quarantine
+    );
+}
+#[test]
+fn runtime_fence_survives_lease_drop_and_blocks_maintenance() {
+    use roxiproxy_installer::engines::actions::{
+        VersionOperation, lease_engine, manage_version, repair_engine,
+    };
+    let f = Fixture::new();
+    let t = f.trust(EngineKind::Xray, "1.0.0");
+    f.payload(&t);
+    f.install(&t).unwrap();
+    let lease = lease_engine(&f.root, &t).unwrap();
+    let fence = lease.runtime_fence().unwrap();
+    assert!(matches!(
+        manage_version(&f.root, &t, VersionOperation::Uninstall, true),
+        Err(InstallError::Busy)
+    ));
+    drop(lease);
+    assert!(matches!(
+        manage_version(&f.root, &t, VersionOperation::Uninstall, true),
+        Err(InstallError::RecoveryRequired)
+    ));
+    assert!(matches!(
+        repair_engine(&f.root, &f.bundle, &t, true),
+        Err(InstallError::RecoveryRequired)
+    ));
+    fence.confirm_exit().unwrap();
+    manage_version(&f.root, &t, VersionOperation::Uninstall, true).unwrap();
+}
+#[test]
+fn online_policy_rejects_non_https_and_unsafe_bases() {
+    use roxiproxy_installer::engines::models::engine_download_url;
+    let f = Fixture::new();
+    let t = f.trust(EngineKind::Xray, "1.2.3");
+    for base in [
+        "http://example.invalid/",
+        "https://u:p@example.invalid/",
+        "https://example.invalid/no-slash",
+        "https://example.invalid/?q=1",
+        "https://example.invalid/#f",
+    ] {
+        assert!(engine_download_url(base, &t).is_err());
+    }
+    assert_eq!(
+        engine_download_url("https://example.invalid/releases/", &t)
+            .unwrap()
+            .as_str(),
+        "https://example.invalid/releases/xray/1.2.3/"
+    );
+}
+
+#[tokio::test]
+async fn explicit_version_probe_uses_verified_binary_and_cleans_fence() {
+    use roxiproxy_installer::engines::actions::probe_engine_version;
+    let f = Fixture::new();
+    let t = f.trust(EngineKind::Xray, "1.0.0");
+    let source = f._temp.path().join("probe.c");
+    fs::write(&source,b"#include <stdio.h>\nint main(void){puts(\"Xray 1.0.0 (signed test fixture)\");return 0;}\n").unwrap();
+    assert!(
+        std::process::Command::new("/usr/bin/cc")
+            .arg(&source)
+            .arg("-o")
+            .arg(f.bundle.join("xray"))
+            .status()
+            .unwrap()
+            .success()
+    );
+    let bytes = fs::read(f.bundle.join("xray")).unwrap();
+    f.sign(&t, &bytes, bytes.len() as u64);
+    f.install(&t).unwrap();
+    assert!(matches!(
+        probe_engine_version(&f.root, &t, false).await,
+        Err(InstallError::ConsentRequired)
+    ));
+    let report = probe_engine_version(&f.root, &t, true).await.unwrap();
+    assert_eq!(report.reported_version, "1.0.0");
+    assert!(report.matches_release && !report.runtime_ready);
+    assert!(
+        roxiproxy_installer::engines::models::require_no_runtime_fences(&f.root.join("xray"))
+            .is_ok()
+    );
+    fs::write(f.version(&t).join("xray"), "tampered").unwrap();
+    assert!(probe_engine_version(&f.root, &t, true).await.is_err());
+}

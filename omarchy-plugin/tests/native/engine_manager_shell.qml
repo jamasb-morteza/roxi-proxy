@@ -48,6 +48,36 @@ ShellRoot {
                     return root.fail("independent engine confirmation "+outcome+" "+JSON.stringify(logs))
                 if(bridge.install("sing-box",true))return root.fail("duplicate install offered")
                 console.log("ROXI_PASS actual signed Engine Manager install, refreshed version and no activation")
+                root.step=10
+                Qt.callLater(()=>{if(!bridge.loadVersions("sing-box"))root.fail("inventory launch")})
+            } else if(root.step===10&&kind==="versions"){
+                if(versionsError||versions?.entries.length!==1||!versions.entries[0].verified||versions.selected!==null)
+                    return root.fail("version inventory "+JSON.stringify(versions))
+                if(versions.history?.records[0]?.kind!=="install"||versions.history.records[0].outcome!=="succeeded")
+                    return root.fail("install history missing")
+                if(bridge.maintain("sing-box","1.0.0","select",false))return root.fail("maintenance consent bypass")
+                root.step=11
+                Qt.callLater(()=>{if(!bridge.maintain("sing-box","1.0.0","select",true))root.fail("select launch")})
+            } else if(root.step===11&&kind==="maintenance"){
+                if(outcome!=="verifying_status"||!busy)return root.fail("select result gap")
+                root.step=12
+            } else if(root.step===12&&kind==="versions"){
+                if(outcome!=="confirmed"||versions?.selected!=="1.0.0"||versions.history?.records.slice(-1)[0].kind!=="select")
+                    return root.fail("select verification")
+                root.step=13
+            } else if(root.step===13&&kind==="catalog"){
+                if(bridge.maintain("sing-box","1.0.0","uninstall",true))return root.fail("selected removal offered")
+                root.step=14
+                Qt.callLater(()=>{if(!bridge.maintain("sing-box","1.0.0","unselect",true))root.fail("unselect launch")})
+            } else if(root.step===14&&kind==="maintenance"){
+                if(outcome!=="verifying_status")return root.fail("unselect failure")
+                root.step=15
+            } else if(root.step===15&&kind==="versions"){
+                if(outcome!=="confirmed"||versions?.selected!==null||versions.history?.records.slice(-1)[0].kind!=="unselect")
+                    return root.fail("unselect verification")
+                root.step=16
+            } else if(root.step===16&&kind==="catalog"){
+                console.log("ROXI_PASS actual QML version inventory, select/unselect, removal protection, durable history")
                 view.selectedId=""
                 root.step=3
                 capture.start()
