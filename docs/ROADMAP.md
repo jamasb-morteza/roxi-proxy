@@ -52,13 +52,14 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 - RP-03.06 [IN PROGRESS]: isolated host/manifest/plugin lifecycle acceptance.
   - RP-03.06A [DONE]: official manifest validation, real QML signed file-install and unavailable-service handling in Bubblewrap; actual Omarchy CLI add/enable/duplicate rejection/remove against actual PluginRegistry in isolated minimal host. See NATIVE_PLUGIN_ACCEPTANCE.md.
   - RP-03.06B [NEXT]: full isolated Wayland BarWidget/popup and successful real QML-to-managed-Systemd lifecycle, shell exit/reload and recovery acceptance. Production package and trust publication remain RP-08.
+- RP-03.UX01 [P0, TODO]: polished shared installer card, animated real progress/stage timeline and optional safe expandable Log Viewer for Core; see INSTALLER_EXPERIENCE.md.
 - Preserve native Quickshell UX; add missing/installing/ready/stopped/incompatible/update/repair/error screens; asynchronous Process calls and bounded retry.
 - Connect only after IPC health; expose start/restart/repair/update with understandable errors; never silently upgrade incompatible system-package installations.
 - Acceptance: actual Omarchy manifest validation, native UI smoke test, real CLI/daemon IPC; no extra terminal command.
 
 ## RP-04 — provider abstraction and parity [P0, TODO]
 - RP-04A: domain models, transactional storage/credentials, provider contract and capability registry.
-- RP-04B: engine lifecycle, concurrent instances, dynamic endpoints, readiness, crash/restart and ownership; optional per-engine verified installation and responsive Engine Manager Tile catalog (ENGINE_MANAGER.md).
+- RP-04B: engine lifecycle, concurrent instances, dynamic endpoints, readiness, crash/restart and ownership; optional per-engine verified installation and responsive Engine Manager Tile catalog (ENGINE_MANAGER.md). Reuse shared installer progress and Log Viewer on Engine Tiles (INSTALLER_EXPERIENCE.md).
 - RP-04C: baseline proxy adapters (F-024).
 - RP-04D: profiles/groups, dependency-aware import, preview and transactional reimport.
 - RP-04E: subscription lifecycle and preservation of references.
@@ -93,6 +94,7 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 - Acceptance: parity checklist, old settings remain recoverable, no accidental credential exposure; test both clean install and migration.
 
 ## RP-08 — distribution and upgrade [P0, TODO]
+- RP-08.UX01 [P0, TODO / release gate]: branded terminal installer and optional rich log view for Core, Plugin and Engines, real transfer/stage telemetry, non-TTY/NO_COLOR/JSON compatibility; shared UI contract in INSTALLER_EXPERIENCE.md.
 - CI tests, pinned dependency builds, checksums, signed manifests, license/SBOM review, artifact publication; produce installable plugin repository at its root with manifest and payload. No publishing private runtime files.
 - User command (example only): omarchy plugin add https://github.com/<owner>/roxiproxy-plugin.git --enable
 - Verify plugin add/update/remove from a real test Git repository; Core update uses versioned atomic install and rollback; disable/remove plugin must not automatically delete shared Core or settings. Explicit Core uninstall and privileged helper cleanup separate.

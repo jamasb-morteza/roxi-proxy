@@ -33,3 +33,5 @@ Reproduce:
     python3 omarchy-plugin/tests/native/test_install_consent.py
 
 Next RP-03.04: Core ownership/health/status details and safe service management (Start/Stop/Restart/Enable/Disable). RP-03.05: signed Update/Repair/Rollback/Recovery. RP-03.06: actual host and package lifecycle acceptance.
+
+The next visual refinement and safe optional Log Viewer are tracked as RP-03.UX01 in INSTALLER_EXPERIENCE.md. Existing stage events are real; byte-level metrics and rich terminal rendering remain to be implemented.

@@ -18,3 +18,6 @@ Examples of future tiles: sing-box, Xray, Mihomo, Hysteria 2, TUIC, OpenVPN and 
 ## Implementation and acceptance
 RP-04A defines the typed engine catalog, provider capabilities and provenance. RP-04B implements optional verified engine installation/management, independent instances and the responsive Tile UI. RP-04C connects actual baseline provider adapters (sing-box/Xray and native/SSH where applicable). RP-11 adds additional engines later. Do not start these before current RP-03 work is complete unless explicitly reprioritized.
 Acceptance: responsive tile layout at narrow/wide sizes, actual detected installations, install on demand without Core reinstall, exact source/version and correct action gating; verify dependency protection and real progress/health; test isolated managed and external installations, missing engines and failure states. No active-system engine installation during development acceptance without authorization.
+
+## Shared installation experience
+Each engine tile shows its real operation progress and opens the reusable installation card with optional sanitized Log Viewer. Match Core and Plugin installation visual language, measured download data and safe terminal presentation; INSTALLER_EXPERIENCE.md is a P0 acceptance requirement.
