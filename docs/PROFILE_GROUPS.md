@@ -58,3 +58,24 @@ failed migration rollback) and one real local CLI lifecycle with disposable
 HOME, pagination and stale revisions. Full locked offline Rust workspace:
 221 passed, 0 failed, 11 default-ignored. Strict Clippy, format and git
 diff check passed. No live plugin, real user store or network modified.
+
+## RP-04D.02C.01 — read-only QML inventory
+
+CoreStatus source now exposes Saved Core groups with explicit refresh,
+label, member count, revision and cursor pagination. A dedicated action
+uses fixed local CLI argv; DTO decoding enforces a 65536-character response,
+10 groups/page, 128 members/group, ordered unique IDs, bounded labels,
+safe integer revisions and cursor consistency. The handler rejects
+overlap and clears observations when Core access is withdrawn. No automatic
+migration, group mutation, connection activation or IPC extension.
+
+Four real Quickshell scenarios passed: missing store (no creation),
+v1 store (no migration), actual local CLI with 11 groups across two
+pages (database bytes unchanged), and rejected duplicate member IDs
+in a controlled malformed response. Three prior profile inventory
+scenarios also passed. Locked offline workspace build, handler qmllint,
+plugin manifest validation and git diff check passed. The previous
+221-test Rust regression is unchanged (no Rust code changes here).
+The actual populated test uses real CLI and disposable SQLite store,
+not a simulated successful inventory. The source panel is not deployed
+over the active legacy widget. No live database migration performed.
