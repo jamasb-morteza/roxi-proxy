@@ -365,3 +365,39 @@ async fn subscription_reconnects_to_new_daemon_after_crash() {
     second.signal("-TERM");
     assert!(second.wait().success());
 }
+
+#[tokio::test]
+async fn real_daemon_supports_v3_empty_inventory_and_rejects_unknown_stop() {
+    use roxiproxy_ipc::{
+        adapters::{list_instances, stop_instance},
+        dto::RemoteErrorCode,
+    };
+    let f = Fixture::new();
+    let mut daemon = f.spawn();
+    let until = Instant::now() + WAIT;
+    loop {
+        if probe(&f.socket(), Duration::from_millis(200)).await.is_ok() {
+            break;
+        }
+        assert!(Instant::now() < until);
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(
+        list_instances(&f.socket(), Duration::from_secs(1))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(matches!(
+        stop_instance(
+            &f.socket(),
+            Duration::from_secs(1),
+            "00000000000000000000000000000001"
+        )
+        .await,
+        Err(IpcError::Remote(RemoteErrorCode::InstanceNotFound))
+    ));
+    assert!(probe(&f.socket(), Duration::from_secs(1)).await.is_ok());
+    daemon.signal("-TERM");
+    assert!(daemon.wait().success());
+}

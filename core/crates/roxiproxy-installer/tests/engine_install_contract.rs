@@ -255,3 +255,25 @@ fn verified_bytes_are_not_reopened_from_mutated_bundle() {
     );
     assert!(f.install(&trust).is_err());
 }
+
+#[test]
+fn shared_verified_leases_fence_mutation_until_last_release() {
+    use roxiproxy_installer::engines::actions::lease_engine;
+    let f = Fixture::new();
+    let trust = f.trust(EngineKind::Xray, "1.0.0");
+    f.payload(&trust);
+    assert!(lease_engine(&f.root, &trust).is_err());
+    assert!(!f.root.exists());
+    f.install(&trust).unwrap();
+    let a = lease_engine(&f.root, &trust).unwrap();
+    let b = lease_engine(&f.root, &trust).unwrap();
+    assert_eq!(a.binary(), f.version(&trust).join("xray"));
+    assert_eq!(a.version(), "1.0.0");
+    assert!(matches!(f.install(&trust), Err(InstallError::Busy)));
+    drop(a);
+    assert!(matches!(f.install(&trust), Err(InstallError::Busy)));
+    drop(b);
+    assert_eq!(f.install(&trust).unwrap().state, "already_installed");
+    fs::write(f.version(&trust).join("xray"), "tampered").unwrap();
+    assert!(lease_engine(&f.root, &trust).is_err());
+}

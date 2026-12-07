@@ -13,6 +13,9 @@ path = "src/main.rs"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 roxiproxy-core.workspace = true
+roxiproxy-installer = { path = "../roxiproxy-installer" }
+roxiproxy-release.workspace = true
+tempfile.workspace = true
 roxiproxy-ipc.workspace = true
 tokio.workspace = true
 rustix.workspace = true
@@ -21,4 +24,6 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
+ring.workspace = true
+hex.workspace = true
+serde_json.workspace = true

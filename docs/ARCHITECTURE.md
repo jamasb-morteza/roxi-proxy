@@ -41,3 +41,6 @@ GPUI is the shared standalone client; optional KDE Plasma and GNOME native clien
 
 ## Provider registry and local storage
 RP-04A adds shared typed catalog/adapter/repository contracts and Linux SQLite profile persistence with revision transactions and AES-256-GCM credentials. Planned metadata and actual executable candidates are not runtime support. See PROVIDER_REGISTRY.md for storage decision, threat model and acceptance limits.
+
+## Engine supervisor
+RP-04B.02 introduces a Linux daemon-owned state machine and signed shared version leases; local TCP listener inode/PID verification precedes endpoint publication, with bounded restart and independent owned-child stop. IPC v3 list/stop is opt-in; v1/v2 compatibility retained. Public profile start and route-specific readiness remain RP-04C. See ENGINE_SUPERVISOR.md.

@@ -1,17 +1,17 @@
 use crate::{
-    EVENT_PROTOCOL_VERSION,
+    EVENT_PROTOCOL_VERSION, INSTANCE_PROTOCOL_VERSION,
     actions::negotiate_version,
     adapters::{read_frame, verify_peer, write_frame},
     dto::{Capability, Method, RemoteErrorCode, Reply, Request, Response},
     errors::IpcError,
-    services::EventBus,
+    services::{EventBus, InstanceControl},
 };
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use tokio::{net::UnixStream, time::timeout};
 
 /// Legacy v1 handler; no event capabilities advertised.
 pub async fn serve_connection(stream: UnixStream, deadline: Duration) -> Result<(), IpcError> {
-    serve(stream, deadline, None).await
+    serve(stream, deadline, None, None).await
 }
 
 pub async fn serve_connection_with_events(
@@ -19,13 +19,23 @@ pub async fn serve_connection_with_events(
     deadline: Duration,
     bus: EventBus,
 ) -> Result<(), IpcError> {
-    serve(stream, deadline, Some(bus)).await
+    serve(stream, deadline, Some(bus), None).await
+}
+
+pub async fn serve_connection_with_instances(
+    stream: UnixStream,
+    deadline: Duration,
+    bus: EventBus,
+    control: Arc<dyn InstanceControl>,
+) -> Result<(), IpcError> {
+    serve(stream, deadline, Some(bus), Some(control)).await
 }
 
 async fn serve(
     mut stream: UnixStream,
     deadline: Duration,
     bus: Option<EventBus>,
+    control: Option<Arc<dyn InstanceControl>>,
 ) -> Result<(), IpcError> {
     // Limit handshake and initial request together. Streaming uses a separate bounded lease.
     let initial = timeout(deadline, async {
@@ -36,7 +46,13 @@ async fn serve(
                 min_version,
                 max_version,
             } if request.id != 0 && request.version == 0 => {
-                if bus.is_some()
+                if control.is_some()
+                    && min_version != 0
+                    && min_version <= INSTANCE_PROTOCOL_VERSION
+                    && max_version >= INSTANCE_PROTOCOL_VERSION
+                {
+                    Ok(INSTANCE_PROTOCOL_VERSION)
+                } else if bus.is_some()
                     && min_version != 0
                     && min_version <= EVENT_PROTOCOL_VERSION
                     && max_version >= EVENT_PROTOCOL_VERSION
@@ -64,7 +80,9 @@ async fn serve(
                 return Ok(None);
             }
         };
-        let capabilities = if version == EVENT_PROTOCOL_VERSION {
+        let capabilities = if version == INSTANCE_PROTOCOL_VERSION {
+            vec![Capability::Ping, Capability::Instances]
+        } else if version == EVENT_PROTOCOL_VERSION {
             vec![Capability::Ping, Capability::Events, Capability::Cancel]
         } else {
             vec![Capability::Ping]
@@ -94,6 +112,26 @@ async fn serve(
             }
         } else if next.body == Method::Ping {
             Reply::Pong
+        } else if version == INSTANCE_PROTOCOL_VERSION {
+            let control = control.as_ref().expect("v3 requires instance control");
+            match &next.body {
+                Method::ListInstances => Reply::Instances {
+                    instances: control.list().await,
+                },
+                Method::StopInstance { instance_id }
+                    if crate::dto::valid_instance_id(instance_id) =>
+                {
+                    match control.stop(instance_id).await {
+                        Ok(()) => Reply::InstanceStopAccepted {
+                            instance_id: instance_id.clone(),
+                        },
+                        Err(code) => Reply::Error { code },
+                    }
+                }
+                _ => Reply::Error {
+                    code: RemoteErrorCode::InvalidRequest,
+                },
+            }
         } else if next.body == Method::Subscribe && version == EVENT_PROTOCOL_VERSION {
             return Ok(Some((next.id, request.id)));
         } else {

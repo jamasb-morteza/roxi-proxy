@@ -90,6 +90,12 @@ pub fn run() -> ExitCode {
             cli.json,
         ),
         #[cfg(target_os = "linux")]
+        Command::Instances => run_async(actions::instances::instances(&paths), cli.json),
+        #[cfg(target_os = "linux")]
+        Command::StopInstance { id, consent } => {
+            run_async(actions::instances::stop(&paths, &id, consent), cli.json)
+        }
+        #[cfg(target_os = "linux")]
         Command::Events { count, wait_ms } => {
             run_async(actions::read_events(&paths, count, wait_ms), cli.json)
         }

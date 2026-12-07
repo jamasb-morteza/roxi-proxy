@@ -6,3 +6,5 @@ mod response;
 pub use negotiated_peer::NegotiatedPeer;
 pub use request::{Method, Request};
 pub use response::{Capability, RemoteErrorCode, Reply, Response};
+mod instance;
+pub use instance::{InstanceInfo, InstancePhase, valid_instance_id};

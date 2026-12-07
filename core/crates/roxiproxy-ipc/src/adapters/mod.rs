@@ -13,3 +13,5 @@ pub use unix_client::probe;
 
 #[cfg(target_os = "linux")]
 pub use unix_client::probe_service;
+mod instance_client;
+pub use instance_client::{list_instances, stop_instance};

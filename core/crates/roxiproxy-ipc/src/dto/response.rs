@@ -6,6 +6,7 @@ pub enum Capability {
     Ping,
     Events,
     Cancel,
+    Instances,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,6 +18,8 @@ pub enum RemoteErrorCode {
     SubscriptionLimit,
     EventGap,
     LeaseExpired,
+    InstanceNotFound,
+    InstanceStopFailed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,6 +39,12 @@ pub enum Reply {
         capabilities: Vec<Capability>,
     },
     Pong,
+    Instances {
+        instances: Vec<super::InstanceInfo>,
+    },
+    InstanceStopAccepted {
+        instance_id: String,
+    },
     Subscribed {
         snapshot: super::DaemonEvent,
     },

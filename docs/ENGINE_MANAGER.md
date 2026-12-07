@@ -25,3 +25,5 @@ Each engine tile shows its real operation progress and opens the reusable instal
 RP-03.UX01B implements measured per-file download telemetry and private bounded operation history with manual status refresh and fresh-process restoration. See INSTALLER_TELEMETRY.md for contract, evidence and remaining release gates.
 
 RP-04B.01: nine actual catalog tiles, fixed signed local sing-box/Xray installation, independent post-install verification, filters and reusable InstallerProgressCard/Log Viewer. Actual engine instances, online signed acquisition, dependency-safe version management and full host acceptance remain RP-04B.02/.03 and RP-04C.
+
+RP-04B.02 implements daemon-owned foreground instance supervision, signed version leases, exact local endpoint verification and v3 list/stop; see ENGINE_SUPERVISOR.md. Real isolated sing-box listener acceptance passed, not upstream route verification. RP-04B.03 online acquisition/version maintenance/Tile Manage remains next.

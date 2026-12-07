@@ -31,3 +31,6 @@ pub use read_events::read_events;
 mod inspect_engines;
 #[cfg(target_os = "linux")]
 pub use inspect_engines::inspect_engines;
+
+#[cfg(target_os = "linux")]
+pub mod instances;

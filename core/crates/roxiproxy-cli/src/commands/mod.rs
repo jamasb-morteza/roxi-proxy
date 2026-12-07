@@ -35,6 +35,16 @@ pub enum Command {
     /// Inspect engine candidates and package metadata without executing candidates.
     #[cfg(target_os = "linux")]
     Engines,
+    /// List actual daemon-owned engine instances (IPC v3).
+    #[cfg(target_os = "linux")]
+    Instances,
+    /// Request termination of an owned instance; poll list to confirm exit.
+    #[cfg(target_os = "linux")]
+    StopInstance {
+        id: String,
+        #[arg(long)]
+        consent: bool,
+    },
     /// Collect a bounded number of daemon events, including the initial snapshot.
     #[cfg(target_os = "linux")]
     Events {

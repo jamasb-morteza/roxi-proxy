@@ -9,3 +9,6 @@ pub mod dto;
 pub mod errors;
 #[cfg(target_os = "linux")]
 pub mod handlers;
+
+#[cfg(target_os = "linux")]
+pub mod engines;

@@ -25,3 +25,5 @@ The script optionally accepts --output-dir for an existing QA folder and writes 
 
 ## Remaining
 RP-04B.02: daemon-owned instances, version leases/dependency fencing, single-flight process supervision, dynamic local endpoints without collision or incorrect ownership, verified readiness, bounded restart, stop isolation, crash cleanup, authenticated versioned IPC. RP-04B.03: verified online engine acquisition/catalog publication, independent actual version probes, multi-version list/selection, update/repair/rollback/uninstall with active dependency protections, durable engine telemetry/history and Tile Manage UI. RP-04C: real protocol adapters and exact-route tests. Full Wayland host integration, production engine signer/public artifacts, and terminal installer remain release gates. No live engine process, installed legacy plugin, user data or network mutation in this milestone.
+
+RP-04B.02 adds shared version leases that fence exclusive engine installation while a supervisor uses a version. See ENGINE_SUPERVISOR.md for process, crash and maintenance limits; no production profile-start or route support is implied.

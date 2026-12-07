@@ -1,10 +1,11 @@
+use crate::engines::{actions::Supervisor, handlers::DaemonInstanceControl};
 use crate::{
     adapters::{BoundSocket, InstanceLock, prepare_runtime},
     dto::DaemonOptions,
     errors::DaemonError,
 };
 use roxiproxy_ipc::{dto::DaemonPhase, services::EventBus};
-use std::future::Future;
+use std::{future::Future, sync::Arc, time::Duration};
 use tokio::{task::JoinSet, time::timeout};
 
 pub async fn serve_daemon(
@@ -14,6 +15,16 @@ pub async fn serve_daemon(
     prepare_runtime(&options.runtime_dir)?;
     let _lock = InstanceLock::acquire(&options.runtime_dir)?;
     let socket = BoundSocket::bind(&options.runtime_dir.join("core.sock")).await?;
+    let paths = roxiproxy_core::paths::AppPaths::discover()?;
+    let supervisor = Supervisor::new(
+        std::env::current_exe()?,
+        options.runtime_dir.clone(),
+        paths.providers_dir(),
+    )
+    .map_err(|_| DaemonError::UnsafeRuntime)?;
+    let control = Arc::new(DaemonInstanceControl::new(supervisor));
+    let mut interval = tokio::time::interval(Duration::from_millis(100));
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut tasks = JoinSet::new();
     let events = EventBus::new();
     tokio::pin!(shutdown);
@@ -22,6 +33,7 @@ pub async fn serve_daemon(
         tokio::select! {
             biased;
             () = &mut shutdown => break,
+            _=interval.tick()=>{control.supervisor.lock().await.tick().await;}
             Some(result) = tasks.join_next(), if !tasks.is_empty() => {
                 if result.is_err() { tracing::warn!("IPC session task failed"); }
                 events.publish(DaemonPhase::Ready, tasks.len());
@@ -30,8 +42,9 @@ pub async fn serve_daemon(
                 let (stream, _) = accepted?;
                 let deadline = options.session_timeout;
                 let bus = events.clone();
+                let instances=control.clone();
                 tasks.spawn(async move {
-                    if let Err(error) = roxiproxy_ipc::handlers::serve_connection_with_events(stream, deadline, bus).await {
+                    if let Err(error) = roxiproxy_ipc::handlers::serve_connection_with_instances(stream, deadline, bus,instances).await {
                         tracing::debug!(error = %error, "IPC session ended");
                     }
                 });
@@ -43,6 +56,21 @@ pub async fn serve_daemon(
     events.publish(DaemonPhase::Stopping, tasks.len());
     // Stop accepting, remove the owned socket, then drain in-flight sessions.
     drop(socket);
+    control.supervisor.lock().await.begin_shutdown();
+    // Bound shutdown and never advertise endpoints after stop was requested.
+    let _ = timeout(options.shutdown_grace, async {
+        loop {
+            {
+                let mut supervisor = control.supervisor.lock().await;
+                supervisor.tick().await;
+                if supervisor.is_empty() {
+                    break;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await;
     if timeout(options.shutdown_grace, async {
         while tasks.join_next().await.is_some() {}
     })

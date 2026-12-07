@@ -1,0 +1,24 @@
+use thiserror::Error;
+#[derive(Debug, Error)]
+pub enum SupervisorError {
+    #[error("invalid instance identity or launch policy")]
+    Invalid,
+    #[error("instance already exists")]
+    Duplicate,
+    #[error("instance capacity reached")]
+    Capacity,
+    #[error("instance not found")]
+    NotFound,
+    #[error("engine process could not be started")]
+    Spawn,
+    #[error("engine child exited before endpoint verification")]
+    Exited,
+    #[error("owned local listener did not reach readiness")]
+    NotReady,
+    #[error("child termination could not be confirmed")]
+    Stop,
+    #[error("engine version lease unavailable")]
+    Lease,
+    #[error("private runtime unavailable")]
+    Runtime,
+}

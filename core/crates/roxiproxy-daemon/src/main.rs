@@ -1,7 +1,16 @@
 #[cfg(target_os = "linux")]
-#[tokio::main(flavor = "current_thread")]
-async fn main() -> std::process::ExitCode {
-    roxiproxy_daemon::handlers::entrypoint().await
+fn main() -> std::process::ExitCode {
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|arg| arg == "--engine-child") {
+        return roxiproxy_daemon::engines::actions::engine_child_entry(args);
+    }
+    match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime.block_on(roxiproxy_daemon::handlers::entrypoint()),
+        Err(_) => std::process::ExitCode::FAILURE,
+    }
 }
 
 #[cfg(not(target_os = "linux"))]

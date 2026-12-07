@@ -11,3 +11,4 @@ pub mod services;
 pub const PROTOCOL_VERSION: u16 = 1;
 pub const EVENT_PROTOCOL_VERSION: u16 = 2;
 pub const MAX_FRAME_BYTES: usize = 65_536;
+pub const INSTANCE_PROTOCOL_VERSION: u16 = 3;
