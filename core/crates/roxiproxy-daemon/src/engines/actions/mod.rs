@@ -18,3 +18,6 @@ pub use native_diagnostics::{
     load_diagnostic_profile, probe_native_diagnostic, project_native, start_native_diagnostic,
     stop_native_diagnostic,
 };
+mod check_profile_revision;
+pub use check_profile_revision::check_profile_revision;
+pub(crate) use native_diagnostics::exact_session;

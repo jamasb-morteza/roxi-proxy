@@ -121,7 +121,7 @@ pub async fn start_native_diagnostic(
     pending.1 = true;
     Ok(report)
 }
-fn exact_session(
+pub(crate) fn exact_session(
     supervisor: &Supervisor,
     identity: &ConnectionIdentity,
 ) -> Result<NativeSession, RemoteErrorCode> {

@@ -818,3 +818,105 @@ async fn real_daemon_native_diagnostics_start_probe_stop_and_reuse() {
     daemon.signal("-TERM");
     assert!(daemon.wait().success());
 }
+
+#[tokio::test]
+async fn stale_native_diagnostic_revision_is_revoked_before_probe_admission() {
+    use roxiproxy_core::providers::{
+        contracts::{CredentialChange, ProfileRepository},
+        models::{EngineId, ProfileSpec, Protocol, Security, Transport},
+        repositories::SqliteProfiles,
+    };
+    use roxiproxy_ipc::{
+        adapters::{list_native_diagnostics, probe_native_diagnostic, start_native_diagnostic},
+        dto::{DiagnosticHealth, DiagnosticTarget, RemoteErrorCode, StartNativeDiagnostic},
+    };
+    use tokio::time::{sleep, timeout};
+    let f = Fixture::new();
+    let data = f.home.join(".local/share/roxiproxy");
+    let mut repo = SqliteProfiles::open(&data).unwrap();
+    // Inert local endpoint: this test must reject admission before contacting it.
+    let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut spec = ProfileSpec {
+        label: "revision fixture".into(),
+        engine: EngineId::Native,
+        protocol: Protocol::Socks5,
+        host: "127.0.0.1".into(),
+        port: upstream.local_addr().unwrap().port(),
+        transport: Transport::Tcp,
+        security: Security::None,
+    };
+    let saved = repo.create(&spec, None).unwrap();
+    let mut daemon = f.spawn();
+    daemon.ready(&f.socket()).await;
+    let mut request = StartNativeDiagnostic {
+        instance_id: "00000000000000000000000000000001".into(),
+        profile_id: saved.id.as_str().into(),
+        revision: 1,
+        target: DiagnosticTarget {
+            host: "fixture.test".into(),
+            port: 443,
+        },
+    };
+    let first = start_native_diagnostic(&f.socket(), WAIT, &request, true)
+        .await
+        .unwrap();
+    assert_eq!(first.health, DiagnosticHealth::Unchecked);
+    spec.label = "changed fixture".into();
+    let updated = repo
+        .update(&saved.id, 1, &spec, CredentialChange::Keep)
+        .unwrap();
+    assert_eq!(updated.revision, 2);
+    assert!(matches!(
+        probe_native_diagnostic(&f.socket(), WAIT, &first.identity, true).await,
+        Err(IpcError::Remote(
+            RemoteErrorCode::DiagnosticProfileUnavailable
+        ))
+    ));
+    let until = Instant::now() + WAIT;
+    while !list_native_diagnostics(&f.socket(), WAIT)
+        .await
+        .unwrap()
+        .is_empty()
+    {
+        assert!(Instant::now() < until);
+        sleep(Duration::from_millis(10)).await;
+    }
+    request.revision = 2;
+    let second = start_native_diagnostic(&f.socket(), WAIT, &request, true)
+        .await
+        .unwrap();
+    assert_ne!(second.identity.incarnation, first.identity.incarnation);
+    assert!(matches!(
+        probe_native_diagnostic(&f.socket(), WAIT, &first.identity, true).await,
+        Err(IpcError::Remote(
+            RemoteErrorCode::ConnectionIdentityMismatch
+        ))
+    ));
+    assert_eq!(
+        list_native_diagnostics(&f.socket(), WAIT).await.unwrap()[0].identity,
+        second.identity
+    );
+    repo.delete(&saved.id, 2).unwrap();
+    assert!(matches!(
+        probe_native_diagnostic(&f.socket(), WAIT, &second.identity, true).await,
+        Err(IpcError::Remote(
+            RemoteErrorCode::DiagnosticProfileUnavailable
+        ))
+    ));
+    let until = Instant::now() + WAIT;
+    while !list_native_diagnostics(&f.socket(), WAIT)
+        .await
+        .unwrap()
+        .is_empty()
+    {
+        assert!(Instant::now() < until);
+        sleep(Duration::from_millis(10)).await;
+    }
+    assert!(
+        timeout(Duration::from_millis(100), upstream.accept())
+            .await
+            .is_err()
+    );
+    daemon.signal("-TERM");
+    assert!(daemon.wait().success());
+}

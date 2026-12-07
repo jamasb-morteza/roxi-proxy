@@ -90,7 +90,44 @@ impl InstanceControl for DaemonInstanceControl {
         identity: &'a roxiproxy_ipc::dto::ConnectionIdentity,
     ) -> Pin<Box<dyn Future<Output = Result<(), RemoteErrorCode>> + Send + 'a>> {
         Box::pin(async move {
-            let supervisor = self.supervisor.lock().await;
+            use crate::engines::actions::{check_profile_revision, exact_session};
+            // Verify exact incarnation first. An outdated stop/probe request
+            // cannot revoke a replacement sharing the instance ID.
+            let binding = {
+                let supervisor = self.supervisor.lock().await;
+                exact_session(&supervisor, identity)?
+                    .identity()
+                    .profile
+                    .clone()
+            };
+            let data = self
+                .profile_data
+                .clone()
+                .ok_or(RemoteErrorCode::DiagnosticProfileUnavailable)?;
+            let permit = self
+                .inventory_limit
+                .clone()
+                .acquire_owned()
+                .await
+                .map_err(|_| RemoteErrorCode::DiagnosticProfileUnavailable)?;
+            let current = tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                check_profile_revision(&data, &binding)
+            })
+            .await
+            .map_err(|_| RemoteErrorCode::DiagnosticProfileUnavailable)?
+            .map_err(|_| RemoteErrorCode::DiagnosticProfileUnavailable)?;
+            let mut supervisor = self.supervisor.lock().await;
+            let session = exact_session(&supervisor, identity)?;
+            if !current {
+                // Confirmed edit/deletion revokes the exact captured session
+                // and withdraws its historical observation. Storage errors
+                // above refuse admission but do not assert a confirmed edit.
+                supervisor
+                    .stop_native(session.identity())
+                    .map_err(|_| RemoteErrorCode::DiagnosticNotReady)?;
+                return Err(RemoteErrorCode::DiagnosticProfileUnavailable);
+            }
             crate::engines::actions::probe_native_diagnostic(&supervisor, identity)
         })
     }

@@ -37,3 +37,5 @@ diff check passed. No live plugin, network or user profile modification.
 
 Remaining RP-04D: credential mutation/import UI, groups, dependency-aware
 imports/reimports, migrations and daemon-coordinated mutation fencing.
+
+Subsequent RP-04C.04B.02B.03A checks the current saved revision at public diagnostic Probe admission and revokes an exact outdated session; this is not cross-process transactional fencing. See PROFILE_REVISION_RECONCILIATION.md.
