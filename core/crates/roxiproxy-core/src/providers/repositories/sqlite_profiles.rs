@@ -1,4 +1,5 @@
 mod groups;
+mod metadata_snapshot;
 use crate::providers::{
     adapters::{
         check_file, create_private, decrypt, encrypt, load_key, secure_directory, sync_dir,

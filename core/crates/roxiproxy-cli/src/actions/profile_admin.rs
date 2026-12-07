@@ -5,7 +5,10 @@ use crate::{
 use roxiproxy_core::{
     paths::AppPaths,
     providers::{
-        actions::{create_profile, delete_profile, show_profile, update_profile},
+        actions::{
+            create_profile, delete_profile, preview_profile_metadata, show_profile, update_profile,
+        },
+        dto::MAX_PREVIEW_BYTES,
         errors::ProviderError,
         models::{ProfileId, ProfileSpec},
     },
@@ -41,6 +44,15 @@ pub fn run(
     let data = paths.data_dir();
     use ProfileAdminCommand::*;
     Ok(match command {
+        PreviewImport => {
+            let mut raw = Vec::new();
+            io::stdin()
+                .lock()
+                .take(MAX_PREVIEW_BYTES as u64 + 1)
+                .read_to_end(&mut raw)
+                .map_err(|_| ProviderError::InvalidField("preview"))?;
+            ProfileAdminResponse::Preview(preview_profile_metadata(data, &raw)?)
+        }
         Show { id } => ProfileAdminResponse::Profile(show_profile(data, &ProfileId::parse(&id)?)?),
         Create { consent } => {
             consent_check(consent)?;

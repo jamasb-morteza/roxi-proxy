@@ -19,3 +19,7 @@ pub use manage_profile_groups::{
     create_group, delete_group, initialize_groups, list_groups, rename_group,
     replace_group_members, show_group,
 };
+#[cfg(target_os = "linux")]
+mod preview_profile_metadata;
+#[cfg(target_os = "linux")]
+pub use preview_profile_metadata::preview_profile_metadata;

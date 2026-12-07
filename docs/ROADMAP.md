@@ -88,6 +88,7 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
     - RP-04D.02C [PARTIAL]: group UI/IPC, import preview/reimport and coordinated mutation lifecycle.
       - RP-04D.02C.01 [DONE: source read-only group inventory]: bounded local CLI pagination, QML action/DTO/handler/view, actual 11-group fixture, v1/missing store unchanged and invalid response rejection; 4 new QML scenarios plus 3 regressions passed. Group mutation UI, IPC and live rollout remain open.
       - RP-04D.02C.02 [DONE: source group mutation UI]: consented create/rename/delete and membership editor, preserves off-page memberships, exact revision and fresh readback via local CLI. Actual isolated lifecycle test and 7 QML regressions passed; 221 Rust tests passed. No automatic migration or live rollout. Group IPC remains open.
+      - RP-04D.02C.03A [DONE: metadata-only import preview]: bounded strict JSON batch, read-only consistent metadata snapshot, normalized structural similarity and repeated/invalid rows. 223 regular Rust tests passed. No credential entry, merge, actual import or connection activation. See METADATA_IMPORT_PREVIEW.md.
 - RP-04E: subscription lifecycle and preservation of references.
 - RP-04F: exact-route probes, persisted history, freshness and bounded monitoring.
 - Provider registry and adapters: SOCKS5, HTTP(S), SSH, sing-box/Xray-backed VMess/VLESS/Trojan/Shadowsocks; validate capabilities/configs. WireGuard/OpenVPN/L2TP after baseline.

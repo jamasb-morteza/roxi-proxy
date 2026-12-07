@@ -164,6 +164,8 @@ pub struct DiagnosticIdentityArgs {
 #[cfg(target_os = "linux")]
 #[derive(Debug, Subcommand)]
 pub enum ProfileAdminCommand {
+    /// Read-only metadata similarity report from a bounded versioned JSON batch.
+    PreviewImport,
     Show {
         id: String,
     },

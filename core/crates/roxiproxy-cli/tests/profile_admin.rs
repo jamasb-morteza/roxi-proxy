@@ -318,3 +318,76 @@ fn group_cli_explicit_migration_pagination_and_revision_fencing() {
         0,
     );
 }
+
+#[test]
+fn metadata_preview_is_read_only_and_marks_similarity_without_merging() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    std::fs::create_dir(&home).unwrap();
+    let data = home.join(".local/share/roxiproxy");
+    let mut same = spec();
+    same["host"] = json!("FIXTURE.TEST.");
+    same["label"] = json!("Alternate label");
+    let mut different = spec();
+    different["port"] = json!(1081);
+    let mut invalid = spec();
+    invalid["port"] = json!(0);
+    let input = json!({"schema_version":1,"profiles":[spec(),same,different,invalid]});
+    let raw = serde_json::to_vec(&input).unwrap();
+    let fresh = invoke(&home, &["profile", "preview-import"], &raw, 0);
+    assert!(!data.exists());
+    assert_eq!(fresh["data"]["storage_initialized"], false);
+    assert_eq!(fresh["data"]["rows"][0]["state"], "new_metadata");
+    assert_eq!(fresh["data"]["rows"][1]["state"], "repeated_metadata");
+    assert_eq!(fresh["data"]["rows"][1]["repeated_from"], 0);
+    assert_eq!(fresh["data"]["rows"][3]["state"], "invalid");
+    invoke(
+        &home,
+        &["profile", "create", "--consent"],
+        &serde_json::to_vec(&spec()).unwrap(),
+        0,
+    );
+    let db = data.join("profiles/profiles.sqlite3");
+    let before = std::fs::read(&db).unwrap();
+    let existing = invoke(&home, &["profile", "preview-import"], &raw, 0);
+    assert_eq!(existing["data"]["storage_initialized"], true);
+    assert_eq!(existing["data"]["existing_profiles"], 1);
+    assert_eq!(existing["data"]["rows"][0]["state"], "similar_metadata");
+    assert_eq!(existing["data"]["rows"][1]["existing_matches"], 1);
+    assert_eq!(existing["data"]["rows"][2]["state"], "new_metadata");
+    assert_eq!(existing["data"]["writes_performed"], false);
+    assert_eq!(existing["data"]["runtime_ready"], false);
+    assert_eq!(std::fs::read(&db).unwrap(), before);
+}
+#[test]
+fn metadata_preview_refuses_unrecognized_batches_and_partial_store() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    std::fs::create_dir(&home).unwrap();
+    let data = home.join(".local/share/roxiproxy");
+    for value in [
+        json!({"schema_version":2,"profiles":[spec()]}),
+        json!({"schema_version":1,"profiles":[]}),
+        json!({"schema_version":1,"profiles":vec![spec();129]}),
+        json!({"schema_version":1,"profiles":[spec()],"extra":true}),
+    ] {
+        assert_eq!(
+            invoke(
+                &home,
+                &["profile", "preview-import"],
+                &serde_json::to_vec(&value).unwrap(),
+                1
+            )["error"]["code"],
+            "INVALID_PROFILE"
+        );
+    }
+    assert_eq!(
+        invoke(&home, &["profile", "preview-import"], &vec![b' '; 65537], 1)["error"]["code"],
+        "INVALID_PROFILE"
+    );
+    assert!(!data.exists());
+    std::fs::create_dir_all(data.join("profiles")).unwrap();
+    let raw = serde_json::to_vec(&json!({"schema_version":1,"profiles":[spec()]})).unwrap();
+    invoke(&home, &["profile", "preview-import"], &raw, 1);
+    assert!(!data.join("profiles/profiles.sqlite3").exists());
+}
