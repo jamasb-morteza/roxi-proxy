@@ -586,3 +586,114 @@ fn metadata_apply_refuses_review_after_profile_revision_change_or_invalid_row() 
     );
     assert_eq!(std::fs::read(&db).unwrap(), before);
 }
+
+#[test]
+fn explicit_reimport_preserves_identity_membership_and_noop_revision() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    std::fs::create_dir(&home).unwrap();
+    let a = invoke(
+        &home,
+        &["profile", "create", "--consent"],
+        &serde_json::to_vec(&spec()).unwrap(),
+        0,
+    );
+    let mut second = spec();
+    second["port"] = json!(1081);
+    let b = invoke(
+        &home,
+        &["profile", "create", "--consent"],
+        &serde_json::to_vec(&second).unwrap(),
+        0,
+    );
+    let a_id = a["data"]["id"].as_str().unwrap();
+    let b_id = b["data"]["id"].as_str().unwrap();
+    invoke(&home, &["group", "init", "--consent"], b"", 0);
+    let g = invoke(
+        &home,
+        &["group", "create", "--label", "QA group", "--consent"],
+        b"",
+        0,
+    );
+    let gid = g["data"]["id"].as_str().unwrap();
+    let membership = invoke(
+        &home,
+        &[
+            "group",
+            "replace-members",
+            gid,
+            "--revision",
+            "1",
+            "--member",
+            a_id,
+            "--member",
+            b_id,
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    let mut renamed = spec();
+    renamed["label"] = json!("Renamed metadata");
+    let raw=serde_json::to_vec(&json!({"schema_version":1,"updates":[{"id":a_id,"expected_revision":1,"spec":renamed},{"id":b_id,"expected_revision":1,"spec":second}]})).unwrap();
+    let db = home.join(".local/share/roxiproxy/profiles/profiles.sqlite3");
+    let before = std::fs::read(&db).unwrap();
+    let preview = invoke(&home, &["profile", "preview-reimport"], &raw, 0);
+    assert_eq!(preview["data"]["rows"][0]["changed"], true);
+    assert_eq!(preview["data"]["rows"][0]["endpoint_changed"], false);
+    assert_eq!(preview["data"]["rows"][1]["changed"], false);
+    assert_eq!(std::fs::read(&db).unwrap(), before);
+    let token = preview["data"]["review_token"].as_str().unwrap();
+    assert_eq!(
+        invoke(
+            &home,
+            &["profile", "apply-reimport", "--review-token", token],
+            &raw,
+            1
+        )["error"]["code"],
+        "CONSENT_REQUIRED"
+    );
+    let result = invoke(
+        &home,
+        &[
+            "profile",
+            "apply-reimport",
+            "--review-token",
+            token,
+            "--consent",
+        ],
+        &raw,
+        0,
+    );
+    assert_eq!(
+        result["data"]["updated"],
+        json!([{"index":0,"id":a_id,"revision":2}])
+    );
+    assert_eq!(result["data"]["unchanged"], 1);
+    assert_eq!(
+        invoke(&home, &["group", "show", gid], b"", 0)["data"],
+        membership["data"]
+    );
+    assert_eq!(
+        invoke(&home, &["profile", "show", b_id], b"", 0)["data"],
+        b["data"]
+    );
+    let after = invoke(&home, &["profile", "show", a_id], b"", 0);
+    assert_eq!(after["data"]["spec"], renamed);
+    assert_eq!(after["data"]["revision"], 2);
+    assert_eq!(
+        invoke(
+            &home,
+            &[
+                "profile",
+                "apply-reimport",
+                "--review-token",
+                token,
+                "--consent"
+            ],
+            &raw,
+            1
+        )["error"]["code"],
+        "PROFILE_CONFLICT"
+    );
+}

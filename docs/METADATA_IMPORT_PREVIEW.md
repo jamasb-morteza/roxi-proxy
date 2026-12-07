@@ -97,3 +97,37 @@ strict Clippy, formatting and manifest validation passed. No live plugin
 deployment, physical desktop-click acceptance, actual user data or
 network changes. Legacy reimport, credential entry and full subscription
 lifecycle remain open.
+
+## RP-04D.02C.04A — explicit identity-preserving metadata reimport
+
+The local CLI now also accepts a strict version 1 reimport JSON object
+with an updates array, each entry carrying id, expected_revision and spec.
+The existing 65536-byte and 128-row limits apply. Duplicate target IDs,
+unknown fields, missing profiles, invalid specs and stale revisions are
+rejected. No heuristic matching or automatic merge is performed. Preview
+is read-only and requires an existing store.
+
+    roxiproxy profile preview-reimport --json < metadata-updates.json
+    roxiproxy profile apply-reimport --review-token REVIEW_TOKEN --consent --json < metadata-updates.json
+
+Preview identifies each exact row, revision, whether metadata differs,
+whether bound endpoint fields change, and credential presence only.
+Apply rechecks the input/snapshot checksum, consent, exact identities
+and revisions inside an immediate transaction. It updates only spec and
+revision columns for changed rows; no-op rows retain their revision.
+Existing credential-bearing profiles cannot change bound endpoint
+fields. Membership references and stable IDs are preserved. No credential
+entry, export, replacement, deletion or runtime authorization. Any
+invalid row or write error aborts the whole operation.
+This is explicit local structural metadata reconciliation, not automatic
+legacy or subscription synchronization. The checksum conservatively
+rejects unrelated profile changes. Continuous daemon mutation
+coordination and UI reimport remain open.
+
+Three new tests passed: actual local CLI reimport with group membership
+preservation, unchanged row and stale replay rejection; SQLite
+trigger-induced second update failure restores all original rows;
+duplicate/missing/stale ID rejection and no-op revision preservation.
+230 regular Rust tests passed, zero failed, 11 default-ignored. Strict
+Clippy, formatting and diff checks passed. No live plugin, real user
+database, credential input or network changes.

@@ -47,6 +47,15 @@ pub struct ProfileSpec {
     pub security: Security,
 }
 impl ProfileSpec {
+    /// Fields to which the existing credential is bound.
+    pub(crate) fn same_endpoint(&self, other: &Self) -> bool {
+        self.engine == other.engine
+            && self.protocol == other.protocol
+            && self.host == other.host
+            && self.port == other.port
+            && self.transport == other.transport
+            && self.security == other.security
+    }
     /// Structural metadata only; protocol-specific credentials, WS/gRPC/REALITY
     /// settings and validation belong to the concrete adapter. Never a ready signal.
     pub fn validate(&self) -> Result<(), ProviderError> {

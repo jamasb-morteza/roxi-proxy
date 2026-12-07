@@ -10,3 +10,7 @@ mod profile_group;
 pub use profile_group::{
     GroupId, MAX_GROUP_MEMBERS, MAX_GROUPS, ProfileGroup, validate_group_label,
 };
+#[cfg(target_os = "linux")]
+mod metadata_change;
+#[cfg(target_os = "linux")]
+pub(crate) use metadata_change::MetadataChange;

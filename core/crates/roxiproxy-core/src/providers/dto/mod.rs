@@ -15,3 +15,8 @@ pub use import_preview::{
     ImportedMetadata, MAX_PREVIEW_BYTES, MAX_PREVIEW_ROWS, MetadataImportReceipt, MetadataPreview,
     MetadataPreviewInput, MetadataPreviewRow, MetadataPreviewState,
 };
+mod metadata_reimport;
+pub use metadata_reimport::{
+    MetadataReimportEntry, MetadataReimportInput, MetadataReimportPreview, MetadataReimportReceipt,
+    MetadataReimportRow,
+};

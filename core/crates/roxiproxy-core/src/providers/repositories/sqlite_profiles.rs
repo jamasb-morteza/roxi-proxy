@@ -254,14 +254,6 @@ fn key_for_write(
     }
     Ok(key)
 }
-fn endpoint_unchanged(old: &ProfileSpec, new: &ProfileSpec) -> bool {
-    old.engine == new.engine
-        && old.protocol == new.protocol
-        && old.host == new.host
-        && old.port == new.port
-        && old.transport == new.transport
-        && old.security == new.security
-}
 impl ProfileRepository for SqliteProfiles {
     fn create(
         &mut self,
@@ -340,7 +332,7 @@ impl ProfileRepository for SqliteProfiles {
         }
         let has_credential = match secret {
             CredentialChange::Keep => {
-                if old.has_credential && !endpoint_unchanged(&old.spec, spec) {
+                if old.has_credential && !old.spec.same_endpoint(spec) {
                     return Err(ProviderError::InvalidField("credential_change_required"));
                 }
                 tx.execute(

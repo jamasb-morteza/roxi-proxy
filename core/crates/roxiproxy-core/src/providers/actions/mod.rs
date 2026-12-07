@@ -27,3 +27,7 @@ pub use preview_profile_metadata::preview_profile_metadata;
 mod apply_profile_metadata;
 #[cfg(target_os = "linux")]
 pub use apply_profile_metadata::apply_profile_metadata;
+#[cfg(target_os = "linux")]
+mod reimport_profile_metadata;
+#[cfg(target_os = "linux")]
+pub use reimport_profile_metadata::{apply_metadata_reimport, preview_metadata_reimport};

@@ -6,8 +6,8 @@ use roxiproxy_core::{
     paths::AppPaths,
     providers::{
         actions::{
-            apply_profile_metadata, create_profile, delete_profile, preview_profile_metadata,
-            show_profile, update_profile,
+            apply_metadata_reimport, apply_profile_metadata, create_profile, delete_profile,
+            preview_metadata_reimport, preview_profile_metadata, show_profile, update_profile,
         },
         dto::MAX_PREVIEW_BYTES,
         errors::ProviderError,
@@ -63,6 +63,21 @@ pub fn run(
         } => {
             consent_check(consent)?;
             ProfileAdminResponse::Imported(apply_profile_metadata(
+                data,
+                &read_batch()?,
+                &review_token,
+                consent,
+            )?)
+        }
+        PreviewReimport => {
+            ProfileAdminResponse::ReimportPreview(preview_metadata_reimport(data, &read_batch()?)?)
+        }
+        ApplyReimport {
+            review_token,
+            consent,
+        } => {
+            consent_check(consent)?;
+            ProfileAdminResponse::Reimported(apply_metadata_reimport(
                 data,
                 &read_batch()?,
                 &review_token,

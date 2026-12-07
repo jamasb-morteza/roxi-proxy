@@ -173,6 +173,15 @@ pub enum ProfileAdminCommand {
         #[arg(long)]
         consent: bool,
     },
+    /// Review explicit metadata replacements by stable ID and current revision.
+    PreviewReimport,
+    /// Apply exactly reviewed metadata changes without replacing credentials.
+    ApplyReimport {
+        #[arg(long)]
+        review_token: String,
+        #[arg(long)]
+        consent: bool,
+    },
     Show {
         id: String,
     },
