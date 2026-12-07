@@ -162,3 +162,24 @@ The error is fixed in source, not yet in the installed root-owned builder.
 Actual desktop proxy and TUN internet acceptance still require user test.
 No full live desktop visual inspection, network changes or user profile
 modifications were performed.
+
+## v4 — circular primary action and icon alignment
+
+The circular Power control is now the sole primary Connect/Disconnect/Setup
+action in both modes. It has a fixed 108x108 layout, centered vector icon and
+action label, focus/hover feedback, and a busy indicator while actions are
+disabled. The old rectangular primary action is removed. Setup and required
+update remain accessible through the same control. Existing activation,
+permission, status and resource semantics are unchanged.
+DeviceIcon uses fixed vector geometry for power, refresh, globe, monitor
+and selection indicators rather than font glyph baselines. ModePicker
+icons occupy fixed centered cells, with text and selection indicator
+vertically aligned. Refresh has its own centered compact icon button.
+32 Python tests passed; the Quickshell test exercises actual button click
+signals for connect, disconnect and setup, with disabled busy/invalid
+connection states. Two offscreen card renders (296x301, 496x301) passed.
+Installed components updated after staging and backing up to
+~/.config/omarchy/roxiproxy-power-backup-xw33i1lg/.
+Official shell restart, ping and summon succeeded, with actual log
+"RoxiProxy Whole Device circular power v4 loaded". No live network
+activation or full interactive desktop visual inspection was performed.

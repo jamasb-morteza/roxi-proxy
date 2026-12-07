@@ -30,7 +30,7 @@ Rectangle {
     readonly property color tone: phase==="active"?green:phase==="failed"?red:["connecting","disconnecting","setup"].includes(phase)?blue:phase==="missing"||phase==="unknown"?amber:foreground
     Layout.fillWidth:true
     implicitHeight: body.implicitHeight+28
-    Component.onCompleted: console.log("RoxiProxy Whole Device modes v3 loaded")
+    Component.onCompleted: console.log("RoxiProxy Whole Device circular power v4 loaded")
     radius:12
     color:Qt.rgba(foreground.r,foreground.g,foreground.b,0.045)
     border.color:Qt.rgba(tone.r,tone.g,tone.b,0.25)
@@ -42,14 +42,85 @@ Rectangle {
         RowLayout {
             Layout.fillWidth:true
             Text {text:root.mode==="desktop"?qsTr("BROWSER & APPS"):qsTr("ENTIRE DEVICE");color:root.foreground;font.bold:true;font.pixelSize:11;opacity:0.65;Layout.fillWidth:true}
-            Ui.Button {text:"";tooltipText:qsTr("Refresh status");iconText:"󰑐";bordered:true;foreground:root.foreground;enabled:!root.busy;onClicked:root.refreshRequested()}
+            Controls.Button {
+                id:refresh
+                Layout.preferredWidth:30;Layout.preferredHeight:30
+                padding:0;hoverEnabled:true
+                enabled:!root.busy
+                Accessible.name:qsTr("Refresh status")
+                Controls.ToolTip.visible:hovered
+                Controls.ToolTip.text:qsTr("Refresh status")
+                contentItem:Item {
+                    DeviceIcon {anchors.centerIn:parent;width:17;height:17;name:"refresh";ink:root.foreground}
+                }
+                background:Rectangle {
+                    radius:7
+                    color:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,refresh.hovered?0.12:0.035)
+                    border.color:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,refresh.activeFocus?0.8:0.22)
+                }
+                onClicked:root.refreshRequested()
+            }
         }
-        Rectangle {
+        Controls.Button {
+            id:primary
+            objectName:"devicePrimary"
             Layout.alignment:Qt.AlignHCenter
-            Layout.preferredWidth:64;Layout.preferredHeight:64;radius:32
-            color:Qt.rgba(root.tone.r,root.tone.g,root.tone.b,0.10)
-            border.width:2;border.color:Qt.rgba(root.tone.r,root.tone.g,root.tone.b,0.65)
-            Text {anchors.centerIn:parent;text:"󰐥";font.family:Style.font.family;font.pixelSize:30;color:root.tone}
+            Layout.preferredWidth:108
+            Layout.preferredHeight:108
+            Layout.minimumWidth:108
+            Layout.minimumHeight:108
+            padding:0
+            hoverEnabled:true
+            focusPolicy:Qt.StrongFocus
+            readonly property bool disconnecting:!!root.status.serviceActive||!!root.status.interfaceUp
+            readonly property color ink:root.busy?root.blue:disconnecting?root.red:root.needsSetup?root.amber:root.green
+            text:root.busy?qsTr("Working…"):disconnecting?qsTr("Disconnect"):root.needsSetup?(root.status.updateRequired?qsTr("Update"):qsTr("Set up")):qsTr("Connect")
+            enabled:!root.busy&&root.status.known===true&&(disconnecting||root.needsSetup||root.status.installed&&root.canConnect)
+            Accessible.name:text
+            Accessible.description:root.needsSetup?qsTr("Install or update device connection support"):text
+            Controls.ToolTip.visible:hovered
+            Controls.ToolTip.delay:350
+            Controls.ToolTip.text:text
+            background:Rectangle{
+                radius:width/2
+                color:Qt.rgba(primary.ink.r,primary.ink.g,primary.ink.b,primary.down?0.27:primary.hovered?0.18:0.09)
+                border.width:primary.activeFocus?3:2
+                border.color:primary.activeFocus?root.foreground:primary.ink
+                opacity:primary.enabled||root.busy?1:0.4
+                Behavior on color { ColorAnimation { duration:120 } }
+            }
+            contentItem:Item {
+                Column {
+                    anchors.centerIn:parent
+                    spacing:5
+                    DeviceIcon {
+                        anchors.horizontalCenter:parent.horizontalCenter
+                        width:34;height:34
+                        name:"power";ink:primary.ink
+                        visible:!root.busy
+                        opacity:primary.enabled?1:0.5
+                    }
+                    Controls.BusyIndicator {
+                        anchors.horizontalCenter:parent.horizontalCenter
+                        width:34;height:34
+                        running:root.busy
+                        visible:running
+                    }
+                    Text {
+                        anchors.horizontalCenter:parent.horizontalCenter
+                        text:primary.text
+                        font.pixelSize:12
+                        font.bold:true
+                        color:primary.ink
+                        opacity:primary.enabled||root.busy?1:0.5
+                    }
+                }
+            }
+            onClicked:{
+                if(disconnecting)root.disconnectRequested()
+                else if(root.needsSetup)root.setupRequested()
+                else root.connectRequested()
+            }
         }
         Text {
             Layout.fillWidth:true;horizontalAlignment:Text.AlignHCenter;font.bold:true;font.pixelSize:20;color:root.tone;wrapMode:Text.Wrap
@@ -64,35 +135,6 @@ Rectangle {
                  root.phase==="unknown"?qsTr("Refresh to check system support and service status."):
                  root.phase==="failed"?qsTr("Review the error or refresh system status."):
                  qsTr("Choose a proxy, then connect.")
-        }
-        Controls.Button {
-            id:primary
-            objectName:"devicePrimary"
-            Layout.fillWidth:true
-            Layout.preferredHeight:46
-            property bool disconnecting:root.status.serviceActive||root.status.interfaceUp
-            property color ink:disconnecting?root.red:root.green
-            text:root.busy?qsTr("Please wait…"):disconnecting?qsTr("Disconnect"):root.needsSetup?(root.status.updateRequired?qsTr("Update connection support"):qsTr("Set up device connection")):qsTr("Connect")
-            enabled:!root.busy&&root.status.known===true&&(disconnecting||root.needsSetup||root.status.installed&&root.canConnect)
-            contentItem:Text {
-                text:primary.text
-                font.bold:true;font.pixelSize:15
-                horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter
-                color:primary.disconnecting?root.red:root.dark?"#12251c":"#ffffff"
-                opacity:primary.enabled?1:0.5
-            }
-            background:Rectangle{
-                radius:8
-                color:primary.disconnecting?Qt.rgba(root.red.r,root.red.g,root.red.b,0.1):primary.down?Qt.darker(root.green,1.15):root.green
-                border.width:primary.activeFocus?2:1
-                border.color:primary.disconnecting?root.red:primary.activeFocus?root.foreground:root.green
-                opacity:primary.enabled?1:0.35
-            }
-            onClicked:{
-                if(disconnecting)root.disconnectRequested()
-                else if(root.needsSetup)root.setupRequested()
-                else root.connectRequested()
-            }
         }
         Text {
             Layout.fillWidth:true;visible:!!root.connectHint&&!root.status.serviceActive&&!root.status.interfaceUp&&root.status.installed
