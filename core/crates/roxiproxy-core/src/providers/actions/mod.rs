@@ -31,3 +31,10 @@ pub use apply_profile_metadata::apply_profile_metadata;
 mod reimport_profile_metadata;
 #[cfg(target_os = "linux")]
 pub use reimport_profile_metadata::{apply_metadata_reimport, preview_metadata_reimport};
+#[cfg(target_os = "linux")]
+mod manage_subscriptions;
+#[cfg(target_os = "linux")]
+pub use manage_subscriptions::{
+    create_subscription, delete_subscription, initialize_subscriptions, list_subscriptions,
+    rename_subscription, replace_subscription_references, show_subscription,
+};

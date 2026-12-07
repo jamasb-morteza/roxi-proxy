@@ -1,0 +1,106 @@
+use crate::{
+    commands::SubscriptionAdminCommand,
+    dto::{ErrorResponse, SubscriptionAdminResponse},
+};
+use roxiproxy_core::{
+    paths::AppPaths,
+    providers::{
+        actions::{
+            create_subscription, delete_subscription, initialize_subscriptions, list_subscriptions,
+            rename_subscription, replace_subscription_references, show_subscription,
+        },
+        errors::ProviderError,
+        models::{
+            MAX_SUBSCRIPTION_REFERENCES, ProfileId, SubscriptionId, SubscriptionReference,
+            validate_source_key,
+        },
+    },
+};
+
+pub fn run(
+    paths: &AppPaths,
+    command: SubscriptionAdminCommand,
+) -> Result<SubscriptionAdminResponse, ErrorResponse> {
+    let data = paths.data_dir();
+    use SubscriptionAdminCommand::*;
+    Ok(match command {
+        Init { consent } => {
+            initialize_subscriptions(data, consent)?;
+            SubscriptionAdminResponse::Initialized { schema_version: 3 }
+        }
+        Create { label, consent } => {
+            SubscriptionAdminResponse::Subscription(create_subscription(data, &label, consent)?)
+        }
+        Show { id } => SubscriptionAdminResponse::Subscription(show_subscription(
+            data,
+            &SubscriptionId::parse(&id)?,
+        )?),
+        List { limit, after } => SubscriptionAdminResponse::Page(list_subscriptions(
+            data,
+            limit,
+            after
+                .as_deref()
+                .map(SubscriptionId::parse)
+                .transpose()?
+                .as_ref(),
+        )?),
+        Rename {
+            id,
+            revision,
+            label,
+            consent,
+        } => SubscriptionAdminResponse::Subscription(rename_subscription(
+            data,
+            &SubscriptionId::parse(&id)?,
+            revision,
+            &label,
+            consent,
+        )?),
+        ReplaceReferences {
+            id,
+            revision,
+            reference,
+            consent,
+        } => {
+            if !consent {
+                return Err(ProviderError::ConsentRequired.into());
+            }
+            if reference.len() > MAX_SUBSCRIPTION_REFERENCES {
+                return Err(ProviderError::InvalidField("subscription_references").into());
+            }
+            let references = reference
+                .iter()
+                .map(|value| {
+                    let (key, pid) = value
+                        .split_once('=')
+                        .ok_or(ProviderError::InvalidField("subscription_reference"))?;
+                    validate_source_key(key)?;
+                    Ok(SubscriptionReference {
+                        source_key: key.into(),
+                        profile_id: ProfileId::parse(pid)?,
+                    })
+                })
+                .collect::<Result<Vec<_>, ProviderError>>()?;
+            SubscriptionAdminResponse::Subscription(replace_subscription_references(
+                data,
+                &SubscriptionId::parse(&id)?,
+                revision,
+                &references,
+                consent,
+            )?)
+        }
+        Delete {
+            id,
+            revision,
+            consent,
+        } => {
+            let id = SubscriptionId::parse(&id)?;
+            delete_subscription(data, &id, revision, consent)?;
+            SubscriptionAdminResponse::Deleted {
+                id: id.as_str().into(),
+                revision,
+                state: "deleted",
+            }
+        }
+    })
+}

@@ -82,7 +82,7 @@ pub(super) fn verify_group_schema(conn: &Connection) -> Result<(), ProviderError
     Ok(())
 }
 fn require_groups(conn: &Connection) -> Result<(), ProviderError> {
-    if schema_version(conn)? != 2 {
+    if !matches!(schema_version(conn)?, 2 | 3) {
         return Err(ProviderError::Schema);
     }
     verify_group_schema(conn)
@@ -90,18 +90,20 @@ fn require_groups(conn: &Connection) -> Result<(), ProviderError> {
 impl SqliteProfiles {
     /// Explicit schema migration. No migration occurs on ordinary profile
     /// opens or inventory reads. The existing profile rows stay untouched.
-    pub fn initialize_groups(&mut self) -> Result<(), ProviderError> {
+    pub fn initialize_groups(&mut self) -> Result<u32, ProviderError> {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
         match schema_version(&tx)? {
             1 => tx.execute_batch(GROUP_SCHEMA).map_err(storage)?,
-            2 => {}
+            2 | 3 => {}
             _ => return Err(ProviderError::Schema),
         }
         verify_group_schema(&tx)?;
-        tx.commit().map_err(storage)
+        let version = schema_version(&tx)? as u32;
+        tx.commit().map_err(storage)?;
+        Ok(version)
     }
 }
 fn load(conn: &Connection, id: &GroupId) -> Result<ProfileGroup, ProviderError> {

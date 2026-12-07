@@ -697,3 +697,156 @@ fn explicit_reimport_preserves_identity_membership_and_noop_revision() {
         "PROFILE_CONFLICT"
     );
 }
+
+#[test]
+fn subscription_cli_preserves_stable_references_through_reimport() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    std::fs::create_dir(&home).unwrap();
+    assert_eq!(
+        invoke(&home, &["subscription", "init"], b"", 1)["error"]["code"],
+        "CONSENT_REQUIRED"
+    );
+    invoke(&home, &["subscription", "init", "--consent"], b"", 1);
+    assert!(!home.join(".local/share/roxiproxy").exists());
+    let row = invoke(
+        &home,
+        &["profile", "create", "--consent"],
+        &serde_json::to_vec(&spec()).unwrap(),
+        0,
+    );
+    let pid = row["data"]["id"].as_str().unwrap();
+    assert_eq!(
+        invoke(&home, &["subscription", "init", "--consent"], b"", 1)["error"]["code"],
+        "PROVIDER_SCHEMA_UNSUPPORTED"
+    );
+    invoke(&home, &["group", "init", "--consent"], b"", 0);
+    assert_eq!(
+        invoke(&home, &["subscription", "init", "--consent"], b"", 0)["data"]["schema_version"],
+        3
+    );
+    assert_eq!(
+        invoke(&home, &["group", "init", "--consent"], b"", 0)["data"]["schema_version"],
+        3
+    );
+    let source = invoke(
+        &home,
+        &[
+            "subscription",
+            "create",
+            "--label",
+            "QA source",
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    let sid = source["data"]["id"].as_str().unwrap();
+    assert_eq!(source["data"]["source_kind"], "manual_metadata");
+    let reference = format!("item-01={pid}");
+    let saved = invoke(
+        &home,
+        &[
+            "subscription",
+            "replace-references",
+            sid,
+            "--revision",
+            "1",
+            "--reference",
+            &reference,
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    assert_eq!(saved["data"]["revision"], 2);
+    assert_eq!(
+        saved["data"]["references"],
+        json!([{"source_key":"item-01","profile_id":pid}])
+    );
+    assert_eq!(
+        invoke(
+            &home,
+            &["profile", "delete", pid, "--revision", "1", "--consent"],
+            b"",
+            1
+        )["error"]["code"],
+        "INVALID_PROFILE"
+    );
+    let mut renamed = spec();
+    renamed["label"] = json!("QA renamed");
+    let raw = serde_json::to_vec(
+        &json!({"schema_version":1,"updates":[{"id":pid,"expected_revision":1,"spec":renamed}]}),
+    )
+    .unwrap();
+    let reviewed = invoke(&home, &["profile", "preview-reimport"], &raw, 0);
+    invoke(
+        &home,
+        &[
+            "profile",
+            "apply-reimport",
+            "--review-token",
+            reviewed["data"]["review_token"].as_str().unwrap(),
+            "--consent",
+        ],
+        &raw,
+        0,
+    );
+    assert_eq!(
+        invoke(&home, &["subscription", "show", sid], b"", 0)["data"],
+        saved["data"]
+    );
+    invoke(
+        &home,
+        &["subscription", "create", "--label", "Second", "--consent"],
+        b"",
+        0,
+    );
+    let first = invoke(&home, &["subscription", "list", "--limit", "1"], b"", 0);
+    let cursor = first["data"]["next_after"].as_str().unwrap();
+    let second = invoke(
+        &home,
+        &["subscription", "list", "--limit", "1", "--after", cursor],
+        b"",
+        0,
+    );
+    assert_eq!(second["data"]["subscriptions"].as_array().unwrap().len(), 1);
+    assert_ne!(
+        first["data"]["subscriptions"][0]["id"],
+        second["data"]["subscriptions"][0]["id"]
+    );
+    assert!(second["data"]["next_after"].is_null());
+    assert_eq!(
+        invoke(
+            &home,
+            &[
+                "subscription",
+                "delete",
+                sid,
+                "--revision",
+                "1",
+                "--consent"
+            ],
+            b"",
+            1
+        )["error"]["code"],
+        "PROFILE_CONFLICT"
+    );
+    invoke(
+        &home,
+        &[
+            "subscription",
+            "delete",
+            sid,
+            "--revision",
+            "2",
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    assert_eq!(
+        invoke(&home, &["profile", "show", pid], b"", 0)["data"]["revision"],
+        2
+    );
+}

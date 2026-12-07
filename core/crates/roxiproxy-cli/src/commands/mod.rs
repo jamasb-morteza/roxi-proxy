@@ -70,6 +70,12 @@ pub enum Command {
         #[command(subcommand)]
         command: GroupAdminCommand,
     },
+    /// Local subscription source metadata and stable profile references; no fetch.
+    #[cfg(target_os = "linux")]
+    Subscription {
+        #[command(subcommand)]
+        command: SubscriptionAdminCommand,
+    },
     /// List profile-bound instances without certifying route readiness (IPC v5).
     #[cfg(target_os = "linux")]
     Connections,
@@ -250,6 +256,58 @@ pub enum GroupAdminCommand {
         consent: bool,
     },
     /// Delete only the group and its memberships, not profiles.
+    Delete {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        consent: bool,
+    },
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Subcommand)]
+pub enum SubscriptionAdminCommand {
+    /// Explicitly upgrade an existing v2 profile store to v3.
+    Init {
+        #[arg(long)]
+        consent: bool,
+    },
+    Create {
+        #[arg(long)]
+        label: String,
+        #[arg(long)]
+        consent: bool,
+    },
+    Show {
+        id: String,
+    },
+    List {
+        #[arg(long,default_value_t=25,value_parser=clap::value_parser!(u16).range(1..=50))]
+        limit: u16,
+        #[arg(long)]
+        after: Option<String>,
+    },
+    Rename {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        label: String,
+        #[arg(long)]
+        consent: bool,
+    },
+    /// Replace the entire reference set with non-secret ITEM_KEY=PROFILE_ID entries.
+    ReplaceReferences {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        reference: Vec<String>,
+        #[arg(long)]
+        consent: bool,
+    },
+    /// Remove only source metadata and references; preserve all profiles.
     Delete {
         id: String,
         #[arg(long)]

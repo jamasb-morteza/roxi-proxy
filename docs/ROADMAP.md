@@ -93,7 +93,10 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
       - RP-04D.02C.03C [DONE: source import preview/apply UI]: metadata-only bounded input, exact review, consent, strict receipt validation, real local CLI lifecycle and eight QML regressions passed. 227 Rust tests passed. No live rollout or legacy reimport.
       - RP-04D.02C.04A [DONE: explicit local metadata reimport]: stable IDs, expected revisions, bounded review/apply, transactional metadata-only replacement, unchanged rows keep revisions and group references preserved. Bound credential endpoint changes refused. 230 regular Rust tests passed. Automatic legacy/subscription reconciliation, reimport UI and daemon mutation coordination remain open.
       - RP-04D.02C.04B [DONE: source reimport UI]: exact identity/revision review and receipt validation, consented updates, unchanged rows and group relationships preserved; actual isolated CLI/QML lifecycle and nine prior scenarios passed. 230 Rust tests passed. No live rollout or automatic source synchronization.
-- RP-04E: subscription lifecycle and preservation of references.
+- RP-04E [PARTIAL]: subscription lifecycle and preservation of references.
+  - RP-04E.01 [DONE: manual metadata source registry]: explicit SQLite v2-to-v3 migration, source CRUD and stable item-to-profile references, revision fencing, rollback, profile deletion protection and preserved references through metadata reimport. Local CLI only; 234 regular Rust tests passed. See SUBSCRIPTION_REGISTRY.md.
+  - RP-04E.02 [OPEN]: reviewed source snapshots and dependency-aware refresh reconciliation.
+  - RP-04E.03 [OPEN]: supported source retrieval, refresh history and scheduling, UI/IPC, isolated acceptance.
 - RP-04F: exact-route probes, persisted history, freshness and bounded monitoring.
 - Provider registry and adapters: SOCKS5, HTTP(S), SSH, sing-box/Xray-backed VMess/VLESS/Trojan/Shadowsocks; validate capabilities/configs. WireGuard/OpenVPN/L2TP after baseline.
 - Provider discovery, version checks, explicit install, process supervision, local ports, health probes, redacted logs; enforce host key verification for SSH.

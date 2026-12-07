@@ -100,3 +100,7 @@ three profile inventory scenarios passed. The test drives the bridge,
 not physical desktop clicks. Full Rust regression: 221 passed, zero
 failed, 11 ignored. Strict Clippy, format, qmllint, manifest validation
 and diff checks passed. No live plugin, real data or network changed.
+
+Subsequent RP-04E.01 supports group storage in schema v3. Group init
+reports the actual schema version (2 or 3) and never downgrades v3.
+See SUBSCRIPTION_REGISTRY.md for the explicit subscription upgrade.

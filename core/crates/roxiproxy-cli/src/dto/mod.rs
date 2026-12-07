@@ -33,3 +33,7 @@ pub use profile_admin::ProfileAdminResponse;
 mod group_admin;
 #[cfg(target_os = "linux")]
 pub use group_admin::GroupAdminResponse;
+#[cfg(target_os = "linux")]
+mod subscription_admin;
+#[cfg(target_os = "linux")]
+pub use subscription_admin::SubscriptionAdminResponse;

@@ -14,7 +14,7 @@ fn consent_required(consent: bool) -> Result<(), ProviderError> {
         Err(ProviderError::ConsentRequired)
     }
 }
-pub fn initialize_groups(data: &Path, consent: bool) -> Result<(), ProviderError> {
+pub fn initialize_groups(data: &Path, consent: bool) -> Result<u32, ProviderError> {
     consent_required(consent)?;
     SqliteProfiles::open(data)?.initialize_groups()
 }

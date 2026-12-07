@@ -21,10 +21,9 @@ pub fn run(
     let data = paths.data_dir();
     use GroupAdminCommand::*;
     Ok(match command {
-        Init { consent } => {
-            initialize_groups(data, consent)?;
-            GroupAdminResponse::Initialized { schema_version: 2 }
-        }
+        Init { consent } => GroupAdminResponse::Initialized {
+            schema_version: initialize_groups(data, consent)?,
+        },
         Create { label, consent } => {
             GroupAdminResponse::Group(create_group(data, &label, consent)?)
         }

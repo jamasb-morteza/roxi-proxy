@@ -14,3 +14,8 @@ pub use profile_group::{
 mod metadata_change;
 #[cfg(target_os = "linux")]
 pub(crate) use metadata_change::MetadataChange;
+mod subscription;
+pub use subscription::{
+    MAX_SUBSCRIPTION_REFERENCES, MAX_SUBSCRIPTIONS, Subscription, SubscriptionId,
+    SubscriptionReference, validate_source_key, validate_subscription_label,
+};

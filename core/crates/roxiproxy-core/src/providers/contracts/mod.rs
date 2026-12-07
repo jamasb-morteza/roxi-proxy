@@ -8,3 +8,5 @@ mod tunnel_connector;
 pub use tunnel_connector::{Tunnel, TunnelConnector, TunnelStream};
 mod group_repository;
 pub use group_repository::GroupRepository;
+mod subscription_repository;
+pub use subscription_repository::SubscriptionRepository;

@@ -20,3 +20,7 @@ pub use metadata_reimport::{
     MetadataReimportEntry, MetadataReimportInput, MetadataReimportPreview, MetadataReimportReceipt,
     MetadataReimportRow,
 };
+mod subscription_metadata;
+pub use subscription_metadata::{
+    SubscriptionMetadata, SubscriptionPage, SubscriptionReferenceMetadata,
+};

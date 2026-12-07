@@ -113,6 +113,10 @@ pub fn run() -> ExitCode {
         #[cfg(target_os = "linux")]
         Command::Group { command } => emit(actions::group_admin::run(&paths, command), cli.json),
         #[cfg(target_os = "linux")]
+        Command::Subscription { command } => {
+            emit(actions::subscription_admin::run(&paths, command), cli.json)
+        }
+        #[cfg(target_os = "linux")]
         Command::Connections => run_async(actions::connections::connections(&paths), cli.json),
         #[cfg(target_os = "linux")]
         Command::StopConnection {

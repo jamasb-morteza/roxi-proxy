@@ -48,3 +48,5 @@ pub mod native_diagnostics;
 pub mod profile_admin;
 #[cfg(target_os = "linux")]
 pub mod profiles;
+#[cfg(target_os = "linux")]
+pub mod subscription_admin;
