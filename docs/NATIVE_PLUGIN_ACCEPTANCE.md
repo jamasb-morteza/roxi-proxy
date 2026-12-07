@@ -1,0 +1,19 @@
+# RP-03.06A — isolated native plugin/package acceptance
+
+Development acceptance, partial RP-03.06. The actual Omarchy manifest validator accepts the source plugin. Two new opt-in test programs extend acceptance beyond fake mutation responses.
+
+## Actual signed installation from QML
+test_real_install.py signs the real debug Core CLI/daemon using a disposable Ed25519 key, builds a pinned development bootstrap, then restores the normal unpinned build. The test copies real QML CoreStatus/CoreBridge and Omarchy UI components into a temporary environment. Bubblewrap supplies a private filesystem root (owned by the current user, satisfying the actual installer directory safety checks), HOME, runtime, /run, /tmp, PID and network namespaces; /usr and /etc are read-only. There is no host session bus, user manager or home mount. With explicit QML consent, the genuine bootstrap verified and atomically installed the signed artifacts, emitted discovering, bundled_payload, verifying, installing, installed, starting_service, then returned SERVICE_COMMAND_FAILED because the isolated systemd manager was deliberately absent. Independent QML refresh correctly reported installed_unverified and rejected duplicate install. SHA-256 of both installed files and managed current/entrypoint symlinks verified; no socket was created. This is a genuine QML-to-installer file-install and failure-path test, not successful managed service startup. The initial sandbox with a foreign unmapped root was rejected as UNSAFE_DIRECTORY; the isolated filesystem was corrected rather than weakening installer checks.
+
+## Actual Omarchy add/enable/remove
+test_plugin_lifecycle.py packages the committed plugin tree at the root of a disposable local bare Git fixture with detached HEAD and includes the development bootstrap binary. No project branch or worktree is created. The fixture is not a published release. A separate Bubblewrap namespace runs Quickshell offscreen and a minimal test-only IPC host with the actual installed Omarchy PluginRegistry.qml, scan-plugins and configuration mutation methods. Actual Omarchy CLI scripts perform plugin add --enable --section right --yes, manifest validation, discovery in the registry, enablement, duplicate-add rejection and remove --yes; registry confirms removal. No fake registry state or CLI response. The actual add command clones the disposable package, not the live source repo. The full BarWidget is not instantiated in this harness. Private PID/runtime/home and network namespaces prevent contacting the production shell or touching its plugin directory. No Core installation is triggered by add/enable/remove alone. Real plugin and network settings are unchanged.
+
+## Evidence and reproduction
+Both new isolated acceptance tests passed on morteza-omarchi. The previous RP-03.05 run passed 136 regular Rust tests, strict Clippy and 27 QML scenarios, plus a separate real signed lifecycle Systemd test. The tests below use the existing build and installed Omarchy/Quickshell, bubblewrap, Git, OpenSSL and Python as development test tools only:
+    cd core && cargo build --workspace --locked --offline && cd ..
+    omarchy-plugin-validate omarchy-plugin
+    python3 omarchy-plugin/tests/native/test_real_install.py
+    python3 omarchy-plugin/tests/native/test_plugin_lifecycle.py
+
+## Remaining RP-03.06B
+Full isolated Wayland host (real BarWidget, popup opening, actual controls/keyboard/focus/resize), successful end-to-end QML-to-managed-Systemd lifecycle in an isolated manager, shell exit/reload while an installation is running and subsequent recovery. Do not mark the entire RP-03 complete before remaining acceptance or an explicitly approved scope change. Production root package/public URL and trust distribution remain RP-08 release gates. The source monorepo is not directly addable via omarchy plugin add; the disposable fixture verifies the eventual plugin-root packaging shape.
