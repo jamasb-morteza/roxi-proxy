@@ -1,0 +1,10 @@
+target/
+__pycache__/
+*.pyc
+.venv/
+.env
+.env.*
+!.env.example
+dist/
+bin/
+*.log

@@ -1,0 +1,1528 @@
+import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Layouts
+import Quickshell
+import Quickshell.Io
+import qs.Commons
+import qs.Commons as Commons
+import qs.Ui
+import qs.Ui as Ui
+
+BarWidget {
+  id: root
+  moduleName: "jamasb.app-proxy"
+  implicitWidth: icon.implicitWidth
+  implicitHeight: icon.implicitHeight
+  readonly property bool opened: panel.open
+  property var profiles: []
+  property var apps: []
+  property var installed: []
+  property string newlyAddedApp: ""
+  readonly property var availableApps: installed.filter(item => !apps.some(appItem => appItem.id === item.id))
+  function addApplication(id) {
+    if (worker.running || !availableApps.some(item => item.id === id)) return
+    addAppPopover.close()
+    newlyAddedApp = id
+    invoke("add-app", [id])
+  }
+  property var cores: []
+  property var tunStatus: ({active: false, installed: false, rulesUpdated: 0})
+  property bool tunLoaded: false
+  property bool legacyRoutingOpen: false
+  property bool appAdvanced: false
+  property bool groupAdvanced: false
+  property bool connectionAdvanced: false
+  property bool deviceAdvanced: false
+  property bool connectAfterSave: false
+  property string importMethod: "link"
+  function modeValue(value) { return value === undefined || value === null || value === "auto" ? "auto" : String(value) }
+  readonly property var launchModes: [
+    {value: "auto", label: "Automatic (recommended)"},
+    {value: "false", label: "Standard compatibility"},
+    {value: "true", label: "Electron compatibility"}
+  ]
+  function saveDeviceConnection(connect) {
+    if (worker.running || systemProxy.currentIndex < 0) return
+    connectAfterSave = connect
+    invoke("tun-save", [], JSON.stringify({profile: systemProxy.currentValue, mode: routingMode.value,
+      iran: bypassIran.checked, include: includeEditor.text, exclude: excludeEditor.text}))
+  }
+
+  function modalOperation(action) {
+    return action.endsWith("-choose") || action === "tun-on" || action === "tun-off"
+  }
+
+  property string status: ""
+  property string operation: ""
+  property int activeTab: 0
+  property string secretInput: ""
+  readonly property var selectedApp: selectedAppGroup ? undefined : apps.find(item => item.id === app.currentValue)
+  readonly property bool hasPair: !!selectedApp && profile.currentIndex >= 0
+
+  property var groups: ({apps: {}, profiles: {}})
+  property string selectedAppGroup: ""
+  property string selectedProxyGroup: ""
+  property var appGroupSettings: ({})
+  property var subscriptions: ({})
+  property bool manageAppGroups: false
+  property bool manageProxyGroups: false
+
+  function groupOptions(collection, filter) {
+    const options = [{value: "", label: "Ungrouped"}]
+    const entries = groups[collection] || {}
+    for (const id of Object.keys(entries)) options.push({value: id, label: entries[id]})
+    return options
+  }
+
+  onSelectedAppGroupChanged: {
+    const rule = appGroupSettings[selectedAppGroup]
+    if (rule?.profile) groupProxy.currentValue = rule.profile
+    groupElectron.value = modeValue(rule?.electron)
+    groupAdvanced = false
+  }
+
+  property string selectedProxyId: ""
+  readonly property var selectedProxy: selectedProxyGroup ? undefined : profiles.find(item => item.id === selectedProxyId)
+  property int proxyPage: 0
+  property var pendingListDeletion: null
+  function requestListDeletion(collection, kind, id, anchor) {
+    if (!id || worker.running || (collection === "profiles" && probeWorker.running)) return
+    const name = kind === "group" ? groups[collection]?.[id] :
+      (collection === "apps" ? apps : profiles).find(item => item.id === id)?.label
+    if (!name) return
+    if (!anchor) return
+    deletionPopover.close()
+    pendingListDeletion = {collection: collection, kind: kind, id: id, name: name}
+    const point = anchor.mapToItem(body, 0, 0)
+    const inset = Style.space(4)
+    const gap = Style.space(6)
+    const right = point.x + anchor.width
+    deletionPopover.x = Math.max(inset, Math.min(body.width - deletionPopover.width - inset,
+      right + gap + deletionPopover.width <= body.width ? right + gap : right - deletionPopover.width))
+    const below = point.y + anchor.height + gap
+    deletionPopover.y = Math.max(inset, Math.min(body.height - deletionPopover.height - inset,
+      below + deletionPopover.height <= body.height ? below : point.y - deletionPopover.height - gap))
+    deletionPopover.open()
+  }
+  function confirmListDeletion() {
+    const request = pendingListDeletion
+    if (!request || worker.running || (request.collection === "profiles" && probeWorker.running)) return
+    deletionPopover.close()
+    pendingListDeletion = null
+    if (request.kind === "group") {
+      invoke("group-delete", [request.collection, request.id])
+    } else {
+      if (request.collection === "profiles" && selectedProxyId === request.id) monitoring = false
+      invoke(request.collection === "apps" ? "remove-app" : "remove-proxy", [request.id])
+    }
+  }
+  onProxyPageChanged: deletionPopover.close()
+  onSelectedProxyGroupChanged: deletionPopover.close()
+  onActiveTabChanged: { deletionPopover.close(); addAppPopover.close() }
+  property bool monitoring: false
+  property var history: ({})
+  property string configText: ""
+  readonly property var samples: history[selectedProxyId] || []
+  readonly property var lastSample: samples.length ? samples[samples.length - 1] : null
+  readonly property var latencyBins: {
+    const bins = [0, 0, 0, 0, 0]
+    for (const sample of samples) {
+      if (!sample.success || sample.latency_ms === null) continue
+      const ms = sample.latency_ms
+      bins[ms < 100 ? 0 : ms < 300 ? 1 : ms < 600 ? 2 : ms < 1000 ? 3 : 4]++
+    }
+    return bins
+  }
+
+  onSelectedProxyIdChanged: {
+    deletionPopover.close()
+    monitoring = false
+    connectionAdvanced = false
+    configText = ""
+    if (proxyPage === 1) proxyPage = 0
+    renameField.text = selectedProxy?.label || ""
+  }
+
+  function probe() {
+    if (!selectedProxy || probeWorker.running || worker.running) return
+    probeWorker.profileId = selectedProxyId
+    probeWorker.command = [decodeURIComponent(Qt.resolvedUrl("proxyctl").toString().replace(/^file:\/\//, "")), "probe", selectedProxyId]
+    probeWorker.running = true
+  }
+
+  Timer {
+    interval: 10000
+    repeat: true
+    running: root.monitoring && root.opened && root.activeTab === 1
+    onTriggered: root.probe()
+  }
+
+  Process {
+    id: probeWorker
+    property string profileId: ""
+    stdout: StdioCollector { id: probeOutput }
+    onExited: {
+      let sample
+      try {
+        const response = JSON.parse(probeOutput.text)
+        sample = response.sample || {success: false, latency_ms: null, checked_at: Date.now() / 1000, message: response.error || "Check failed"}
+      } catch (_) {
+        sample = {success: false, latency_ms: null, checked_at: Date.now() / 1000, message: "Check failed"}
+      }
+      const updated = Object.assign({}, root.history)
+      updated[profileId] = (updated[profileId] || []).concat([sample]).slice(-30)
+      root.history = updated
+    }
+  }
+
+  onSelectedAppChanged: {
+    electron.value = modeValue(appGroupSettings[selectedApp?.group]?.electron ?? selectedApp?.electron)
+    if (selectedApp?.effectiveProfile) profile.currentValue = selectedApp.effectiveProfile
+  }
+
+  function close() { deletionPopover.close(); addAppPopover.close(); panel.open = false; configText = ""; pendingListDeletion = null }
+  function open() {
+    tunLoaded = false
+    panel.open = true
+    invoke("list", [])
+  }
+  function invoke(action, args, input) {
+    if (worker.running) return
+    operation = action
+    if (modalOperation(action) || action === "core-install" || action === "tun-setup") panel.open = false
+    secretInput = input || ""
+    worker.command = [decodeURIComponent(Qt.resolvedUrl("proxyctl").toString().replace(/^file:\/\//, "")), action].concat(args)
+    worker.running = true
+  }
+  function pair(action) {
+    invoke(action, [app.currentValue, profile.currentValue, electron.value])
+  }
+
+  Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+
+  Process {
+    id: worker
+    stdinEnabled: true
+    stdout: StdioCollector { id: output }
+    onStarted: {
+      if (root.secretInput) write(root.secretInput)
+      root.secretInput = ""
+      stdinEnabled = false
+    }
+    onExited: function() {
+      stdinEnabled = true
+      if (root.modalOperation(root.operation)) panel.open = true
+      try {
+        const response = JSON.parse(output.text)
+        if (response.needsLocation) {
+          root.status = "Select the " + response.needsLocation + " data or installation folder."
+          Qt.callLater(() => root.invoke(response.needsLocation + "-choose", []))
+        } else if (!response.ok) {
+          root.status = response.error
+          root.connectAfterSave = false
+          if (root.operation === "add-app" || root.operation === "list") root.newlyAddedApp = ""
+        } else if (root.operation === "list") {
+          const oldApp = app.currentValue
+          const oldProfile = profile.currentValue
+          root.groups = response.groups
+          root.appGroupSettings = response.appGroupSettings
+          root.subscriptions = response.subscriptions
+          if (!root.groups.apps?.[root.selectedAppGroup]) root.selectedAppGroup = ""
+          if (!root.groups.profiles?.[root.selectedProxyGroup]) root.selectedProxyGroup = ""
+          root.apps = response.apps
+          root.profiles = response.profiles
+          root.installed = response.installed
+          root.cores = response.cores
+          root.tunStatus = response.tunStatus
+          if (!root.tunLoaded) {
+            systemProxy.currentValue = response.systemTun.profile || root.profiles[0]?.id || ""
+            routingMode.value = response.systemTun.mode || "global"
+            bypassIran.checked = !!response.systemTun.iran
+            includeEditor.text = response.systemTun.include || ""
+            excludeEditor.text = response.systemTun.exclude || ""
+            root.tunLoaded = true
+          }
+          if (!root.profiles.some(item => item.id === root.selectedProxyId))
+            root.selectedProxyId = root.profiles.length ? root.profiles[0].id : ""
+          renameField.text = root.selectedProxy?.label || ""
+          const appIndex = app.indexOfValue(oldApp)
+          const profileIndex = profile.indexOfValue(oldProfile)
+          if (root.newlyAddedApp && app.indexOfValue(root.newlyAddedApp) >= 0) {
+            root.selectedAppGroup = ""
+            app.currentValue = root.newlyAddedApp
+          } else if (appIndex >= 0) app.currentValue = oldApp
+          root.newlyAddedApp = ""
+          if (profileIndex >= 0) profile.currentValue = oldProfile
+        } else if (root.operation === "tun-save" && root.connectAfterSave) {
+          root.connectAfterSave = false
+          Qt.callLater(() => root.invoke("tun-on", []))
+        } else if (root.operation === "get-config") {
+          root.configText = response.config
+        } else {
+          root.status = response.message || response.path || strings.t("saved")
+          Qt.callLater(() => root.invoke("list", []))
+        }
+      } catch (_) {
+        root.status = strings.t("failed")
+        root.connectAfterSave = false
+      }
+    }
+  }
+
+  Timer {
+    interval: 3000
+    repeat: true
+    running: root.opened && root.activeTab === 2
+    triggeredOnStart: true
+    onTriggered: if (!tunPoll.running && !worker.running) tunPoll.running = true
+  }
+  Process {
+    id: tunPoll
+    command: [decodeURIComponent(Qt.resolvedUrl("proxyctl").toString().replace(/^file:\/\//, "")), "tun-status"]
+    stdout: StdioCollector { id: tunOutput }
+    onExited: {
+      try { root.tunStatus = JSON.parse(tunOutput.text).tunStatus || root.tunStatus } catch (_) {}
+    }
+  }
+
+  WidgetButton {
+    id: icon
+    anchors.fill: parent
+    bar: root.bar
+    text: "󰒍"
+    tooltipText: strings.t("title")
+    onPressed: function(button) {
+      if (button === Qt.LeftButton) root.opened ? root.close() : root.open()
+    }
+  }
+
+  component Label: Text {
+    textFormat: Text.PlainText
+    color: Commons.Color.popups.text
+    font.family: Style.font.family
+    font.pixelSize: Style.font.body
+    wrapMode: Text.Wrap
+  }
+
+  component Action: Ui.Button {
+    Layout.fillWidth: true
+    bordered: true
+    focusable: true
+    foreground: Commons.Color.popups.text
+    opacity: enabled ? 1 : 0.4
+  }
+
+  component Field: Ui.TextField {
+    Layout.fillWidth: true
+    foreground: Commons.Color.popups.text
+  }
+
+  component Editor: Controls.TextArea {
+    color: Commons.Color.popups.text
+    placeholderTextColor: Qt.darker(Commons.Color.popups.text, 1.6)
+    font.family: Style.font.family
+    font.pixelSize: Style.font.body
+    textFormat: TextEdit.PlainText
+    wrapMode: TextEdit.WrapAnywhere
+    selectByMouse: true
+    selectionColor: Style.selectionFillFor(Commons.Color.popups.text, Commons.Color.accent)
+    background: Ui.BorderSurface {
+      color: Style.controlFill(parent.activeFocus, parent.hovered, Commons.Color.popups.text, Commons.Color.accent)
+      borderSpec: Border.controlSpec(parent.activeFocus ? "focus" : "normal", Commons.Color.popups.text, Commons.Color.accent)
+      radius: Style.cornerRadius
+    }
+  }
+
+  component Selection: Ui.SearchableDropdown {
+    id: choice
+    property var model: []
+    property alias currentValue: choice.value
+    readonly property int currentIndex: model.findIndex(item => item.id === value)
+    readonly property string currentText: currentIndex >= 0 ? model[currentIndex].label : ""
+    function indexOfValue(key) { return model.findIndex(item => item.id === key) }
+    Layout.fillWidth: true
+    showLabel: false
+    options: model.map(item => ({value: item.id, label: item.label}))
+    triggerLabel: currentIndex >= 0 ? currentText : "Select…"
+    placeholderText: "Search…"
+    emptyText: "No matches"
+    onChanged: function(selected) { value = selected }
+    onModelChanged: {
+      if (currentIndex < 0) value = model.length ? model[0].id : ""
+    }
+  }
+
+  KeyboardPanel {
+    id: panel
+    anchorItem: icon
+    bar: root.bar
+    owner: root
+    focusTarget: body
+    yielding: worker.running && root.operation.endsWith("-choose")
+    contentWidth: Style.space(900)
+    contentHeight: body.implicitHeight + padding * 2
+    ColumnLayout {
+      id: body
+      width: parent.width
+      spacing: Style.space(12)
+      LayoutMirroring.enabled: Commons.I18n.rightToLeft
+      LayoutMirroring.childrenInherit: true
+      Keys.onEscapePressed: root.close()
+      RowLayout {
+        Layout.fillWidth: true
+        Label {
+          text: strings.t("title")
+          font.pixelSize: Style.font.title
+          font.bold: true
+          Layout.fillWidth: true
+        }
+        Ui.Button {
+          iconText: "󰅖"
+          foreground: Commons.Color.popups.text
+          focusable: true
+          tooltipText: "Close"
+          onClicked: root.close()
+        }
+      }
+      RowLayout {
+        Layout.fillWidth: true
+        spacing: Style.space(4)
+        Repeater {
+          model: ["Apps", "Connections", "Whole device", "Advanced"]
+          Action {
+            required property int index
+            required property string modelData
+            text: modelData
+            iconText: ["󰀻", "󰌘", "󰖟", "󰒓"][index]
+            selected: root.activeTab === index
+            bordered: false
+            onClicked: root.activeTab = index
+          }
+        }
+      }
+      Controls.Popup {
+        id: deletionPopover
+        parent: body
+        width: Math.min(Style.space(310), body.width - Style.space(8))
+        height: implicitHeight
+        padding: Style.space(12)
+        modal: true
+        dim: false
+        focus: true
+        closePolicy: Controls.Popup.CloseOnEscape | Controls.Popup.CloseOnPressOutside
+        onClosed: root.pendingListDeletion = null
+        onOpened: cancelDeletion.forceActiveFocus()
+        background: Rectangle {
+          radius: Style.cornerRadius
+          color: Commons.Color.popups.background
+          border.width: 1
+          border.color: Commons.Color.popups.border
+        }
+        contentItem: ColumnLayout {
+          spacing: Style.space(8)
+          Label {
+            Layout.fillWidth: true
+            text: root.pendingListDeletion?.kind === "group" ? "Delete group?" :
+              root.pendingListDeletion?.collection === "apps" ? "Remove application?" : "Delete proxy?"
+            font.bold: true
+            font.pixelSize: Style.font.subtitle
+          }
+          Label {
+            Layout.fillWidth: true
+            text: root.pendingListDeletion?.name || ""
+            wrapMode: Text.WrapAnywhere
+          }
+          Label {
+            Layout.fillWidth: true
+            visible: root.pendingListDeletion?.kind === "group"
+            text: "Members move to Ungrouped."
+            opacity: 0.75
+            font.pixelSize: Style.font.caption
+          }
+          RowLayout {
+            Layout.fillWidth: true
+            spacing: Style.space(6)
+            Item { Layout.fillWidth: true }
+            Action {
+              id: cancelDeletion
+              Layout.fillWidth: false
+              text: "Cancel"
+              onClicked: deletionPopover.close()
+            }
+            Action {
+              Layout.fillWidth: false
+              text: "Delete"
+              enabled: !!root.pendingListDeletion && !worker.running &&
+                (root.pendingListDeletion.collection !== "profiles" || !probeWorker.running)
+              onClicked: root.confirmListDeletion()
+            }
+          }
+        }
+      }
+      Controls.Popup {
+        id: addAppPopover
+        parent: body
+        width: Math.min(Style.space(330), body.width - Style.space(8))
+        height: implicitHeight
+        padding: Style.space(10)
+        focus: true
+        modal: true
+        dim: false
+        closePolicy: Controls.Popup.CloseOnEscape | Controls.Popup.CloseOnPressOutside
+        readonly property var matches: root.availableApps.filter(item => {
+          const query = addAppSearch.text.trim().toLowerCase()
+          return !query || item.label.toLowerCase().includes(query) || item.id.toLowerCase().includes(query)
+        })
+        function showPicker() {
+          const pt = addAppAction.mapToItem(body, 0, 0)
+          x = Math.max(Style.space(4), Math.min(body.width - width - Style.space(4), pt.x + addAppAction.width - width))
+          y = Math.max(Style.space(4), Math.min(body.height - height - Style.space(4), pt.y + addAppAction.height + Style.space(5)))
+          open()
+        }
+        onOpened: { addAppSearch.clear(); appResults.currentIndex = 0; addAppSearch.forceActiveFocus() }
+        onClosed: addAppSearch.clear()
+        background: Rectangle {
+          radius: Style.cornerRadius
+          color: Commons.Color.popups.background
+          border.width: 1
+          border.color: Commons.Color.popups.border
+        }
+        contentItem: ColumnLayout {
+          spacing: Style.space(6)
+          Field {
+            id: addAppSearch
+            placeholderText: "Search installed applications…"
+            onTextChanged: appResults.currentIndex = 0
+            Keys.onDownPressed: { if (appResults.count) { appResults.currentIndex = 0; appResults.forceActiveFocus() } }
+            Keys.onReturnPressed: { if (appResults.count === 1) root.addApplication(addAppPopover.matches[0].id) }
+            Keys.onEscapePressed: addAppPopover.close()
+          }
+          ListView {
+            id: appResults
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(Style.space(300), count * Style.space(34))
+            visible: count > 0
+            clip: true
+            model: addAppPopover.matches
+            currentIndex: 0
+            boundsBehavior: Flickable.StopAtBounds
+            Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
+            Keys.onReturnPressed: { if (currentIndex >= 0 && currentIndex < count) root.addApplication(addAppPopover.matches[currentIndex].id) }
+            Keys.onEscapePressed: addAppPopover.close()
+            delegate: Action {
+              id: installedAppRow
+              required property var modelData
+              required property int index
+              width: appResults.width - Style.space(8)
+              height: Style.space(34)
+              text: ""
+              Row {
+                anchors.fill: parent
+                anchors.leftMargin: Style.space(8)
+                anchors.rightMargin: Style.space(8)
+                spacing: Style.space(9)
+                Image {
+                  id: installedAppIcon
+                  width: Style.space(22)
+                  height: width
+                  anchors.verticalCenter: parent.verticalCenter
+                  fillMode: Image.PreserveAspectFit
+                  sourceSize.width: width * 2
+                  sourceSize.height: height * 2
+                  asynchronous: true
+                  readonly property string fallbackIcon: Quickshell.iconPath("application-x-executable", true)
+                  source: {
+                    const icon = installedAppRow.modelData.icon || "application-x-executable"
+                    return icon.startsWith("/") ? "file://" + icon : (Quickshell.iconPath(icon, true) || fallbackIcon)
+                  }
+                  onStatusChanged: if (status === Image.Error && source.toString() !== fallbackIcon) source = fallbackIcon
+                }
+                Label {
+                  width: parent.width - installedAppIcon.width - parent.spacing
+                  anchors.verticalCenter: parent.verticalCenter
+                  text: installedAppRow.modelData.label
+                  wrapMode: Text.NoWrap
+                  elide: Text.ElideRight
+                }
+              }
+              leftAlign: true
+              bordered: false
+              focusable: false
+              selected: appResults.activeFocus && appResults.currentIndex === index
+              enabled: !worker.running
+              onClicked: root.addApplication(modelData.id)
+            }
+          }
+          Label {
+            Layout.fillWidth: true
+            visible: !appResults.count
+            text: root.availableApps.length ? "No matching applications" : "All available applications are already added"
+            font.pixelSize: Style.font.caption
+            opacity: 0.7
+          }
+        }
+      }
+      Ui.PanelSeparator { Layout.fillWidth: true }
+      RowLayout {
+        Layout.fillWidth: true
+        Layout.preferredHeight: Style.space(490)
+        spacing: Style.space(20)
+        visible: root.activeTab === 0
+
+        ColumnLayout {
+          Layout.preferredWidth: Style.space(265)
+          Layout.maximumWidth: Style.space(265)
+          Layout.minimumWidth: Style.space(265)
+          Layout.fillHeight: true
+          spacing: Style.space(10)
+          Ui.PanelSectionHeader { text: "Your apps"; foreground: Commons.Color.popups.text }
+          RowLayout {
+            Layout.fillWidth: true
+            spacing: Style.space(6)
+            Field { id: appSearch; placeholderText: "Find apps…" }
+            Action {
+              id: addAppAction
+              Layout.fillWidth: false
+              iconText: "󰐕"
+              tooltipText: "Add application"
+              bordered: false
+              horizontalPadding: Style.space(6)
+              enabled: !worker.running
+              onClicked: addAppPopover.showPicker()
+            }
+            Action {
+              Layout.fillWidth: false
+              iconText: "󰉗"
+              tooltipText: "Create group"
+              bordered: false
+              horizontalPadding: Style.space(6)
+              selected: root.manageAppGroups
+              enabled: !worker.running
+              onClicked: {
+                root.manageAppGroups = !root.manageAppGroups
+                if (root.manageAppGroups) appGroupName.forceActiveFocus()
+              }
+            }
+          }
+          ColumnLayout {
+            Layout.fillWidth: true
+            visible: root.manageAppGroups
+            spacing: Style.space(6)
+            Field { id: appGroupName; placeholderText: "New group name" }
+            RowLayout {
+              Layout.fillWidth: true
+              Action {
+                text: "Create group"
+                enabled: !worker.running && appGroupName.length > 0
+                onClicked: {
+                  root.invoke("group-create", ["apps", appGroupName.text])
+                  appGroupName.clear()
+                }
+              }
+            }
+          }
+
+          GroupTree {
+            enabled: !worker.running
+            deletionEnabled: !worker.running
+            onDeleteRequested: function(kind, id, anchor) { root.requestListDeletion("apps", kind, id, anchor) }
+            onRenameRequested: function(kind, id, name) {
+              deletionPopover.close()
+              if (kind === "group") root.invoke("group-rename", ["apps", id, name])
+              else root.invoke("rename-app", [id, name])
+            }
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            items: root.apps
+            groups: root.groups.apps || ({})
+            collection: "apps"
+            search: appSearch.text
+            selectedItem: root.selectedAppGroup ? "" : app.currentValue
+            selectedGroup: root.selectedAppGroup || "__none"
+            onItemSelected: function(id) { root.appAdvanced = false; root.selectedAppGroup = ""; app.currentValue = id }
+            onGroupSelected: function(id) { root.selectedAppGroup = id }
+            onMoveRequested: function(id, group) { root.invoke("group-assign", ["apps", id, group]) }
+          }
+        }
+
+        Rectangle {
+          Layout.fillHeight: true
+          implicitWidth: 1
+          color: Commons.Color.popups.text
+          opacity: 0.12
+        }
+
+        ColumnLayout {
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          spacing: Style.space(12)
+
+          visible: !root.selectedAppGroup
+          // Retain the selected ID across refreshes and keep it available to System routing.
+          Selection { id: app; model: root.apps; visible: false }
+
+          RowLayout {
+            Layout.fillWidth: true
+            spacing: Style.space(12)
+            Image {
+              Layout.preferredWidth: Style.space(42)
+              Layout.preferredHeight: Style.space(42)
+              source: root.selectedApp?.icon ? Quickshell.iconPath(root.selectedApp.icon, true) : ""
+              visible: source.toString() !== ""
+              fillMode: Image.PreserveAspectFit
+            }
+            ColumnLayout {
+              Layout.fillWidth: true
+              spacing: Style.space(4)
+              Label {
+                Layout.fillWidth: true
+                text: root.selectedApp?.label || "Select an application"
+                font.pixelSize: Style.font.subtitle
+                font.bold: true
+              }
+              Label {
+                Layout.fillWidth: true
+                text: root.selectedApp ? (root.selectedApp?.effectiveProfile ?
+                  "Saved connection: " + (root.profiles.find(item => item.id === root.selectedApp.effectiveProfile)?.label || "—") : "No connection assigned") : "Use + to add an application."
+                font.pixelSize: Style.font.caption
+                opacity: 0.65
+              }
+            }
+          }
+          Ui.PanelSeparator { Layout.fillWidth: true }
+          ColumnLayout {
+            Layout.fillWidth: true
+            spacing: Style.space(12)
+            visible: !!root.selectedApp
+            enabled: !worker.running && !!root.selectedApp
+            Ui.PanelSectionHeader { text: "Choose a connection"; foreground: Commons.Color.popups.text }
+            Selection { id: profile; model: root.profiles; triggerLabel: currentText || "No connections yet" }
+            Label {
+              Layout.fillWidth: true
+              visible: !root.profiles.length
+              text: "Add a connection first to use it with this app."
+              opacity: 0.7
+            }
+            Action {
+              visible: !root.profiles.length
+              text: "Add a connection"
+              onClicked: { root.activeTab = 1; root.proxyPage = 2 }
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: Style.space(8)
+              enabled: root.hasPair
+              Action { selected: true; text: "Launch once"; onClicked: root.pair("once") }
+              Action { text: "Always use"; enabled: !root.appGroupSettings[root.selectedApp?.group]; onClicked: root.pair("default") }
+            }
+            Label {
+              Layout.fillWidth: true
+              text: root.appGroupSettings[root.selectedApp?.group] ? "This app uses its group's saved connection when opened normally." : "Always use saves the connection for the next launch. Close an already running app before relaunching it."
+              font.pixelSize: Style.font.caption
+              opacity: 0.7
+            }
+            Action {
+              visible: !!root.selectedApp?.profile && !root.appGroupSettings[root.selectedApp?.group]
+              text: "Remove saved connection"
+              bordered: false
+              onClicked: root.invoke("clear", [app.currentValue])
+            }
+            Action {
+              text: root.appAdvanced ? "▾ App settings" : "▸ App settings"
+              bordered: false
+              leftAlign: true
+              onClicked: root.appAdvanced = !root.appAdvanced
+            }
+            ColumnLayout {
+              Layout.fillWidth: true
+              visible: root.appAdvanced
+              spacing: Style.space(6)
+            Ui.Dropdown {
+              Layout.fillWidth: true
+              label: "Application group"
+              options: root.groupOptions("apps", false)
+              value: root.selectedApp?.group || ""
+              onChanged: function(group) { root.invoke("group-assign", ["apps", app.currentValue, group]) }
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              Label {
+                Layout.fillWidth: true
+                text: "Runtime: " + (root.selectedApp?.detection?.runtime || "Unknown") +
+                  (root.selectedApp?.detection?.confidence && root.selectedApp.detection.confidence !== "unknown" ? " · " + root.selectedApp.detection.confidence + " confidence" : "")
+                font.bold: true
+              }
+              Action {
+                Layout.fillWidth: false
+                iconText: "󰑐"
+                bordered: false
+                tooltipText: "Rescan · " + ((root.selectedApp?.detection?.evidence || []).concat(root.selectedApp?.detection?.warnings || []).join(" · ") || "No reliable runtime signature found")
+                enabled: !worker.running
+                onClicked: root.invoke("list", [])
+              }
+            }
+            Ui.Dropdown {
+              id: electron
+              Layout.fillWidth: true
+              label: "Compatibility"
+              options: root.launchModes
+              value: "auto"
+              enabled: !root.appGroupSettings[root.selectedApp?.group]
+              onChanged: function(selected) { value = selected }
+            }
+            Label {
+              Layout.fillWidth: true
+              text: "Automatic chooses Electron compatibility only when the runtime is identified with high confidence. Other apps use standard proxy settings."
+              font.pixelSize: Style.font.caption
+              opacity: 0.65
+            }
+            }
+
+          }
+          Item { Layout.fillHeight: true }
+        }
+        ColumnLayout {
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          visible: !!root.selectedAppGroup
+          spacing: Style.space(12)
+          Label {
+            text: root.groups.apps?.[root.selectedAppGroup] || ""
+            font.pixelSize: Style.font.subtitle
+            font.bold: true
+          }
+          Label {
+            Layout.fillWidth: true
+            text: root.apps.filter(a => a.group === root.selectedAppGroup).length + " apps · one shared connection"
+            font.pixelSize: Style.font.caption
+            opacity: 0.7
+          }
+          Ui.PanelSeparator { Layout.fillWidth: true }
+          Label {
+            Layout.fillWidth: true
+            text: root.appGroupSettings[root.selectedAppGroup]?.profile
+              ? "Saved connection: " + (root.profiles.find(p => p.id === root.appGroupSettings[root.selectedAppGroup].profile)?.label || "—")
+              : "No shared connection assigned"
+            font.bold: true
+          }
+          Selection { id: groupProxy; model: root.profiles; triggerLabel: currentText || "No connections yet" }
+          Action {
+            visible: !root.profiles.length
+            text: "Add a connection"
+            onClicked: { root.activeTab = 1; root.proxyPage = 2 }
+          }
+          Action {
+            selected: true
+            text: "Always use for this group"
+            enabled: !worker.running && groupProxy.currentIndex >= 0
+            onClicked: root.invoke("group-default", [root.selectedAppGroup, groupProxy.currentValue, groupElectron.value])
+          }
+          Action {
+            visible: !!root.appGroupSettings[root.selectedAppGroup]?.profile
+            text: "Remove shared connection"
+            bordered: false
+            enabled: !worker.running
+            onClicked: root.invoke("group-clear", [root.selectedAppGroup])
+          }
+          Label {
+            Layout.fillWidth: true
+            text: "Applies on the next launch of each member. Removing the shared connection restores individual settings."
+            font.pixelSize: Style.font.caption
+            opacity: 0.7
+          }
+          Action {
+            text: root.groupAdvanced ? "▾ Group settings" : "▸ Group settings"
+            leftAlign: true
+            bordered: false
+            onClicked: root.groupAdvanced = !root.groupAdvanced
+          }
+          Ui.Dropdown {
+            id: groupElectron
+            Layout.fillWidth: true
+            visible: root.groupAdvanced
+            label: "Compatibility"
+            options: root.launchModes
+            value: "auto"
+            onChanged: function(selected) { value = selected }
+          }
+          Item { Layout.fillHeight: true }
+          Label { text: "Drag applications onto a group to move them."; font.pixelSize: Style.font.caption; opacity: 0.65 }
+        }
+      }
+      RowLayout {
+        Layout.fillWidth: true
+        Layout.preferredHeight: Style.space(490)
+        spacing: Style.space(20)
+        visible: root.activeTab === 1
+
+        ColumnLayout {
+          Layout.preferredWidth: Style.space(265)
+          Layout.maximumWidth: Style.space(265)
+          Layout.minimumWidth: Style.space(265)
+          Layout.fillHeight: true
+          spacing: Style.space(10)
+          Ui.PanelSectionHeader { text: "Your connections"; foreground: Commons.Color.popups.text }
+          RowLayout {
+            Layout.fillWidth: true
+            spacing: Style.space(6)
+            Field { id: proxySearch; placeholderText: "Find connections…" }
+            Action {
+              Layout.fillWidth: false
+              iconText: "󰐕"
+              tooltipText: "Add connection"
+              bordered: false
+              horizontalPadding: Style.space(6)
+              onClicked: { root.proxyPage = 2; root.importMethod = "link" }
+            }
+            Action {
+              Layout.fillWidth: false
+              iconText: "󰉗"
+              tooltipText: "Create group"
+              bordered: false
+              horizontalPadding: Style.space(6)
+              selected: root.manageProxyGroups
+              enabled: !worker.running
+              onClicked: {
+                root.manageProxyGroups = !root.manageProxyGroups
+                if (root.manageProxyGroups) proxyGroupName.forceActiveFocus()
+              }
+            }
+          }
+          ColumnLayout {
+            Layout.fillWidth: true
+            visible: root.manageProxyGroups
+            spacing: Style.space(6)
+            Field { id: proxyGroupName; placeholderText: "New group name" }
+            RowLayout {
+              Layout.fillWidth: true
+              Action {
+                text: "Create group"
+                enabled: !worker.running && proxyGroupName.length > 0
+                onClicked: {
+                  root.invoke("group-create", ["profiles", proxyGroupName.text])
+                  proxyGroupName.clear()
+                }
+              }
+            }
+          }
+
+          GroupTree {
+            enabled: !worker.running
+            deletionEnabled: !worker.running && !probeWorker.running
+            onDeleteRequested: function(kind, id, anchor) { root.requestListDeletion("profiles", kind, id, anchor) }
+            onRenameRequested: function(kind, id, name) {
+              deletionPopover.close()
+              if (kind === "group") root.invoke("group-rename", ["profiles", id, name])
+              else root.invoke("rename-proxy", [id, name])
+            }
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            items: root.profiles
+            groups: root.groups.profiles || ({})
+            collection: "profiles"
+            search: proxySearch.text
+            selectedItem: root.selectedProxyGroup ? "" : root.selectedProxyId
+            selectedGroup: root.selectedProxyGroup || "__none"
+            onItemSelected: function(id) { root.selectedProxyGroup = ""; root.selectedProxyId = id; root.proxyPage = 0 }
+            onGroupSelected: function(id) { root.selectedProxyGroup = id; root.proxyPage = 0; root.monitoring = false; root.configText = "" }
+            onMoveRequested: function(id, group) { root.invoke("group-assign", ["profiles", id, group]) }
+          }
+        }
+        Rectangle {
+          Layout.fillHeight: true
+          implicitWidth: 1
+          color: Commons.Color.popups.text
+          opacity: 0.12
+        }
+        ColumnLayout {
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          spacing: Style.space(10)
+          RowLayout {
+            Layout.fillWidth: true
+            spacing: Style.space(6)
+            Label {
+              Layout.fillWidth: true
+              text: root.proxyPage === 2 ? "Add connection" : root.selectedProxyGroup
+                ? root.groups.profiles?.[root.selectedProxyGroup] || "" : (root.selectedProxy?.label || "Select a proxy")
+              font.pixelSize: Style.font.subtitle
+              font.bold: true
+              elide: Text.ElideRight
+              wrapMode: Text.NoWrap
+            }
+            Action {
+              Layout.fillWidth: false
+              visible: root.proxyPage === 2
+              text: "Back"
+              bordered: false
+              onClicked: root.proxyPage = 0
+            }
+          }
+          RowLayout {
+            Layout.fillWidth: true
+            visible: root.proxyPage !== 2 && !root.selectedProxyGroup && !!root.selectedProxy
+            spacing: Style.space(6)
+            Action {
+              text: "Overview"
+              selected: root.proxyPage === 0
+              enabled: !!root.selectedProxy
+              onClicked: { root.proxyPage = 0; root.configText = "" }
+            }
+            Action {
+              text: "Details"
+              selected: root.proxyPage === 1
+              enabled: !!root.selectedProxy
+              onClicked: root.proxyPage = 1
+            }
+          }
+          Ui.PanelSeparator { Layout.fillWidth: true }
+
+          ColumnLayout {
+            visible: root.proxyPage === 0 && !root.selectedProxyGroup && !!root.selectedProxy
+            Layout.fillWidth: true
+            spacing: Style.space(10)
+            RowLayout {
+              Layout.fillWidth: true
+              Rectangle {
+                implicitWidth: Style.space(8)
+                implicitHeight: width
+                radius: width / 2
+                color: root.lastSample?.success ? Commons.Color.accent : Commons.Color.popups.text
+                opacity: root.lastSample ? 1 : 0.3
+              }
+              Label {
+                Layout.fillWidth: true
+                text: probeWorker.running && probeWorker.profileId === root.selectedProxyId ? "Checking connection…" :
+                  root.lastSample ? (root.lastSample.success ? "Connection works" : "Connection check failed") : "Not checked yet"
+              }
+              Label {
+                text: root.lastSample?.success ? root.lastSample.latency_ms + " ms" : "—"
+                font.bold: true
+                color: Commons.Color.accent
+              }
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              Ui.Toggle {
+                Layout.fillWidth: true
+                label: "Keep checking"
+                description: "While this tab is open"
+                foreground: Commons.Color.popups.text
+                checked: root.monitoring
+                enabled: !!root.selectedProxy
+                onClicked: {
+                  root.monitoring = !root.monitoring
+                  if (root.monitoring) root.probe()
+                }
+              }
+              Action {
+                Layout.fillWidth: false
+                text: "Test connection"
+                enabled: !!root.selectedProxy && !probeWorker.running && !worker.running
+                onClicked: root.probe()
+              }
+            }
+            Action {
+              text: root.connectionAdvanced ? "▾ Test details" : "▸ Test details"
+              bordered: false
+              leftAlign: true
+              onClicked: root.connectionAdvanced = !root.connectionAdvanced
+            }
+            ColumnLayout {
+              Layout.fillWidth: true
+              visible: root.connectionAdvanced
+              spacing: Style.space(6)
+            RowLayout {
+              Layout.fillWidth: true
+              Ui.PanelSectionHeader { text: "Latency histogram"; foreground: Commons.Color.popups.text; Layout.fillWidth: true }
+              Label { text: root.samples.length + " / 30 checks"; font.pixelSize: Style.font.caption; opacity: 0.6 }
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              Layout.preferredHeight: Style.space(112)
+              spacing: Style.space(8)
+              Repeater {
+                model: ["<100", "100–300", "300–600", "600–1k", "≥1k"]
+                ColumnLayout {
+                  required property int index
+                  required property string modelData
+                  Layout.fillWidth: true
+                  Layout.fillHeight: true
+                  spacing: Style.space(4)
+                  Item {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Rectangle {
+                      anchors.bottom: parent.bottom
+                      width: parent.width
+                      height: Math.max(1, parent.height * root.latencyBins[index] / Math.max(1, ...root.latencyBins))
+                      color: Commons.Color.accent
+                      opacity: root.latencyBins[index] ? 0.7 : 0.12
+                      radius: Style.cornerRadius
+                    }
+                    Label {
+                      anchors.horizontalCenter: parent.horizontalCenter
+                      anchors.top: parent.top
+                      text: root.latencyBins[index] || ""
+                      font.pixelSize: Style.font.caption
+                    }
+                  }
+                  Label {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: modelData
+                    font.pixelSize: Style.font.caption
+                    opacity: 0.65
+                  }
+                }
+              }
+            }
+            Label {
+              Layout.fillWidth: true
+              text: "HTTPS response time in ms · " + root.samples.filter(sample => !sample.success).length + " failed"
+              font.pixelSize: Style.font.caption
+              opacity: 0.6
+            }
+            Ui.PanelSeparator { Layout.fillWidth: true }
+            GridLayout {
+              columns: 2
+              Layout.fillWidth: true
+              columnSpacing: Style.space(20)
+              rowSpacing: Style.space(6)
+              Label { text: "Protocol"; opacity: 0.6; font.pixelSize: Style.font.caption }
+              Label { text: root.selectedProxy?.protocol?.toUpperCase() || "—"; Layout.fillWidth: true }
+              Label { text: "Endpoint"; opacity: 0.6; font.pixelSize: Style.font.caption }
+              Label {
+                text: root.selectedProxy ? root.selectedProxy.server + ":" + root.selectedProxy.port : "—"
+                Layout.fillWidth: true
+                elide: Text.ElideMiddle
+                wrapMode: Text.NoWrap
+              }
+              Label { text: "Transport / security"; opacity: 0.6; font.pixelSize: Style.font.caption }
+              Label { text: root.selectedProxy ? root.selectedProxy.transport + " · " + root.selectedProxy.security : "—" }
+            }
+            Label {
+              Layout.fillWidth: true
+              text: (root.lastSample ? "Last check " + Qt.formatDateTime(new Date(root.lastSample.checked_at * 1000), "HH:mm:ss") + " · " : "") +
+                "HTTPS check via www.gstatic.com."
+              font.pixelSize: Style.font.caption
+              opacity: 0.6
+            }
+            }
+          }
+          ColumnLayout {
+            Layout.fillWidth: true
+            visible: root.proxyPage === 0 && !root.selectedProxyGroup && !root.selectedProxy
+            Label { Layout.fillWidth: true; text: "Add your first connection to get started."; opacity: 0.7 }
+            Action { text: "Add connection"; onClicked: { root.proxyPage = 2; root.importMethod = "link" } }
+          }
+
+          ColumnLayout {
+            visible: root.proxyPage === 1 && !root.selectedProxyGroup
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: Style.space(10)
+            RowLayout {
+              Layout.fillWidth: true
+              Field { id: renameField; placeholderText: "Profile name" }
+              Action {
+                Layout.fillWidth: false
+                text: "Rename"
+                enabled: !!root.selectedProxy && !worker.running && renameField.length > 0
+                onClicked: root.invoke("rename-proxy", [root.selectedProxyId, renameField.text])
+              }
+            }
+            Ui.Dropdown {
+              Layout.fillWidth: true
+              label: "Proxy group"
+              options: root.groupOptions("profiles", false)
+              value: root.selectedProxy?.group || ""
+              enabled: !!root.selectedProxy && !worker.running
+              onChanged: function(group) { root.invoke("group-assign", ["profiles", root.selectedProxyId, group]) }
+            }
+            Label {
+              Layout.fillWidth: true
+              text: "The configuration may contain passwords and private keys."
+              font.pixelSize: Style.font.caption
+              opacity: 0.65
+            }
+            Action {
+              text: root.configText ? "Hide configuration" : "Show configuration"
+              enabled: !!root.selectedProxy && !worker.running
+              onClicked: {
+                if (root.configText) root.configText = ""
+                else root.invoke("get-config", [root.selectedProxyId])
+              }
+            }
+            Controls.ScrollView {
+              Layout.fillWidth: true
+              Layout.fillHeight: true
+              clip: true
+              visible: root.configText !== ""
+              contentWidth: availableWidth
+              Controls.TextArea {
+                text: root.configText
+                readOnly: true
+                textFormat: TextEdit.PlainText
+                wrapMode: TextEdit.WrapAnywhere
+                color: Commons.Color.popups.text
+                font.family: Style.font.family
+                font.pixelSize: Style.font.caption
+                background: Rectangle { color: "transparent" }
+              }
+            }
+            Item { Layout.fillHeight: true; visible: root.configText === "" }
+          }
+
+          ColumnLayout {
+            visible: !!root.selectedProxyGroup && root.proxyPage !== 2
+            Layout.fillWidth: true
+            spacing: Style.space(12)
+            Label {
+              Layout.fillWidth: true
+              text: "Drag proxies onto this group to organize them."
+              opacity: 0.7
+            }
+            Label {
+              text: root.profiles.filter(p => p.group === root.selectedProxyGroup).length + " proxies"
+            }
+            Action {
+              text: "Refresh subscription"
+              visible: !!root.subscriptions[root.selectedProxyGroup]
+              enabled: !worker.running
+              onClicked: root.invoke("refresh-subscription", [root.selectedProxyGroup])
+            }
+            Label {
+              visible: !!root.subscriptions[root.selectedProxyGroup]
+              text: "Subscription group"
+              font.pixelSize: Style.font.caption
+              opacity: 0.65
+            }
+          }
+
+          Controls.ScrollView {
+            visible: root.proxyPage === 2
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            contentWidth: availableWidth
+            clip: true
+            enabled: !worker.running
+            ColumnLayout {
+              width: parent.width
+            spacing: Style.space(10)
+            Label {
+              Layout.fillWidth: true
+              text: "Choose how you received your connection."
+              opacity: 0.7
+            }
+            Ui.Dropdown {
+              Layout.fillWidth: true
+              label: "Add from"
+              value: root.importMethod
+              options: [{value: "link", label: "Connection link"}, {value: "subscription", label: "Subscription link"},
+                        {value: "clipboard", label: "Clipboard"}, {value: "file", label: "File"},
+                        {value: "existing", label: "Another app (Throne / v2rayN)"}]
+              onChanged: function(selected) { root.importMethod = selected }
+            }
+            ColumnLayout {
+              Layout.fillWidth: true
+              visible: root.importMethod === "link"
+              Field { id: profileName; placeholderText: "Name (optional)" }
+              Field { id: uri; password: true; placeholderText: "Paste connection link" }
+              Action {
+                selected: true
+                text: "Add connection"
+                enabled: uri.length > 0
+                onClicked: { root.invoke("add-proxy", [profileName.text], uri.text); uri.clear() }
+              }
+            }
+            ColumnLayout {
+              Layout.fillWidth: true
+              visible: root.importMethod === "subscription"
+              Field { id: subscriptionName; placeholderText: "Group name (optional)" }
+              Field { id: subscriptionUrl; placeholderText: "Paste subscription link"; password: true }
+              Action {
+                selected: true
+                text: "Import connections"
+                enabled: subscriptionUrl.length > 0
+                onClicked: { root.invoke("subscription", [subscriptionName.text], subscriptionUrl.text); subscriptionUrl.clear() }
+              }
+            }
+            Action { visible: root.importMethod === "clipboard"; selected: true; text: "Import from clipboard"; onClicked: root.invoke("clipboard", []) }
+            ColumnLayout {
+              Layout.fillWidth: true
+              visible: root.importMethod === "existing"
+              Action { text: strings.t("throne"); onClicked: root.invoke("throne", []) }
+              Action { text: strings.t("v2rayn"); onClicked: root.invoke("v2rayn", []) }
+              Label { Layout.fillWidth: true; text: "Import saved connections from another installed app."; font.pixelSize: Style.font.caption; opacity: 0.65 }
+            }
+            ColumnLayout {
+              Layout.fillWidth: true
+              visible: root.importMethod === "file"
+              RowLayout {
+                Layout.fillWidth: true
+                Field { id: importPath; placeholderText: "File path" }
+                Action { Layout.fillWidth: false; text: "Browse…"; onClicked: root.invoke("import-choose", []) }
+              }
+              Action { selected: true; text: "Import file"; enabled: importPath.length > 0; onClicked: root.invoke("import", [importPath.text]) }
+            }
+          }
+          }
+          Item { Layout.fillHeight: true; visible: root.proxyPage !== 1 && root.proxyPage !== 2 }
+        }
+      }
+      Controls.ScrollView {
+        Layout.fillWidth: true
+        Layout.preferredHeight: Style.space(620)
+        visible: root.activeTab === 2
+        contentWidth: availableWidth
+        clip: true
+        ColumnLayout {
+          width: parent.width
+          spacing: Style.space(12)
+          RowLayout {
+            Layout.fillWidth: true
+            Label {
+              Layout.fillWidth: true
+              text: root.tunStatus.active ? "Device connection enabled" : "Device connection off"
+              font.bold: true
+              color: root.tunStatus.active ? Commons.Color.accent : Commons.Color.popups.text
+            }
+            Action {
+              Layout.fillWidth: false
+              text: "Refresh"
+              enabled: !worker.running
+              onClicked: root.invoke("list", [])
+            }
+          }
+          Label {
+            Layout.fillWidth: true
+            text: "Use a connection for the whole device, not just selected apps. Administrator permission is required."
+            font.pixelSize: Style.font.caption
+            opacity: 0.65
+          }
+          Action {
+            visible: !root.tunStatus.installed || root.deviceAdvanced
+            text: root.tunStatus.installed ? "Update device connection support" : "Set up device connection"
+            enabled: !worker.running
+            onClicked: root.invoke("tun-setup", [])
+          }
+          Label { text: "Choose a connection"; font.pixelSize: Style.font.caption }
+          Selection { id: systemProxy; model: root.profiles; triggerLabel: currentText || "No connections yet" }
+          RowLayout {
+            Layout.fillWidth: true
+            spacing: Style.space(8)
+            Action {
+              selected: true
+              text: root.tunStatus.active ? "Apply connection" : "Connect device"
+              enabled: !worker.running && root.tunStatus.installed && systemProxy.currentIndex >= 0
+              onClicked: root.saveDeviceConnection(true)
+            }
+            Action {
+              visible: root.tunStatus.active
+              text: "Disconnect device"
+              enabled: !worker.running
+              onClicked: root.invoke("tun-off", [])
+            }
+          }
+          Action {
+            text: root.deviceAdvanced ? "▾ Advanced routing" : "▸ Advanced routing"
+            leftAlign: true
+            bordered: false
+            onClicked: root.deviceAdvanced = !root.deviceAdvanced
+          }
+          ColumnLayout {
+            Layout.fillWidth: true
+            visible: root.deviceAdvanced
+            spacing: Style.space(8)
+          Ui.Dropdown {
+            id: routingMode
+            Layout.fillWidth: true
+            label: "Routing mode"
+            options: [{value: "global", label: "Entire system through proxy"},
+                      {value: "include", label: "Only included destinations through proxy"}]
+            value: "global"
+            onChanged: function(selected) { value = selected }
+          }
+          Ui.Toggle {
+            id: bypassIran
+            Layout.fillWidth: true
+            label: "Bypass Iranian websites and IPs"
+            description: "Chocolate4U lists used by v2rayN, plus .ir domains"
+            foreground: Commons.Color.popups.text
+            onClicked: checked = !checked
+          }
+          RowLayout {
+            Layout.fillWidth: true
+            Action {
+              text: "Update Iran lists"
+              enabled: !worker.running
+              onClicked: root.invoke("iran-update", [])
+            }
+            Label {
+              Layout.fillWidth: true
+              text: root.tunStatus.rulesUpdated
+                ? "Updated " + Qt.formatDateTime(new Date(root.tunStatus.rulesUpdated * 1000), "yyyy-MM-dd HH:mm")
+                : "Lists have not been downloaded"
+              font.pixelSize: Style.font.caption
+              opacity: 0.65
+            }
+          }
+          Ui.PanelSeparator { Layout.fillWidth: true }
+          Label {
+            Layout.fillWidth: true
+            text: "One domain, URL, IP or CIDR per line. URLs apply to the whole domain. Include rules take priority over Exclude and Iran bypass."
+            font.pixelSize: Style.font.caption
+            opacity: 0.7
+          }
+          RowLayout {
+            Layout.fillWidth: true
+            spacing: Style.space(12)
+            ColumnLayout {
+              Layout.fillWidth: true
+              Label { text: "Include · use proxy"; font.pixelSize: Style.font.caption }
+              Controls.ScrollView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Style.space(115)
+                contentWidth: availableWidth
+                clip: true
+                Editor { id: includeEditor; placeholderText: "example.com\nhttps://example.org\n192.0.2.0/24" }
+              }
+            }
+            ColumnLayout {
+              Layout.fillWidth: true
+              Label { text: "Exclude · connect directly"; font.pixelSize: Style.font.caption }
+              Controls.ScrollView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Style.space(115)
+                contentWidth: availableWidth
+                clip: true
+                Editor { id: excludeEditor; placeholderText: "bank.ir\nhttps://example.ir\n198.51.100.0/24" }
+              }
+            }
+          }
+          Action {
+            text: "Save settings without connecting"
+            enabled: !worker.running && systemProxy.currentIndex >= 0
+            onClicked: root.saveDeviceConnection(false)
+          }
+          Ui.PanelSeparator { Layout.fillWidth: true }
+          Action {
+            text: root.legacyRoutingOpen ? "Hide per-app executable rules" : "Per-app executable rules"
+            onClicked: root.legacyRoutingOpen = !root.legacyRoutingOpen
+          }
+      ColumnLayout {
+        spacing: Style.space(10)
+        Layout.fillWidth: true
+        enabled: !worker.running
+        visible: root.legacyRoutingOpen
+        Label {
+          Layout.fillWidth: true
+          text: strings.t("systemHelp")
+          font.pixelSize: Style.font.caption
+          opacity: 0.7
+        }
+        Label {
+          Layout.fillWidth: true
+          text: root.selectedApp ? strings.t("target").arg(root.selectedApp.label).arg(profile.currentText) : strings.t("selectFirst")
+        }
+        Label {
+          Layout.fillWidth: true
+          visible: !!root.selectedApp?.path
+          text: root.selectedApp?.path || ""
+        }
+        Field {
+          id: binary
+          Layout.fillWidth: true
+          placeholderText: strings.t("binary")
+        }
+        RowLayout {
+          Layout.fillWidth: true
+          spacing: Style.space(8)
+          Action {
+            text: strings.t("saveRule")
+            enabled: root.hasPair && binary.length > 0
+            onClicked: root.invoke("system", [app.currentValue, profile.currentValue, binary.text])
+          }
+          Action {
+            text: strings.t("removeRule")
+            enabled: !!root.selectedApp?.path
+            onClicked: root.invoke("clear-system", [app.currentValue])
+          }
+        }
+        Action { text: strings.t("exportSystem"); onClicked: root.invoke("export-system", []) }
+      }
+          }
+        }
+      }
+      ColumnLayout {
+        Layout.fillWidth: true
+        Layout.preferredHeight: Style.space(460)
+        spacing: Style.space(14)
+        visible: root.activeTab === 3
+        Label {
+          Layout.fillWidth: true
+          text: "Connection engines"
+          font.pixelSize: Style.font.subtitle
+          font.bold: true
+        }
+        Label {
+          Layout.fillWidth: true
+          text: "Optional tools for supported connections. Most users do not need to change these settings."
+          font.pixelSize: Style.font.caption
+          opacity: 0.7
+        }
+        Repeater {
+          model: root.cores
+          ColumnLayout {
+            required property var modelData
+            Layout.fillWidth: true
+            spacing: Style.space(6)
+            RowLayout {
+              Layout.fillWidth: true
+              Label {
+                text: modelData.engine
+                font.bold: true
+                Layout.fillWidth: true
+              }
+              Label { text: modelData.path ? "Available" : "Missing"; opacity: 0.65 }
+              Action {
+                Layout.fillWidth: false
+                text: "Choose executable…"
+                enabled: !worker.running
+                onClicked: root.invoke("core-choose", [modelData.engine])
+              }
+              Action {
+                Layout.fillWidth: false
+                text: modelData.path ? "Install system package" : "Install"
+                enabled: !worker.running
+                onClicked: root.invoke("core-install", [modelData.engine])
+              }
+            }
+            Label {
+              Layout.fillWidth: true
+              text: modelData.version || "No core found"
+              font.pixelSize: Style.font.caption
+              opacity: 0.7
+            }
+            Label {
+              Layout.fillWidth: true
+              text: modelData.path
+              font.pixelSize: Style.font.caption
+              elide: Text.ElideMiddle
+              wrapMode: Text.NoWrap
+              opacity: 0.5
+            }
+            Ui.PanelSeparator { Layout.fillWidth: true }
+          }
+        }
+        Item { Layout.fillHeight: true }
+        Action { text: "Refresh installed tools"; enabled: !worker.running; onClicked: root.invoke("list", []) }
+      }
+      Label {
+        Layout.fillWidth: true
+        visible: worker.running || root.status !== ""
+        text: worker.running ? strings.t("working") : root.status
+      }
+    }
+  }
+}

@@ -1,0 +1,68 @@
+# RoxiProxy — implementation roadmap
+
+Status: planning and existing source baseline prepared; no new Core or installer has been implemented.
+Primary goal: a user adds the Omarchy plugin with one command, then can install missing Core with one click, without developer runtimes or terminal commands for basic operation.
+
+## Architecture and invariants
+- Independent Rust Core: Tokio, Serde, Clap, tracing; versioned local IPC (Unix socket on Linux, future Windows named pipe). QML is a client, not the owner of routing rules.
+- Proposed crates: core (domain), daemon, cli, ipc, providers, platform-linux; platform-windows and GPUI client later. Each domain uses explicit actions, models, handlers and adapters as needed.
+- Distinguish the RoxiProxy management Core from provider executables (sing-box, Xray, OpenSSH). Provider installation is a separate verified lifecycle.
+- Keep existing plugin ID jamasb.app-proxy for upgrade compatibility. No live plugin, firewall or existing configuration changes until verified migration.
+- User install: XDG data/config/state/runtime directories, stable ~/.local/bin/roxiproxy entrypoint, systemd user unit. Respect XDG overrides; allow already installed compatible package-managed cores, never overwrite those silently.
+- Release artifact: plugin Git repository with root manifest.json, QML, bootstrap and verified Linux binary payload(s), or pinned signed downloadable artifacts as a fallback. Build from this workspace; users do not need Cargo, Python or npm.
+- Normal operation unprivileged. TUN and transparent routing require a separately consented, narrowly scoped privileged helper; never run QML or the whole daemon as root.
+- Local IPC restricted to owner; no public listening port, no arbitrary privileged shell execution. Preserve credentials and settings outside Git/release packages.
+
+## RP-00 — baseline and inventory [DONE: source-only snapshot]
+- Preserve current plugin source and existing identifier; map current Python CLI commands and QML consumers.
+- Remaining: capture sanitized fixture schemas and baseline parity tests without modifying active settings.
+
+## RP-01 — Core foundations [P0, TODO]
+- Create Cargo workspace and domain boundaries, typed configuration/state, structured errors, CLI version/status/doctor JSON, IPC protocol and capability negotiation.
+- Define discovery precedence, compatible version range, XDG storage, socket permissions and lifecycle ownership.
+- Acceptance: offline unit tests; real status distinguishes missing/stopped/healthy/incompatible; no fake routing success.
+
+## RP-02 — self-bootstrap and release payload [P0, TODO]
+- Build reproducible versioned x86_64 binary; ARM64 only if supported and tested. Validate executable architecture and signed release manifest with pinned verification key, checksum and version.
+- Bootstrap discovers existing Core first. If absent, plugin displays Install Core. On consent install bundled artifact; optional pinned release download fallback. Atomic staging, install lock, rollback, idempotency, clear offline and failure messages.
+- Start a user systemd service, wait for real IPC health, verify API compatibility. No sudo, Python or Rust toolchain for basic installation.
+- Acceptance: clean Omarchy user, one plugin-add command plus one click; no Core installed twice; repeat install safe; interrupted/corrupt/wrong-architecture payload leaves prior release usable.
+
+## RP-03 — QML onboarding and lifecycle [P0, TODO]
+- Preserve native Quickshell UX; add missing/installing/ready/stopped/incompatible/update/repair/error screens; asynchronous Process calls and bounded retry.
+- Connect only after IPC health; expose start/restart/repair/update with understandable errors; never silently upgrade incompatible system-package installations.
+- Acceptance: actual Omarchy manifest validation, native UI smoke test, real CLI/daemon IPC; no extra terminal command.
+
+## RP-04 — provider abstraction and parity [P0, TODO]
+- Provider registry and adapters: SOCKS5, HTTP(S), SSH, sing-box/Xray-backed VMess/VLESS/Trojan/Shadowsocks; validate capabilities/configs. WireGuard/OpenVPN/L2TP after baseline.
+- Provider discovery, version checks, explicit install, process supervision, local ports, health probes, redacted logs; enforce host key verification for SSH.
+- Migrate profile import/share links, Throne/v2rayN import, subscriptions, deduplication, refresh, health history.
+- Acceptance: real provider integration tests and sanitized fixtures; no Python runtime dependency after parity.
+
+## RP-05 — applications and routing parity [P0, TODO]
+- Desktop entry discovery and icons, groups, rule precedence, launch environment, Electron arguments, persistent desktop overrides and restoration.
+- Preserve existing user-visible behavior; detect unsupported per-app proxy modes, no claim of transparent routing in basic mode.
+- Acceptance: launch and restore on isolated test fixtures, no real user desktop entries overwritten during testing.
+
+## RP-06 — privileged networking [P1, TODO]
+- Separate Linux adapter and narrowly scoped polkit/system service helper; TUN, nftables and policy routing as appropriate. Separate explicit consent.
+- Migrate domain/CIDR include/exclude, local and Iran rule sets, DNS behavior, reconnect and cleanup; transactional rollback on failure.
+- Acceptance: isolated network namespace tests; no modifications to live network during development; verify leak prevention for supported routing modes and cleanup.
+
+## RP-07 — legacy migration and UX [P0, TODO]
+- Read-only discovery of old data, schema validation and migration preview. Backup before write, atomic conversion, keep legacy untouched until approval. Detect already migrated records; preserve IDs and group relationships.
+- Lightweight UX: Add Application next to Add Group, icon list, plain-language errors, advanced networking opt-in.
+- Acceptance: parity checklist, old settings remain recoverable, no accidental credential exposure; test both clean install and migration.
+
+## RP-08 — distribution and upgrade [P0, TODO]
+- CI tests, pinned dependency builds, checksums, signed manifests, license/SBOM review, artifact publication; produce installable plugin repository at its root with manifest and payload. No publishing private runtime files.
+- User command (example only): omarchy plugin add https://github.com/<owner>/roxiproxy-plugin.git --enable
+- Verify plugin add/update/remove from a real test Git repository; Core update uses versioned atomic install and rollback; disable/remove plugin must not automatically delete shared Core or settings. Explicit Core uninstall and privileged helper cleanup separate.
+- Acceptance: fresh user installs without Python/Cargo/npm; compatible preinstalled Core reused; old/corrupt/offline/incompatible cases handled; real upgrade and rollback evidence.
+
+## RP-09 — GPUI and other platforms [P2, TODO]
+- Independent desktop client shares IPC and domain services, no duplicate daemon. Linux first; Windows platform-specific routing, installer and IPC later.
+- Package-manager distribution (Arch/AUR, other Linux packages, Windows installer) after core lifecycle stabilizes.
+
+## Release gates
+P0 complete, real Omarchy clean-install/update tests, provider and migration parity, no unmanaged privileged changes, documented supported platforms, verified artifacts and rollback. Record exact commands, test output and remaining limitations for every task. Work on existing main when a repository is initialized; no new worktree or branch without explicit authorization.

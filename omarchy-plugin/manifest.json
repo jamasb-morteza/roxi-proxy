@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "jamasb.app-proxy",
+  "name": "RoxiProxy Plugin",
+  "version": "1.0.0",
+  "author": "jamasb",
+  "description": "Per-application proxy profiles and network routing tools for Omarchy",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "RoxiProxy Plugin",
+    "description": "Manage application proxies, groups and system routing",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

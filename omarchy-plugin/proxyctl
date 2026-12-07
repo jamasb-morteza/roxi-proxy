@@ -1,0 +1,638 @@
+#!/usr/bin/python3
+import copy
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import socket
+import subprocess as sp
+import sys
+import tempfile
+import time
+from uuid import uuid4
+
+from profiles import import_profiles
+from source_imports import find_database, read_database
+from subscriptions import subscription_url, download, apply_subscription
+import core_manager
+import system_tun
+from application_detection import detect_desktop
+from application_detection.launch_mode import parse_mode, electron_enabled
+
+ROOT = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "omarchy-app-proxy"
+DATA = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "applications"
+HELPER = Path(__file__).absolute()
+MARKER = "# Managed by jamasb.app-proxy\n"
+LIMIT = 1024 * 1024
+
+
+def write(path, content):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as handle:
+        handle.write(content)
+    os.replace(handle.name, path)
+
+
+def runs(*args, **kwargs):
+    return sp.run(args, check=True, stderr=sp.DEVNULL, **kwargs)
+
+
+def desktop_entries():
+    dirs = [DATA] + [Path(d) / "applications" for d in
+                     os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":") if d]
+    entries = {}
+    seen = set()
+    for folder in dirs:
+        for path in sorted(folder.rglob("*.desktop")):
+            key = str(path.relative_to(folder)).replace("/", "-")
+            if key in seen or not re.fullmatch(r"[a-zA-Z0-9._+-]+\.desktop", key):
+                continue
+            seen.add(key)
+            try:
+                content = path.read_text()
+                main = content.split("[Desktop Entry]", 1)[1].split("\n[", 1)[0]
+            except (OSError, UnicodeError, IndexError):
+                continue
+            if re.search(r"^Hidden=true$", main, re.M | re.I) or not re.search(r"^Exec=", main, re.M):
+                continue
+            name = re.search(r"^Name=(.+)$", main, re.M)
+            entries[key] = (name[1] if name else key, path)
+    return entries
+
+
+def installed_app_details(key, entry):
+    label, path = entry
+    result = {"id": key, "label": label, "icon": "application-x-executable"}
+    try:
+        main = path.read_text().split("[Desktop Entry]", 1)[1].split("\n[", 1)[0]
+        match = re.search(r"^Icon=(.*)$", main, re.M)
+        if match and match[1].strip():
+            icon = match[1].strip()[:4096]
+            # Accept local absolute paths or theme icon names, not remote URLs.
+            if icon.startswith("/") or re.fullmatch(r"[A-Za-z0-9._+@-]+", icon):
+                result["icon"] = icon
+    except (OSError, UnicodeError, IndexError):
+        pass
+    return result
+
+
+def app_details(key, app, entries):
+    result = dict(app)
+    if key in entries:
+        result["detection"] = detect_desktop(entries[key][1])
+        content = entries[key][1].read_text().split("\n[", 1)[0]
+        for field, name in (("Comment", "description"), ("Icon", "icon")):
+            match = re.search(r"^" + field + r"=(.*)$", content, re.M)
+            if match:
+                result[name] = match[1][:500]
+    return result
+
+
+def desktop_exec_arg(value):
+    encoded = "".join("\\" + c if c in '\\`$"' else c for c in value)
+    return '"' + encoded.replace("\\", "\\\\").replace("%", "%%") + '"'
+
+
+def launcher(content, key, persistent):
+    mode = "default-run" if persistent else "run"
+    prefix = f"{desktop_exec_arg(str(HELPER))} {mode} {key}"
+    group = ""
+    result = []
+    for line in content.splitlines():
+        if line.startswith("["):
+            group = line
+        if line.startswith("Exec=") and (group == "[Desktop Entry]" or group.startswith("[Desktop Action ")):
+            line = f"Exec={prefix} {line[5:]}"
+        if line.startswith("DBusActivatable=") and group == "[Desktop Entry]":
+            line = "DBusActivatable=false"
+        result.append(line)
+    return MARKER + "\n".join(result) + "\n"
+
+
+def runtime_proxy(profile_id, profile):
+    engine, settings = profile["engine"], profile["config"]
+    executable = core_manager.find_core(engine)
+    if not executable:
+        raise ValueError(f"{engine} is required for this profile.")
+    runtime = Path(os.environ["XDG_RUNTIME_DIR"]) / "omarchy-app-proxy"
+    runtime.mkdir(mode=0o700, exist_ok=True)
+    unit = f"omarchy-app-proxy-{profile_id}.service"
+    port_file = runtime / (profile_id + ".port")
+    if port_file.exists() and sp.run(["systemctl", "--user", "is-active", "--quiet", unit]).returncode == 0:
+        return int(port_file.read_text())
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    if engine == "ssh":
+        command = [executable, "-N", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+                   "-o", "ExitOnForwardFailure=yes", "-o", "ConnectTimeout=8",
+                   "-o", "ServerAliveInterval=30", "-p", str(settings["server_port"]),
+                   "-D", f"127.0.0.1:{port}", "-l", settings["user"], "--", settings["server"]]
+    else:
+        config_path = runtime / (profile_id + ".json")
+        if engine == "xray":
+            config = {"inbounds": [{"listen": "127.0.0.1", "port": port, "protocol": "socks"}],
+                      "outbounds": [settings]}
+        else:
+            config = {"inbounds": [{"type": "mixed", "listen": "127.0.0.1", "listen_port": port}],
+                      "outbounds": [settings]}
+            config.update(resolver())
+        write(config_path, json.dumps(config))
+        command = [executable, "run", "-c", str(config_path)]
+        runs(executable, "check" if engine == "sing-box" else "run",
+             *(["-c", str(config_path)] if engine == "sing-box" else ["-test", "-c", str(config_path)]),
+             stdout=sp.DEVNULL, timeout=10)
+    runs("systemd-run", "--user", "--quiet", "--collect", "--unit", unit, "--", *command)
+    try:
+        until = time.monotonic() + 10
+        while time.monotonic() < until:
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=.25):
+                    write(port_file, str(port))
+                    return port
+            except OSError:
+                time.sleep(.15)
+        raise ValueError("The local proxy did not start. Check its user service in journalctl.")
+    except BaseException:
+        sp.run(["systemctl", "--user", "stop", unit], capture_output=True)
+        raise
+
+
+def resolver():
+    return {"dns": {"servers": [{"type": "local", "tag": "bootstrap"}]},
+            "route": {"default_domain_resolver": "bootstrap"}}
+
+
+def tun_config(state):
+    config = resolver()
+    config["inbounds"] = [{"type": "tun", "tag": "system", "interface_name": "omapp0",
+                           "address": ["172.30.254.1/30", "fdad:eead:1::1/126"],
+                           "auto_route": True, "auto_redirect": True, "strict_route": True,
+                           "dns_mode": "disabled"}]
+    config["outbounds"] = [{"type": "direct", "tag": "direct"}]
+    config["route"].update(auto_detect_interface=True, final="direct", rules=[])
+    for app in state["apps"].values():
+        if not app.get("path"):
+            continue
+        pid = state.get("appGroupSettings", {}).get(app.get("group"), {}).get("profile") or app["systemProfile"]
+        profile = state["profiles"][pid]
+        if profile["engine"] != "sing-box":
+            raise ValueError("System routing requires a native sing-box outbound for this profile.")
+        tag = "profile-" + pid
+        if not any(item["tag"] == tag for item in config["outbounds"]):
+            config["outbounds"].append(dict(profile["config"], tag=tag))
+        config["route"]["rules"].append({"user_id": [os.getuid()], "process_path": [app["path"]],
+                                          "action": "route", "outbound": tag})
+    if not config["route"]["rules"]:
+        raise ValueError("Add at least one system routing rule first.")
+    return config
+
+
+def proxy_details(profile):
+    config = profile["config"]
+    settings = config.get("settings", {})
+    server = settings
+    if settings.get("vnext"):
+        server = settings["vnext"][0]
+    elif settings.get("servers"):
+        server = settings["servers"][0]
+    return {"protocol": config.get("type") or config.get("protocol") or profile["engine"],
+            "server": config.get("server") or server.get("address", ""),
+            "port": config.get("server_port") or server.get("port", ""),
+            "transport": config.get("transport", {}).get("type")
+                or config.get("streamSettings", {}).get("network") or "TCP",
+            "security": config.get("streamSettings", {}).get("security")
+                or ("TLS" if config.get("tls", {}).get("enabled") else "Default")}
+
+
+def probe_profile(state_file, profile_id):
+    from health import check_proxy
+    with (ROOT / "lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        state = json.loads(state_file.read_text())
+        try:
+            port = runtime_proxy(profile_id, state["profiles"][profile_id])
+        except (OSError, ValueError, sp.SubprocessError):
+            return {"sample": {"success": False, "latency_ms": None, "checked_at": int(time.time()),
+                               "message": "Proxy could not start. Check its core and configuration."}}
+    return {"sample": check_proxy(port)}
+
+
+def effective_rule(state, app):
+    return state.get("appGroupSettings", {}).get(app.get("group")) or {
+        "profile": app.get("profile"), "electron": app.get("electron", False)}
+
+
+def sync_launchers(state, previous, force_key=None):
+    changes = {}
+    entries = desktop_entries()
+    for key in previous["apps"].keys() | state["apps"].keys():
+        before = effective_rule(previous, previous["apps"].get(key, {})).get("profile")
+        after = effective_rule(state, state["apps"].get(key, {})).get("profile")
+        if (not before and not after) or (before == after and key != force_key):
+            continue
+        target = DATA / key
+        backup = ROOT / "originals" / key
+        current = target.read_text() if target.exists() else None
+        if after:
+            if key not in entries:
+                raise ValueError("An application launcher is missing. Remove its rule or reinstall the app.")
+            source = entries[key][1]
+            content = source.read_text()
+            if content.startswith(MARKER):
+                continue
+            if before:
+                raise ValueError("An application launcher was edited externally.")
+            if source == target:
+                changes[backup] = content
+            changes[target] = launcher(content, key, True)
+        elif current is not None:
+            if not current.startswith(MARKER):
+                raise ValueError("An application launcher was edited externally.")
+            changes[target] = backup.read_text() if backup.exists() else None
+            if backup.exists():
+                changes[backup] = None
+    return changes
+
+
+def read_clipboard():
+    with sp.Popen(["timeout", "4", "wl-paste", "--no-newline"], stdout=sp.PIPE, stderr=sp.DEVNULL) as reader:
+        raw = reader.stdout.read(LIMIT + 1)
+        if len(raw) > LIMIT:
+            reader.kill()
+        elif reader.wait(timeout=3):
+            raise ValueError("Could not read the Wayland clipboard.")
+    if len(raw) > LIMIT:
+        raise ValueError("Clipboard exceeds 1 MiB.")
+    return raw.decode("utf-8-sig")
+
+
+def main(args):
+    ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
+    state_file = ROOT / "state.json"
+    if not args:
+        raise ValueError("Choose a command. Run the RoxiProxy Plugin widget for its controls.")
+    action, *argv = args
+    if action == "detect-app":
+        entry = desktop_entries().get(argv[0])
+        if not entry:
+            raise ValueError("Application launcher not found.")
+        return {"detection": detect_desktop(entry[1])}
+    if action == "probe":
+        return probe_profile(state_file, argv[0])
+    if action == "core-install":
+        core_manager.install(argv[0])
+        return {"message": "Installer opened in a terminal. Refresh after it finishes."}
+    if action == "core-choose":
+        engine = argv[0]
+        if engine not in {"sing-box", "xray", "ssh"}:
+            raise ValueError("Unsupported core.")
+        selection = sp.run(["zenity", "--file-selection", "--title", f"Select {engine} executable"],
+                           capture_output=True, text=True)
+        if selection.returncode == 1:
+            return {"message": "Selection cancelled."}
+        if selection.returncode:
+            raise ValueError("Could not open the core file chooser.")
+        path = Path(selection.stdout.strip()).resolve(strict=True)
+        if not path.is_file() or not os.access(path, os.X_OK):
+            raise ValueError("Select an executable file.")
+        version = sp.run([str(path), "-V" if engine == "ssh" else "version"],
+                         capture_output=True, text=True, timeout=5)
+        expected = {"sing-box": "sing-box", "xray": "Xray", "ssh": "OpenSSH"}[engine]
+        if expected not in version.stdout + version.stderr:
+            raise ValueError("This executable does not report the expected core name.")
+        config_file = ROOT / "cores.json"
+        cores = json.loads(config_file.read_text()) if config_file.exists() else {}
+        cores[engine] = str(path)
+        write(config_file, json.dumps(cores))
+        return {"message": "Core path saved."}
+    if action == "tun-status":
+        return {"tunStatus": system_tun.status()}
+    if action == "tun-setup":
+        system_tun.launch_setup()
+        return {"message": "TUN setup opened in a terminal. Refresh after it finishes."}
+    if action == "iran-update":
+        return {"message": system_tun.download_rules()}
+    if action == "tun-off":
+        return {"message": system_tun.authenticate("off")}
+    if action == "tun-on":
+        if not system_tun.status()["installed"]:
+            raise ValueError("Install TUN support first.")
+        with (ROOT / "lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            state = json.loads(state_file.read_text())
+            pid = state.get("systemTun", {}).get("profile")
+            if pid not in state["profiles"]:
+                raise ValueError("Save the system proxy settings first.")
+            port = runtime_proxy(pid, state["profiles"][pid])
+            request = system_tun.request_for(state, port)
+            with tempfile.NamedTemporaryFile(mode="w", dir=ROOT, delete=False) as handle:
+                json.dump(request, handle)
+                request_path = Path(handle.name)
+        try:
+            return {"message": system_tun.authenticate("apply", request_path)}
+        finally:
+            request_path.unlink(missing_ok=True)
+
+    fetched_url = None
+    fetched_profiles = None
+    clipboard = None
+    if action == "clipboard":
+        clipboard = read_clipboard()
+        fetched_url = subscription_url(clipboard)
+    elif action == "subscription":
+        fetched_url = sys.stdin.buffer.read(LIMIT + 1).decode().strip()
+        if not subscription_url(fetched_url):
+            raise ValueError("Enter an HTTP or HTTPS subscription URL.")
+    elif action == "refresh-subscription":
+        snapshot = json.loads(state_file.read_text())
+        fetched_url = snapshot.get("subscriptions", {}).get(argv[0], {}).get("url")
+        if not fetched_url:
+            raise ValueError("This group has no subscription URL.")
+    if fetched_url:
+        fetched_profiles = download(fetched_url)
+    launch_data = None
+    response = {}
+    with (ROOT / "lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        state = json.loads(state_file.read_text()) if state_file.exists() else {"profiles": {}, "apps": {}}
+        previous = copy.deepcopy(state)
+        profiles, apps = state["profiles"], state["apps"]
+        # The wrapper must release the lock before replacing its own process.
+        if action in {"default-run", "run"}:
+            rule = effective_rule(state, apps.get(argv[0], {}))
+            if action == "default-run":
+                profile = rule.get("profile")
+                mode = rule.get("electron", False)
+                desktop = desktop_entries().get(argv[0]) if profile and mode == "auto" else None
+                electron = electron_enabled(mode, desktop[1] if desktop else None)
+            else:
+                profile, electron = argv[0], argv[1] == "true"
+            command = argv[1:] if action == "default-run" else argv[2:]
+            port = runtime_proxy(profile, profiles[profile]) if profile else None
+            launch_data = (port, electron, command)
+        elif action == "list":
+            entries = desktop_entries()
+            return {"cores": core_manager.status(), "tunStatus": system_tun.status(),
+                    "systemTun": state.get("systemTun", {}),
+                    "groups": state.get("groups", {"apps": {}, "profiles": {}}),
+                    "appGroupSettings": state.get("appGroupSettings", {}),
+                    "subscriptions": {gid: {"updated_at": sub["updated_at"]} for gid, sub in state.get("subscriptions", {}).items()}, "profiles": [{"id": key, "label": p["name"], "engine": p["engine"], "group": p.get("group", ""), **proxy_details(p)} for key, p in profiles.items()],
+                    "apps": [{"id": key, **app_details(key, app, entries), "effectiveProfile": effective_rule(state, app).get("profile")} for key, app in apps.items()],
+                    "installed": [installed_app_details(key, item) for key, item in
+                                  sorted(entries.items(), key=lambda item: item[1][0].casefold())]}
+        elif fetched_url:
+            if action == "refresh-subscription" and state.get("subscriptions", {}).get(argv[0], {}).get("url") != fetched_url:
+                raise ValueError("The subscription changed while downloading. Try again.")
+            response = apply_subscription(state, fetched_url, fetched_profiles,
+                                          argv[0] if action == "refresh-subscription" else None,
+                                          argv[0] if action == "subscription" and argv else "")
+        elif action in {"clipboard", "throne", "v2rayn", "throne-choose", "v2rayn-choose", "import", "import-choose", "add-proxy"}:
+            imported = None
+            skipped = 0
+            if action.startswith(("throne", "v2rayn")):
+                client = action.split("-")[0]
+                location = argv[0] if argv else state.get("sources", {}).get(client)
+                if action.endswith("-choose"):
+                    selection = sp.run(["zenity", "--file-selection", "--directory",
+                                        "--title", f"Select {client} data or installation folder"],
+                                       capture_output=True, text=True)
+                    if selection.returncode == 1:
+                        return {"message": "Import cancelled."}
+                    if selection.returncode:
+                        raise ValueError("Could not open the folder chooser. Install zenity.")
+                    location = selection.stdout.strip()
+                database = find_database(client, location)
+                if database is None:
+                    if location:
+                        raise ValueError(f"No {client} profile database found in this folder. Select the data folder containing the database, or import an exported file.")
+                    return {"needsLocation": client}
+                imported, skipped = read_database(client, database)
+                state.setdefault("sources", {})[client] = str(database)
+            elif action == "clipboard":
+                source = clipboard
+            elif action in {"import", "import-choose"}:
+                if action == "import-choose":
+                    selection = sp.run(["zenity", "--file-selection", "--title", "Select proxy export file",
+                                        "--file-filter", "Proxy exports | *.json *.txt *.conf",
+                                        "--file-filter", "All files | *"], capture_output=True, text=True)
+                    if selection.returncode == 1:
+                        return {"message": "Import cancelled."}
+                    if selection.returncode:
+                        raise ValueError("Could not open the file chooser. Install zenity.")
+                    argv = [selection.stdout.strip()]
+                with Path(argv[0]).expanduser().open("rb") as handle:
+                    raw = handle.read(LIMIT + 1)
+                if len(raw) > LIMIT:
+                    raise ValueError("File exceeds 1 MiB.")
+                source = raw.decode()
+            else:
+                source = sys.stdin.buffer.read(LIMIT + 1)
+                if len(source) > LIMIT:
+                    raise ValueError("Proxy input exceeds 1 MiB.")
+                source = source.decode()
+            if imported is None:
+                imported = import_profiles(source)
+            if not imported or len(imported) > 250:
+                raise ValueError("Import between 1 and 250 profiles at a time.")
+            existing = {(p["engine"], json.dumps(p["config"], sort_keys=True)) for p in profiles.values()}
+            added = duplicates = 0
+            added_ids = []
+            for name, engine, config in imported:
+                identity = (engine, json.dumps(config, sort_keys=True))
+                if identity in existing:
+                    duplicates += 1
+                    continue
+                existing.add(identity)
+                added += 1
+                new_id = uuid4().hex
+                added_ids.append(new_id)
+                profiles[new_id] = {"name": str(argv[0] or name)[:100] if action == "add-proxy" else str(name)[:100],
+                                         "engine": engine, "config": config}
+            if action == "clipboard" and added_ids and (len(imported) > 1 or "://" not in source):
+                groups = state.setdefault("groups", {}).setdefault("profiles", {})
+                group_id = uuid4().hex
+                label = "Clipboard import"
+                number = 2
+                while label in groups.values():
+                    label = f"Clipboard import ({number})"
+                    number += 1
+                groups[group_id] = label
+                for pid in added_ids:
+                    profiles[pid]["group"] = group_id
+            response = {"imported": added, "duplicates": duplicates, "skipped": skipped,
+                        "message": f"Imported {added} profiles. {duplicates} duplicates skipped. {skipped} unsupported profiles."}
+        elif action == "tun-save":
+            data = sys.stdin.buffer.read(131073)
+            if len(data) > 131072:
+                raise ValueError("System routing settings exceed the size limit.")
+            state["systemTun"] = system_tun.validate_preferences(json.loads(data), state)
+            response = {"message": "Settings saved. Apply routing to activate changes."}
+        elif action in {"group-create", "group-delete", "group-assign", "group-rename"}:
+            collection = argv[0]
+            if collection not in {"apps", "profiles"}:
+                raise ValueError("Choose application groups or proxy groups.")
+            groups = state.setdefault("groups", {}).setdefault(collection, {})
+            if action == "group-create":
+                name = argv[1].strip()
+                if not name or len(name) > 60:
+                    raise ValueError("Choose a group name between 1 and 60 characters.")
+                if name.casefold() in {item.casefold() for item in groups.values()}:
+                    raise ValueError("A group with this name already exists.")
+                groups[uuid4().hex] = name
+            elif action == "group-rename":
+                group_id, name = argv[1], argv[2].strip()
+                if group_id not in groups:
+                    raise ValueError("This group no longer exists.")
+                if not name or len(name) > 60 or any(ord(char) < 32 for char in name):
+                    raise ValueError("Choose a group name between 1 and 60 characters without control characters.")
+                if any(key != group_id and label.casefold() == name.casefold() for key, label in groups.items()):
+                    raise ValueError("A group with this name already exists.")
+                groups[group_id] = name
+            elif action == "group-delete":
+                del groups[argv[1]]
+                if collection == "apps":
+                    state.get("appGroupSettings", {}).pop(argv[1], None)
+                else:
+                    state.get("subscriptions", {}).pop(argv[1], None)
+                for item in state[collection].values():
+                    if item.get("group") == argv[1]:
+                        item.pop("group", None)
+            else:
+                group = argv[2]
+                if group and group not in groups:
+                    raise ValueError("This group no longer exists.")
+                state[collection][argv[1]]["group"] = group
+        elif action in {"group-default", "group-clear"}:
+            group_id = argv[0]
+            if group_id not in state.get("groups", {}).get("apps", {}):
+                raise ValueError("This application group no longer exists.")
+            settings = state.setdefault("appGroupSettings", {})
+            if action == "group-clear":
+                settings.pop(group_id, None)
+            else:
+                profiles[argv[1]]
+                settings[group_id] = {"profile": argv[1], "electron": parse_mode(argv[2])}
+        elif action == "get-config":
+            p = profiles[argv[0]]
+            return {"config": json.dumps(p["config"], indent=2, ensure_ascii=False)}
+        elif action in {"rename-proxy", "rename-app"}:
+            name = argv[1].strip()
+            if not name or len(name) > 100 or any(ord(char) < 32 for char in name):
+                raise ValueError("Choose a name between 1 and 100 characters without control characters.")
+            if action == "rename-app":
+                apps[argv[0]]["label"] = name
+            else:
+                profiles[argv[0]]["name"] = name
+        elif action == "remove-proxy":
+            pid = argv[0]
+            if any(pid in (app.get("profile"), app.get("systemProfile")) for app in apps.values()) or any(rule.get("profile") == pid for rule in state.get("appGroupSettings", {}).values()) or state.get("systemTun", {}).get("profile") == pid:
+                raise ValueError("Clear app rules using this proxy before deleting it.")
+            del profiles[pid]
+            sp.run(["systemctl", "--user", "stop", f"omarchy-app-proxy-{pid}.service"], capture_output=True)
+        elif action == "add-app":
+            label, _ = desktop_entries()[argv[0]]
+            apps.setdefault(argv[0], {"label": label})
+        elif action in {"default", "clear", "remove-app"}:
+            key = argv[0]
+            app = apps[key]
+            if action == "default":
+                profiles[argv[1]]
+                app.update(profile=argv[1], electron=parse_mode(argv[2]))
+            else:
+                app.pop("profile", None)
+                app.pop("electron", None)
+                if action == "remove-app":
+                    del apps[key]
+        elif action == "once":
+            key, pid, electron = argv
+            runtime_proxy(pid, profiles[pid])
+            _, path = desktop_entries()[key]
+            content = path.read_text()
+            if content.startswith(MARKER):
+                content = content[len(MARKER):]
+                pattern = re.escape(desktop_exec_arg(str(HELPER))) + r" default-run [^ ]+ "
+                content = re.sub(r"^Exec=" + pattern, "Exec=", content, flags=re.M)
+            electron = str(electron_enabled(parse_mode(electron), path)).lower()
+            content = launcher(content, pid + " " + electron, False)
+            with tempfile.TemporaryDirectory() as folder:
+                file = Path(folder) / key
+                file.write_text(content)
+                runs("gio", "launch", str(file), stdout=sp.DEVNULL)
+            return {}
+        elif action == "system":
+            key, pid, binary = argv
+            profiles[pid]
+            if profiles[pid]["engine"] != "sing-box":
+                raise ValueError("Use a native sing-box outbound for system routing.")
+            resolved = Path(binary).expanduser().resolve(strict=True)
+            with resolved.open("rb") as file:
+                if file.read(4) != b"\x7fELF":
+                    raise ValueError("Choose the actual ELF executable that opens the sockets, not a launch script.")
+            if any(k != key and app.get("path") == str(resolved) for k, app in apps.items()):
+                raise ValueError("This executable already has a system rule.")
+            apps[key].update(path=str(resolved), systemProfile=pid)
+        elif action == "clear-system":
+            apps[argv[0]].pop("path", None)
+            apps[argv[0]].pop("systemProfile", None)
+        elif action == "export-system":
+            destination = ROOT / "system.json"
+            write(destination, json.dumps(tun_config(state), indent=2))
+            return {"path": str(destination)}
+        else:
+            raise ValueError("Unknown command.")
+        if launch_data is None:
+            changes = sync_launchers(state, previous, argv[0] if action == "default" else None)
+            changes[state_file] = json.dumps(state, ensure_ascii=False)
+            originals = {path: path.read_text() if path.exists() else None for path in changes}
+            try:
+                for path, content in changes.items():
+                    if content is None:
+                        path.unlink(missing_ok=True)
+                    else:
+                        write(path, content)
+            except BaseException:
+                for path, content in originals.items():
+                    if content is None:
+                        path.unlink(missing_ok=True)
+                    else:
+                        write(path, content)
+                raise
+            return response
+    port, electron, command = launch_data
+    launch_environment(port, electron, command)
+
+
+def launch_environment(port, electron, command):
+    if port is None:
+        os.execvpe(command[0], command, os.environ.copy())
+    proxy = f"socks5://127.0.0.1:{port}"
+    env = os.environ.copy()
+    for key in ("all_proxy", "http_proxy", "https_proxy"):
+        env[key] = env[key.upper()] = proxy
+    env.pop("no_proxy", None)
+    env.pop("NO_PROXY", None)
+    if electron:
+        executable_index = 0
+        if Path(command[0]).name == "env":
+            executable_index = 1
+            while executable_index < len(command) and re.match(r"[a-zA-Z_][a-zA-Z0-9_]*=", command[executable_index]):
+                executable_index += 1
+            if executable_index >= len(command) or command[executable_index].startswith("-"):
+                raise ValueError("This Electron launcher uses unsupported env switches.")
+        position = executable_index + 1
+        command[position:position] = [f"--proxy-server={proxy}", "--disable-quic"]
+    os.execvpe(command[0], command, env)
+
+
+try:
+    result = main(sys.argv[1:])
+    print(json.dumps({"ok": True, **result}))
+except (OSError, ValueError, TypeError, IndexError, KeyError, sp.SubprocessError) as error:
+    message = str(error) if type(error) is ValueError else "The operation failed. Check the input and installed dependencies."
+    print(json.dumps({"ok": False, "error": message}))
+    if sys.argv[1:2] in (["run"], ["default-run"]) and shutil.which("notify-send"):
+        sp.run(["notify-send", "RoxiProxy Plugin", "Could not launch the app through its proxy."])
+    sys.exit(1)

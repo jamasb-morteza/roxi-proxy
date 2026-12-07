@@ -1,0 +1,13 @@
+[Unit]
+Description=RoxiProxy Plugin system TUN
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStartPre=/usr/bin/sing-box check -c /etc/omarchy-app-proxy/system.json
+ExecStart=/usr/bin/sing-box run -c /etc/omarchy-app-proxy/system.json
+Restart=on-failure
+RestartSec=3
+ProtectHome=true
+NoNewPrivileges=true
