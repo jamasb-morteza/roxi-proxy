@@ -28,6 +28,7 @@ pub struct ProviderEntry {
     pub verified_capabilities: RouteCapabilities,
     pub adapter_implemented: bool,
     pub tunnel_connector_implemented: bool,
+    pub supervised_launch_implemented: bool,
 }
 impl Catalog {
     pub fn current() -> Self {
@@ -53,6 +54,9 @@ impl Catalog {
                     priority: p.priority,
                     verified_capabilities: p.verified_capabilities,
                     adapter_implemented: p.adapter_implemented,
+                    supervised_launch_implemented: cfg!(target_os = "linux")
+                        && p.engine == EngineId::OpenSsh
+                        && p.protocol == Protocol::Ssh,
                     tunnel_connector_implemented: cfg!(target_os = "linux")
                         && p.engine == EngineId::Native
                         && matches!(

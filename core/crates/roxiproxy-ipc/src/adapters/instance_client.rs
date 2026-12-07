@@ -53,7 +53,7 @@ pub async fn list_instances(
 }
 fn valid_info(i: &InstanceInfo) -> bool {
     valid_instance_id(&i.id)
-        && ["sing-box", "xray"].contains(&i.engine.as_str())
+        && ["sing-box", "xray", "openssh"].contains(&i.engine.as_str())
         && !i.version.is_empty()
         && i.version.len() <= 80
         && i.version

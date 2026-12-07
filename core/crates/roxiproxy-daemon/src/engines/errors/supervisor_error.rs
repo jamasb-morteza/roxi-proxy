@@ -1,6 +1,10 @@
 use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum SupervisorError {
+    #[error("SSH profile launch requires explicit consent")]
+    ConsentRequired,
+    #[error("saved profile or matching credential unavailable")]
+    ProfileUnavailable,
     #[error("invalid instance identity or launch policy")]
     Invalid,
     #[error("instance already exists")]

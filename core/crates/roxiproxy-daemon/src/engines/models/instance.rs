@@ -1,5 +1,5 @@
 use crate::engines::errors::SupervisorError;
-use roxiproxy_release::models::EngineKind;
+use roxiproxy_core::providers::models::EngineId;
 use std::{ffi::OsString, net::SocketAddr, path::Path, time::Duration};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -30,7 +30,7 @@ pub enum InstanceState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstanceSnapshot {
     pub id: InstanceId,
-    pub engine: EngineKind,
+    pub engine: EngineId,
     pub version: String,
     pub state: InstanceState,
     pub pid: Option<u32>,

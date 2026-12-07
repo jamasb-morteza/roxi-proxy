@@ -30,7 +30,7 @@ impl InstanceControl for DaemonInstanceControl {
                 .into_iter()
                 .map(|s| InstanceInfo {
                     id: s.id.as_str().to_owned(),
-                    engine: s.engine.name().into(),
+                    engine: s.engine.as_str().into(),
                     version: s.version,
                     phase: match s.state {
                         InstanceState::Starting => InstancePhase::Starting,

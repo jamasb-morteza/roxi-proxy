@@ -1,5 +1,4 @@
 use crate::engines::errors::SupervisorError;
-use roxiproxy_installer::engines::models::EngineLease;
 use std::{
     ffi::OsString,
     path::Path,
@@ -9,7 +8,7 @@ use tokio::process::{Child, Command};
 
 pub fn spawn_child(
     wrapper: &Path,
-    lease: &EngineLease,
+    binary: &Path,
     args: Vec<OsString>,
     dir: &Path,
 ) -> Result<Child, SupervisorError> {
@@ -21,7 +20,7 @@ pub fn spawn_child(
     Command::new(wrapper)
         .arg("--engine-child")
         .arg(std::process::id().to_string())
-        .arg(lease.binary())
+        .arg(binary)
         .args(args)
         .current_dir(dir)
         .env_clear()

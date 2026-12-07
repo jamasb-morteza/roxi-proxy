@@ -27,3 +27,5 @@ Actual CLI subprocess with encrypted saved profile tests explicit consent, nonex
 - RP-04C.03: typed protocol-specific VMess/VLESS/REALITY/Trojan/Shadowsocks settings, transport/TLS/credential validation, sing-box/Xray config generation and actual isolated route acceptance. No flattening or silent direct fallback.
 - RP-04C.04: integrate native/external session starts with daemon, signed selected-version resolution, persistent local endpoint and actual route readiness/capability gates; IPC and CLI/UI consumption.
 - RP-04F: persistent exact-route probe observations/history, freshness and bounded periodic monitoring.
+
+RP-04C.02 adds typed, supervised OS OpenSSH dynamic forwarding with strict pinned Ed25519 host key, key/agent credential resolution and actual local SSH acceptance. See OPENSSH_ADAPTER.md; public profile-start IPC and general route authorization remain open.

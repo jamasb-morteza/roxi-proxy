@@ -554,6 +554,7 @@ dependencies = [
 name = "roxiproxy-daemon"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "hex",
  "ring",
  "roxiproxy-core",
@@ -561,6 +562,7 @@ dependencies = [
  "roxiproxy-ipc",
  "roxiproxy-release",
  "rustix",
+ "serde",
  "serde_json",
  "tempfile",
  "thiserror",

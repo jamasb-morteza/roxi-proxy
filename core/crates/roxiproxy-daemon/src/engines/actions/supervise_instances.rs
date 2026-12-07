@@ -1,13 +1,15 @@
+use crate::engines::{adapters::ssh::system_ssh, models::SshLaunch};
 use crate::engines::{
     adapters::{owns_listener, reserve_endpoint, spawn_child, stop_child},
     errors::SupervisorError,
     models::{InstanceId, InstanceSnapshot, InstanceState, LaunchSpec},
 };
+use roxiproxy_core::providers::models::EngineId;
 use roxiproxy_installer::engines::{
     actions::lease_engine,
     models::{EngineLease, RuntimeFence},
 };
-use roxiproxy_release::models::EngineTrust;
+use roxiproxy_release::models::{EngineKind, EngineTrust};
 use std::{
     collections::BTreeMap,
     net::SocketAddr,
@@ -23,14 +25,14 @@ const MAX_RESTARTS: u8 = 3;
 
 struct Attempt {
     child: Child,
-    fence: RuntimeFence,
+    fence: Option<RuntimeFence>,
     _directory: tempfile::TempDir,
     endpoint: SocketAddr,
     deadline: Instant,
 }
 struct Instance {
     snapshot: InstanceSnapshot,
-    trust: EngineTrust,
+    trust: Option<EngineTrust>,
     // Drop the child handle before the version lease on abnormal owner drop.
     attempt: Option<Attempt>,
     lease: Option<EngineLease>,
@@ -44,7 +46,8 @@ struct Instance {
 impl Instance {
     fn exited(&mut self) {
         if let Some(attempt) = self.attempt.take()
-            && attempt.fence.confirm_exit().is_err()
+            && let Some(fence) = attempt.fence
+            && fence.confirm_exit().is_err()
         {
             tracing::warn!("Engine exit confirmed; runtime fence cleanup requires review");
         }
@@ -116,10 +119,52 @@ impl Supervisor {
         trust: EngineTrust,
         spec: Box<dyn LaunchSpec>,
     ) -> Result<InstanceSnapshot, SupervisorError> {
+        self.check_start(&id, &*spec)?;
+        let startup = spec.startup_timeout();
+        let restart_limit = spec.restart_limit();
+        let lease = lease_engine(&self.providers, &trust).map_err(|_| SupervisorError::Lease)?;
+        let attempt = spawn_attempt(
+            &self.wrapper,
+            &self.runtime,
+            lease.binary(),
+            Some(&lease),
+            &*spec,
+            startup,
+        )?;
+        let snapshot = InstanceSnapshot {
+            id: id.clone(),
+            engine: match trust.engine {
+                EngineKind::SingBox => EngineId::SingBox,
+                EngineKind::Xray => EngineId::Xray,
+            },
+            version: trust.version.to_string(),
+            state: InstanceState::Starting,
+            pid: attempt.child.id(),
+            endpoint: None,
+            restarts: 0,
+        };
+        self.instances.insert(
+            id,
+            Instance {
+                snapshot: snapshot.clone(),
+                trust: Some(trust),
+                lease: Some(lease),
+                spec,
+                startup_timeout: startup,
+                attempt: Some(attempt),
+                retry_at: None,
+                restart_limit,
+                explicit_stop: false,
+                failed_attempt: false,
+            },
+        );
+        Ok(snapshot)
+    }
+    fn check_start(&self, id: &InstanceId, spec: &dyn LaunchSpec) -> Result<(), SupervisorError> {
         if self.shutting_down {
             return Err(SupervisorError::Invalid);
         }
-        if self.instances.contains_key(&id) {
+        if self.instances.contains_key(id) {
             return Err(SupervisorError::Duplicate);
         }
         if self.instances.len() >= MAX_INSTANCES {
@@ -133,12 +178,23 @@ impl Supervisor {
         {
             return Err(SupervisorError::Invalid);
         }
-        let lease = lease_engine(&self.providers, &trust).map_err(|_| SupervisorError::Lease)?;
-        let attempt = spawn_attempt(&self.wrapper, &self.runtime, &lease, &*spec, startup)?;
+        Ok(())
+    }
+    /// Only typed OpenSSH launch, using the fixed trusted system executable.
+    pub fn start_ssh(
+        &mut self,
+        id: InstanceId,
+        spec: SshLaunch,
+    ) -> Result<InstanceSnapshot, SupervisorError> {
+        self.check_start(&id, &spec)?;
+        let startup = spec.startup_timeout();
+        let restart_limit = spec.restart_limit();
+        let binary = system_ssh()?;
+        let attempt = spawn_attempt(&self.wrapper, &self.runtime, &binary, None, &spec, startup)?;
         let snapshot = InstanceSnapshot {
             id: id.clone(),
-            engine: trust.engine,
-            version: trust.version.to_string(),
+            engine: EngineId::OpenSsh,
+            version: "system".into(),
             state: InstanceState::Starting,
             pid: attempt.child.id(),
             endpoint: None,
@@ -148,9 +204,9 @@ impl Supervisor {
             id,
             Instance {
                 snapshot: snapshot.clone(),
-                trust,
-                lease: Some(lease),
-                spec,
+                trust: None,
+                lease: None,
+                spec: Box::new(spec),
                 startup_timeout: startup,
                 attempt: Some(attempt),
                 retry_at: None,
@@ -232,23 +288,39 @@ impl Supervisor {
                 instance.retry_at = None;
                 instance.snapshot.restarts += 1;
                 // Reverify signed bytes on restart, while the old shared lease fences mutations.
-                let next = lease_engine(&self.providers, &instance.trust)
-                    .map_err(|_| SupervisorError::Lease)
-                    .and_then(|lease| {
-                        spawn_attempt(
-                            &self.wrapper,
-                            &self.runtime,
-                            &lease,
-                            &*instance.spec,
-                            instance.startup_timeout,
-                        )
-                        .map(|a| (lease, a))
-                    });
+                let next = if let Some(trust) = &instance.trust {
+                    lease_engine(&self.providers, trust)
+                        .map_err(|_| SupervisorError::Lease)
+                        .and_then(|lease| {
+                            spawn_attempt(
+                                &self.wrapper,
+                                &self.runtime,
+                                lease.binary(),
+                                Some(&lease),
+                                &*instance.spec,
+                                instance.startup_timeout,
+                            )
+                            .map(|a| (Some(lease), a))
+                        })
+                } else {
+                    system_ssh()
+                        .and_then(|binary| {
+                            spawn_attempt(
+                                &self.wrapper,
+                                &self.runtime,
+                                &binary,
+                                None,
+                                &*instance.spec,
+                                instance.startup_timeout,
+                            )
+                        })
+                        .map(|a| (None, a))
+                };
                 match next {
                     Ok((lease, attempt)) => {
                         instance.snapshot.state = InstanceState::Starting;
                         instance.snapshot.pid = attempt.child.id();
-                        instance.lease = Some(lease);
+                        instance.lease = lease;
                         instance.attempt = Some(attempt);
                         instance.failed_attempt = false;
                     }
@@ -263,7 +335,8 @@ impl Supervisor {
 fn spawn_attempt(
     wrapper: &Path,
     runtime: &Path,
-    lease: &EngineLease,
+    binary: &Path,
+    lease: Option<&EngineLease>,
     spec: &dyn LaunchSpec,
     startup_timeout: Duration,
 ) -> Result<Attempt, SupervisorError> {
@@ -287,11 +360,16 @@ fn spawn_attempt(
     // The engine cannot inherit this listener. Release only immediately before
     // spawning; the ownership gate rejects a port stolen during this window.
     drop(reservation);
-    let fence = lease.runtime_fence().map_err(|_| SupervisorError::Lease)?;
-    let child = match spawn_child(wrapper, lease, args, directory.path()) {
+    let fence = lease
+        .map(EngineLease::runtime_fence)
+        .transpose()
+        .map_err(|_| SupervisorError::Lease)?;
+    let child = match spawn_child(wrapper, binary, args, directory.path()) {
         Ok(child) => child,
         Err(error) => {
-            let _ = fence.confirm_exit();
+            if let Some(fence) = fence {
+                let _ = fence.confirm_exit();
+            }
             return Err(error);
         }
     };

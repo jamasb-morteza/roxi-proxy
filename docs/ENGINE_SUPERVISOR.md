@@ -35,3 +35,5 @@ Regression: ten existing QML bridge scenarios and real signed Core file-install/
 RP-04B.03: verified online acquisition/catalog, real version probes, dependency-aware multi-version selection/maintenance (including stronger crash fence), durable engine progress/history and Tile Manage UI. RP-04C: validated per-protocol adapters and actual route-specific start/health, Xray/SSH/native proxy integration. Full runtime and release acceptance remain open (F-022/F-023).
 
 RP-04B.03 adds optional independently pinned HTTPS acquisition, observed transfer events, verified version selection/unselect, local repair quarantine, exact verified removal, durable runtime fences, explicit version probe and scoped history/Manage UI. See ENGINE_MAINTENANCE.md for evidence and outstanding acceptance gates.
+
+RP-04C.02 adds typed, supervised OS OpenSSH dynamic forwarding with strict pinned Ed25519 host key, key/agent credential resolution and actual local SSH acceptance. See OPENSSH_ADAPTER.md; public profile-start IPC and general route authorization remain open.

@@ -35,3 +35,5 @@ RP-04A development foundation is done, not full F-003/F-020/F-021 acceptance. RP
 RP-04B.01 moved fixed-name discovery and the read-only engine inventory into shared Core modules, and added separately signed local version installation and QML catalog. See ENGINE_INSTALLATION.md. Runtime adapters and IPC remain pending.
 
 RP-04C.01 implements native single-stream TCP tunnel connectors and a read-only exact saved-profile HTTPS probe; catalog adds tunnel_connector_implemented separately from route-session adapter_implemented and verified capabilities. See NATIVE_PROXY_ADAPTERS.md.
+
+RP-04C.02 adds typed, supervised OS OpenSSH dynamic forwarding with strict pinned Ed25519 host key, key/agent credential resolution and actual local SSH acceptance. See OPENSSH_ADAPTER.md; public profile-start IPC and general route authorization remain open.
