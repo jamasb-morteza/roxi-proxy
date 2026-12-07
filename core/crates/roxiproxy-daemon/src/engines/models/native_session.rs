@@ -1,16 +1,27 @@
 use super::{InstanceId, ProfileBinding};
-use crate::engines::{dto::NativeSessionProbe, errors::SupervisorError};
+use crate::engines::{
+    adapters::native_listener::{self, LOCAL_USERNAME, LocalAuthentication},
+    dto::{NativeListenerAccess, NativeListenerProbe, NativeSessionProbe},
+    errors::SupervisorError,
+};
+use roxiproxy_core::providers::contracts::TunnelConnector;
 use roxiproxy_core::providers::{
     actions::probe_native,
     adapters::native::NativeConnector,
     models::{Credential, Destination, Profile},
 };
+use std::net::SocketAddr;
 use std::{
     future::Future,
     sync::{Arc, Mutex, MutexGuard},
     time::Duration,
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
+use tokio::{
+    net::{TcpListener, TcpStream},
+    task::JoinSet,
+    time::timeout,
+};
 
 pub const NATIVE_SESSION_PROBE_LIMIT: usize = 4;
 pub const NATIVE_GLOBAL_PROBE_LIMIT: usize = 32;
@@ -32,7 +43,9 @@ pub struct NativeSessionSnapshot {
     pub identity: NativeSessionIdentity,
     pub state: NativeSessionState,
     pub active_probes: usize,
-    // These are diagnostic sessions, never routing endpoints.
+    pub active_relays: usize,
+    pub listener: Option<SocketAddr>,
+    // Listener is diagnostic only; not a generally authorized route.
     pub listener_observed: bool,
     pub route_authorized: bool,
 }
@@ -44,6 +57,10 @@ struct CapturedProfile {
 struct State {
     captured: Option<Arc<CapturedProfile>>,
     active: usize,
+    relays: usize,
+    listener: Option<SocketAddr>,
+    listener_running: bool,
+    listener_generation: Option<InstanceId>,
 }
 struct Inner {
     identity: NativeSessionIdentity,
@@ -51,7 +68,7 @@ struct Inner {
     cancel: watch::Sender<bool>,
     global: Arc<Semaphore>,
 }
-/// Internal diagnostic handle. No persistent listener and no raw stream escapes.
+/// Internal diagnostic handle; a listener is optional, authenticated and destination-scoped.
 #[derive(Clone)]
 pub struct NativeSession(Arc<Inner>);
 impl NativeSession {
@@ -75,6 +92,10 @@ impl NativeSession {
                     credential,
                 })),
                 active: 0,
+                relays: 0,
+                listener: None,
+                listener_running: false,
+                listener_generation: None,
             }),
             cancel,
             global,
@@ -100,7 +121,9 @@ impl NativeSession {
                 NativeSessionState::Draining
             },
             active_probes: state.active,
-            listener_observed: false,
+            active_relays: state.relays,
+            listener: state.listener,
+            listener_observed: state.listener.is_some(),
             route_authorized: false,
         }
     }
@@ -109,20 +132,28 @@ impl NativeSession {
         // Remove the stored secret immediately. In-flight probes own their
         // bounded lease until cancellation completes; no new admission.
         state.captured.take();
+        state.listener = None;
+        state.listener_generation = None;
         self.0.cancel.send_replace(true);
     }
     pub(crate) fn drained(&self) -> bool {
         let state = self.state();
-        state.captured.is_none() && state.active == 0
+        state.captured.is_none()
+            && state.active == 0
+            && state.relays == 0
+            && !state.listener_running
     }
     fn acquire(&self) -> Result<ProbeLease, SupervisorError> {
+        self.acquire_kind(false)
+    }
+    fn acquire_kind(&self, relay: bool) -> Result<ProbeLease, SupervisorError> {
         let mut state = self.state();
         let captured = state
             .captured
             .as_ref()
             .ok_or(SupervisorError::NativeSessionStopped)?
             .clone();
-        if state.active >= NATIVE_SESSION_PROBE_LIMIT {
+        if state.active + state.relays >= NATIVE_SESSION_PROBE_LIMIT {
             return Err(SupervisorError::NativeProbeBusy);
         }
         let global = self
@@ -132,12 +163,157 @@ impl NativeSession {
             .try_acquire_owned()
             .map_err(|_| SupervisorError::NativeProbeBusy)?;
         let cancelled = self.0.cancel.subscribe();
-        state.active += 1;
+        if relay {
+            state.relays += 1;
+        } else {
+            state.active += 1;
+        }
         Ok(ProbeLease {
             session: self.clone(),
             captured: Some(captured),
             global: Some(global),
             cancelled,
+            relay,
+        })
+    }
+    /// One loopback listener per session, available only to a trusted caller
+    /// with explicit consent and a scoped destination. Never published by IPC.
+    pub async fn start_listener(
+        &self,
+        destination: Destination,
+        consent: bool,
+    ) -> Result<NativeListenerAccess, SupervisorError> {
+        if !consent {
+            return Err(SupervisorError::ConsentRequired);
+        }
+        let destination = if let Ok(ip) = destination.host().parse::<std::net::IpAddr>() {
+            Destination::new(&ip.to_string(), destination.port())
+                .map_err(SupervisorError::NativeProbe)?
+        } else {
+            destination
+        };
+        if self.state().captured.is_none() {
+            return Err(SupervisorError::NativeSessionStopped);
+        }
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .map_err(|_| SupervisorError::Runtime)?;
+        let endpoint = listener
+            .local_addr()
+            .map_err(|_| SupervisorError::Runtime)?;
+        use ring::rand::{SecureRandom, SystemRandom};
+        let mut bytes = zeroize::Zeroizing::new([0u8; 32]);
+        SystemRandom::new()
+            .fill(&mut *bytes)
+            .map_err(|_| SupervisorError::Runtime)?;
+        let password = zeroize::Zeroizing::new(hex::encode(*bytes));
+        let mut generation_bytes = [0u8; 16];
+        SystemRandom::new()
+            .fill(&mut generation_bytes)
+            .map_err(|_| SupervisorError::Runtime)?;
+        let generation = InstanceId::parse(&hex::encode(generation_bytes))?;
+        let auth = LocalAuthentication::new(password.as_bytes());
+        // Construct the bounded local credential without a JSON Value retaining
+        // another plaintext copy. Username and hex password have no escapes.
+        let credential = Credential::new(
+            format!(
+                r#"{{"username":"{LOCAL_USERNAME}","password":"{}"}}"#,
+                password.as_str()
+            )
+            .into_bytes(),
+        )
+        .map_err(SupervisorError::NativeProbe)?;
+        let cancel = {
+            let mut state = self.state();
+            if state.captured.is_none() {
+                return Err(SupervisorError::NativeSessionStopped);
+            }
+            if state.listener_running {
+                return Err(SupervisorError::Duplicate);
+            }
+            state.listener_running = true;
+            state.listener = Some(endpoint);
+            state.listener_generation = Some(generation.clone());
+            self.0.cancel.subscribe()
+        };
+        let guard = ListenerGuard(self.clone());
+        let approved = destination.clone();
+        tokio::spawn(serve_listener(guard, listener, auth, approved, cancel));
+        Ok(NativeListenerAccess {
+            identity: self.identity().clone(),
+            endpoint,
+            generation,
+            destination,
+            credential,
+        })
+    }
+    fn check_listener(&self, access: &NativeListenerAccess) -> Result<(), SupervisorError> {
+        if self.identity() != &access.identity {
+            return Err(SupervisorError::IdentityMismatch);
+        }
+        let state = self.state();
+        if state.captured.is_none() {
+            return Err(SupervisorError::NativeSessionStopped);
+        }
+        if state.listener != Some(access.endpoint)
+            || state.listener_generation.as_ref() != Some(&access.generation)
+        {
+            return Err(SupervisorError::NotReady);
+        }
+        Ok(())
+    }
+    /// HTTPS observation through the actual listener rather than directly
+    /// through the upstream. Public WebPKI validation remains mandatory.
+    pub async fn probe_listener(
+        &self,
+        access: &NativeListenerAccess,
+        deadline: Duration,
+        consent: bool,
+    ) -> Result<NativeListenerProbe, SupervisorError> {
+        if !consent {
+            return Err(SupervisorError::ConsentRequired);
+        }
+        if !(Duration::from_millis(100)..=Duration::from_secs(30)).contains(&deadline) {
+            return Err(SupervisorError::Invalid);
+        }
+        self.check_listener(access)?;
+        let mut lease = self.acquire()?;
+        use roxiproxy_core::providers::models::{
+            EngineId, ProfileSpec, Protocol, Security, Transport,
+        };
+        let profile = Profile {
+            id: access.identity.profile.profile_id.clone(),
+            revision: access.identity.profile.revision,
+            has_credential: true,
+            spec: ProfileSpec {
+                label: "Native listener diagnostic".into(),
+                engine: EngineId::Native,
+                protocol: Protocol::Socks5,
+                host: access.endpoint.ip().to_string(),
+                port: access.endpoint.port(),
+                transport: Transport::Tcp,
+                security: Security::None,
+            },
+        };
+        let observation = run_cancelled(
+            &mut lease.cancelled,
+            probe_native(
+                &profile,
+                Some(&access.credential),
+                &access.destination,
+                deadline,
+                true,
+            ),
+        )
+        .await?
+        .map_err(SupervisorError::NativeProbe)?;
+        self.check_listener(access)?;
+        Ok(NativeListenerProbe {
+            identity: self.identity().clone(),
+            listener_generation: access.generation.clone(),
+            endpoint: access.endpoint,
+            observation,
+            route_authorized: false,
         })
     }
     pub async fn probe(
@@ -183,6 +359,7 @@ struct ProbeLease {
     captured: Option<Arc<CapturedProfile>>,
     global: Option<OwnedSemaphorePermit>,
     cancelled: watch::Receiver<bool>,
+    relay: bool,
 }
 impl Drop for ProbeLease {
     fn drop(&mut self) {
@@ -190,9 +367,106 @@ impl Drop for ProbeLease {
         self.captured.take();
         self.global.take();
         let mut state = self.session.state();
-        state.active -= 1;
+        if self.relay {
+            state.relays -= 1;
+        } else {
+            state.active -= 1;
+        }
     }
 }
+struct ListenerGuard(NativeSession);
+impl Drop for ListenerGuard {
+    fn drop(&mut self) {
+        let mut state = self.0.state();
+        state.listener = None;
+        state.listener_running = false;
+        state.listener_generation = None;
+    }
+}
+
+async fn serve_listener(
+    guard: ListenerGuard,
+    listener: TcpListener,
+    auth: LocalAuthentication,
+    destination: Destination,
+    mut cancel: watch::Receiver<bool>,
+) {
+    let auth = Arc::new(auth);
+    let mut clients = JoinSet::new();
+    if !*cancel.borrow() {
+        loop {
+            tokio::select! {
+                biased;
+                _=cancel.changed()=>break,
+                _=clients.join_next(),if !clients.is_empty()=>{},
+                result=listener.accept()=>{
+                    let Ok((stream,peer))=result else{break};
+                    if !peer.ip().is_loopback(){continue}
+                    let Ok(lease)=guard.0.acquire_kind(true) else{continue};
+                    clients.spawn(serve_client(stream,lease,auth.clone(),destination.clone()));
+                }
+            }
+        }
+    }
+    // Close the socket before waiting for actual client cleanup.
+    drop(listener);
+    {
+        let mut state = guard.0.state();
+        state.listener = None;
+        state.listener_generation = None;
+    }
+    clients.abort_all();
+    while clients.join_next().await.is_some() {}
+    drop(guard);
+}
+
+async fn serve_client(
+    mut stream: TcpStream,
+    mut lease: ProbeLease,
+    auth: Arc<LocalAuthentication>,
+    destination: Destination,
+) {
+    let captured = lease
+        .captured
+        .as_ref()
+        .expect("active relay has captured profile");
+    let operation = async {
+        let result = timeout(Duration::from_secs(5), async {
+            native_listener::authenticate_and_check(&mut stream, &auth, &destination).await?;
+            match NativeConnector::new()
+                .open_tunnel(
+                    &captured.profile,
+                    captured.credential.as_ref(),
+                    &destination,
+                    Duration::from_secs(5),
+                )
+                .await
+            {
+                Ok(tunnel) => {
+                    native_listener::reply(&mut stream, 0).await?;
+                    Ok(tunnel)
+                }
+                Err(_) => {
+                    let _ = native_listener::reply(&mut stream, 1).await;
+                    Err(std::io::Error::other("diagnostic upstream unavailable"))
+                }
+            }
+        })
+        .await;
+        if let Ok(Ok(mut tunnel)) = result {
+            // Bounded diagnostic lifetime, not a long-lived application tunnel.
+            let _ = timeout(
+                Duration::from_secs(60),
+                tokio::io::copy_bidirectional(&mut stream, &mut tunnel),
+            )
+            .await;
+        }
+    };
+    let _ = run_cancelled(&mut lease.cancelled, operation).await;
+    // Explicitly drop socket before the accounting lease publishes drain.
+    drop(stream);
+}
+
 async fn run_cancelled<T>(
     cancel: &mut watch::Receiver<bool>,
     future: impl Future<Output = T>,

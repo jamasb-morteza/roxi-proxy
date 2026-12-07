@@ -66,3 +66,5 @@ deployment, production profile access, or host network changes. RP-04C.04B
 and RP-04C.04B.02 remain PARTIAL.
 
 Subsequent stabilization fixed a deterministic flock open-description lifetime race (historical underlying code unavailable), passed 20 parallel Supervisor suites and 206 regular tests, reduced debug Daemon to 9,326,200 bytes, reran existing real Native and SSH local route fixtures, and deployed the additive native panel to the installed legacy plugin. See STABILIZATION_2026_12_07.md. Public start and persistent endpoint remain open.
+
+RP-04C.04B.02B.01 adds an internal destination-scoped authenticated loopback listener to prepared sessions, actual local HTTP upstream byte-relay acceptance, shared probe/relay budget and listener-generation HTTPS diagnostic. It does not publish an app-facing endpoint or authorize routes. See NATIVE_LISTENER.md.
