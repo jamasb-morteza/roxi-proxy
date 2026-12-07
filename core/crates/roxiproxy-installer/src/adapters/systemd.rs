@@ -64,7 +64,10 @@ pub fn render_unit(paths: &AppPaths) -> Result<String, InstallError> {
         .parent()
         .ok_or(InstallError::InvalidPaths)?;
     Ok(format!(
-        "# RoxiProxy managed user unit v1\n[Unit]\nDescription=RoxiProxy Core daemon\nStartLimitIntervalSec=60\nStartLimitBurst=3\n\n[Service]\nType=simple\nExecStart={}\nEnvironment=HOME={}\nEnvironment=XDG_CONFIG_HOME={}\nEnvironment=XDG_DATA_HOME={}\nEnvironment=XDG_RUNTIME_DIR={}\nEnvironment=XDG_STATE_HOME={}\nEnvironment=XDG_CACHE_HOME={}\nRestart=on-failure\nRestartSec=2s\nTimeoutStopSec=5s\nNoNewPrivileges=yes\nUMask=0077\n\n[Install]\nWantedBy=default.target\n",
+        "# RoxiProxy managed user unit v1\n[Unit]\nDescription=RoxiProxy Core daemon\nStartLimitIntervalSec=60\nStartLimitBurst=3\n\n[Service]\nType=simple\nExecCondition=/usr/bin/sh -c 'if [ ! -e {} ] && [ ! -L {} ]; then exit 0; fi; /usr/bin/flock -n -E 42 {} /usr/bin/true; [ \"$$?\" -eq 42 ]'\nExecStart={}\nEnvironment=HOME={}\nEnvironment=XDG_CONFIG_HOME={}\nEnvironment=XDG_DATA_HOME={}\nEnvironment=XDG_RUNTIME_DIR={}\nEnvironment=XDG_STATE_HOME={}\nEnvironment=XDG_CACHE_HOME={}\nRestart=on-failure\nRestartSec=2s\nTimeoutStopSec=5s\nNoNewPrivileges=yes\nUMask=0077\n\n[Install]\nWantedBy=default.target\n",
+        safe(&paths.data_dir().join("activation.json"))?,
+        safe(&paths.data_dir().join("activation.json"))?,
+        safe(&paths.data_dir().join("start-permit.lock"))?,
         safe(&bin)?,
         safe(home)?,
         safe(config)?,
@@ -214,12 +217,47 @@ impl ServiceTarget {
     pub(crate) async fn stop(&self) -> Result<(), InstallError> {
         systemctl(&["stop", &self.name]).await.map(|_| ())
     }
+    #[cfg(test)]
+    fn is_runtime_test(&self) -> bool {
+        self.file.as_ref().is_some_and(|file| {
+            std::env::var_os("XDG_RUNTIME_DIR").is_some_and(|dir| {
+                file.starts_with(std::path::PathBuf::from(dir).join("systemd/user"))
+            })
+        })
+    }
     pub(crate) async fn enable(&self) -> Result<(), InstallError> {
+        let mut args = vec!["enable"];
         #[cfg(test)]
-        if self.file.is_some() {
-            return Ok(());
-        } // test unit is runtime-only; never enable at login
-        systemctl(&["enable", &self.name]).await.map(|_| ())
+        if self.is_runtime_test() {
+            args.push("--runtime");
+        }
+        args.push(&self.name);
+        systemctl(&args).await?;
+        if !self.enabled().await? {
+            return Err(InstallError::ServiceCommand);
+        }
+        Ok(())
+    }
+    pub(crate) async fn disable(&self) -> Result<(), InstallError> {
+        let mut args = vec!["disable"];
+        #[cfg(test)]
+        if self.is_runtime_test() {
+            args.push("--runtime");
+        }
+        args.push(&self.name);
+        systemctl(&args).await?;
+        if self.enabled().await? {
+            return Err(InstallError::ServiceCommand);
+        }
+        Ok(())
+    }
+    pub(crate) async fn enabled(&self) -> Result<bool, InstallError> {
+        let result = systemctl(&["show", &self.name, "-p", "UnitFileState", "--value"]).await?;
+        match result.trim() {
+            "enabled" | "enabled-runtime" => Ok(true),
+            "disabled" => Ok(false),
+            _ => Err(InstallError::ServiceConflict),
+        }
     }
 }
 fn parse_state(text: &str) -> Result<ServiceState, InstallError> {

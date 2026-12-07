@@ -10,6 +10,10 @@ pub struct BootstrapArgs {
 #[derive(Subcommand)]
 pub enum BootstrapCommand {
     Status,
+    Uninstall {
+        #[arg(long)]
+        consent: bool,
+    },
     Recover {
         #[arg(long)]
         consent: bool,
@@ -53,4 +57,6 @@ pub enum ServiceAction {
     Start,
     Stop,
     Restart,
+    Enable,
+    Disable,
 }

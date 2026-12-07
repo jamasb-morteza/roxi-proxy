@@ -82,10 +82,15 @@ pub(super) async fn stop_owned(
 }
 pub(super) async fn start_owned(
     service: &ServiceTarget,
+    paths: &AppPaths,
     file: &Path,
     unit: &str,
 ) -> Result<(), InstallError> {
     require_owned(service, file, unit).await?;
+    // Separate from the installer lock: unrelated blocked lifecycle commands cannot
+    // authorize a boot or restart while the durable intent remains.
+    let _permit =
+        crate::adapters::InstallLock::acquire(&paths.data_dir().join("start-permit.lock"))?;
     service.start().await
 }
 pub(super) async fn wait_ready(

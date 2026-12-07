@@ -4,7 +4,7 @@ use roxiproxy_core::paths::AppPaths;
 use roxiproxy_installer::{
     actions::{
         ActivationOperation, activate_version, bootstrap_install_with_progress, discover_bootstrap,
-        manage_service, recover_activation,
+        manage_service, recover_activation, uninstall_core,
     },
     dto::ServiceOperation,
     errors::InstallError,
@@ -44,10 +44,28 @@ async fn execute(args: BootstrapArgs) -> Result<serde_json::Value, InstallError>
                 ServiceAction::Start => ServiceOperation::Start,
                 ServiceAction::Stop => ServiceOperation::Stop,
                 ServiceAction::Restart => ServiceOperation::Restart,
+                ServiceAction::Enable => ServiceOperation::Enable,
+                ServiceAction::Disable => ServiceOperation::Disable,
             };
+            if matches!(
+                operation,
+                ServiceOperation::Start | ServiceOperation::Restart
+            ) && roxiproxy_installer::adapters::pending_activation(&install.data)?
+            {
+                recover_activation(&paths, &install, &policy.trust).await?;
+            }
             manage_service(&paths, &install, &policy, operation, consent)
                 .await
                 .map(|report| serde_json::json!(report))
+        }
+        BootstrapCommand::Uninstall { consent } => {
+            if !consent {
+                return Err(InstallError::ConsentRequired);
+            }
+            let policy = BootstrapPolicy::compiled()?;
+            Ok(serde_json::json!(
+                uninstall_core(&paths, &install, &policy.trust, consent).await?
+            ))
         }
         BootstrapCommand::Recover { consent } => {
             if !consent {
@@ -97,6 +115,8 @@ async fn execute(args: BootstrapArgs) -> Result<serde_json::Value, InstallError>
                 let service =
                     manage_service(&paths, &install, &policy, ServiceOperation::Start, consent)
                         .await?;
+                manage_service(&paths, &install, &policy, ServiceOperation::Enable, consent)
+                    .await?;
                 report.state = roxiproxy_installer::dto::BootstrapState::Ready;
                 report.detail = Some("IPC_VERIFIED");
                 report.core_version = service.version;

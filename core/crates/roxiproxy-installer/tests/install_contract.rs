@@ -911,3 +911,99 @@ async fn recovery_rejects_foreign_key_before_service_access() {
     assert!(install.data.join("activation.json").exists());
     assert!(!paths.user_service_file().exists());
 }
+
+#[tokio::test]
+async fn uninstall_requires_consent_without_filesystem_mutation() {
+    use roxiproxy_installer::actions::uninstall_core;
+    let f = Fixture::new();
+    let (paths, policy) = bootstrap_fixture(&f);
+    let install = roxiproxy_installer::models::InstallPaths {
+        data: paths.data_dir().into(),
+        bin: paths.bin_dir().into(),
+        external_bins: vec![],
+    };
+    assert!(matches!(
+        uninstall_core(&paths, &install, &policy.trust, false).await,
+        Err(InstallError::ConsentRequired)
+    ));
+    assert!(!install.data.exists());
+}
+
+#[tokio::test]
+async fn uninstall_rejects_unmanaged_entrypoint_before_touching_service() {
+    use roxiproxy_installer::actions::uninstall_core;
+    let f = Fixture::new();
+    let (paths, policy) = bootstrap_fixture(&f);
+    let install = roxiproxy_installer::models::InstallPaths {
+        data: paths.data_dir().into(),
+        bin: paths.bin_dir().into(),
+        external_bins: vec![],
+    };
+    let release = f.release("0.1.0");
+    install_core(&install, &release).unwrap();
+    fs::remove_file(install.bin.join("roxiproxy")).unwrap();
+    fs::write(install.bin.join("roxiproxy"), b"foreign package").unwrap();
+    assert!(matches!(
+        uninstall_core(&paths, &install, &policy.trust, true).await,
+        Err(InstallError::Conflict(_))
+    ));
+    assert_eq!(
+        fs::read(install.bin.join("roxiproxy")).unwrap(),
+        b"foreign package"
+    );
+    assert!(install.data.join("current").exists());
+}
+
+#[tokio::test]
+async fn uninstall_pending_activation_fails_closed() {
+    use roxiproxy_installer::{
+        actions::uninstall_core,
+        adapters::write_intent,
+        models::{ActivationIntent, ActivationKind},
+    };
+    let f = Fixture::new();
+    let (paths, policy) = bootstrap_fixture(&f);
+    let install = roxiproxy_installer::models::InstallPaths {
+        data: paths.data_dir().into(),
+        bin: paths.bin_dir().into(),
+        external_bins: vec![],
+    };
+    let release = f.release("0.1.0");
+    install_core(&install, &release).unwrap();
+    write_intent(
+        &install.data,
+        &ActivationIntent {
+            schema_version: 1,
+            kind: ActivationKind::Switch,
+            previous: "0.1.0".into(),
+            target: "0.2.0".into(),
+            key_id: policy.trust.key_id(),
+        },
+    )
+    .unwrap();
+    assert!(matches!(
+        uninstall_core(&paths, &install, &policy.trust, true).await,
+        Err(InstallError::RecoveryRequired)
+    ));
+    assert!(install.data.join("activation.json").exists());
+    assert!(install.data.join("current").exists());
+}
+
+#[test]
+fn remove_version_rejects_tampered_files_and_only_removes_verified_content() {
+    use roxiproxy_installer::adapters::remove_verified_version;
+    let f = Fixture::new();
+    let release = f.release("0.1.0");
+    f.install(&release);
+    let versions = f.paths.data.join("versions");
+    let extra = f.version().join("unknown");
+    fs::write(&extra, b"preserve").unwrap();
+    assert!(matches!(
+        remove_verified_version(&versions, &release),
+        Err(InstallError::VersionConflict)
+    ));
+    assert_eq!(fs::read(&extra).unwrap(), b"preserve");
+    fs::remove_file(extra).unwrap();
+    remove_verified_version(&versions, &release).unwrap();
+    assert!(!f.version().exists());
+}

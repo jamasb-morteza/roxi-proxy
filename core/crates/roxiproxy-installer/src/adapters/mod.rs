@@ -16,3 +16,5 @@ pub use activation_journal::{
 };
 mod orphan_cleanup;
 pub use orphan_cleanup::clean_orphans;
+mod remove_version;
+pub use remove_version::remove_verified_version;

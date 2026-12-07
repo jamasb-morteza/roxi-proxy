@@ -115,9 +115,8 @@ pub(super) async fn recover_with_service(
     }
     verify_managed_version(install, trust, &old)?;
     let result = async {
-        start_owned(service, &file, &unit).await?;
-        wait_ready(service, paths, &file, &unit, &old).await?;
-        service.enable().await
+        start_owned(service, paths, &file, &unit).await?;
+        wait_ready(service, paths, &file, &unit, &old).await
     }
     .await;
     if let Err(error) = result {

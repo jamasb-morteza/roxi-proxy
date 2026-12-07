@@ -135,7 +135,7 @@ pub(super) async fn activate_with_service(
         sync_dir(&install.bin)?;
         verify_entrypoints(install)?;
         let started = async {
-            start_owned(service, &file, &unit).await?;
+            start_owned(service, paths, &file, &unit).await?;
             wait_ready(service, paths, &file, &unit, &next).await
         }
         .await;
@@ -143,7 +143,6 @@ pub(super) async fn activate_with_service(
             let _ = stop_owned(service, &file, &unit).await;
             return Err(e);
         }
-        service.enable().await?;
         crate::adapters::clear_intent(&install.data, &intent)?;
         crate::adapters::cleanup_repair_payload(&versions, &release)?;
         return Ok(ActivationReport {
@@ -160,9 +159,8 @@ pub(super) async fn activate_with_service(
         switch_current(&install.data, &from, &to)?;
         #[cfg(test)]
         service.after_switch().await?;
-        start_owned(service, &file, &unit).await?;
+        start_owned(service, paths, &file, &unit).await?;
         wait_ready(service, paths, &file, &unit, &next).await?;
-        service.enable().await?;
         Ok::<_, InstallError>(())
     }
     .await;
@@ -181,7 +179,7 @@ pub(super) async fn activate_with_service(
             } else if !verify_link(&install.data.join("current"), &from)? {
                 return Err(InstallError::RollbackFailed);
             }
-            start_owned(service, &file, &unit).await?;
+            start_owned(service, paths, &file, &unit).await?;
             wait_ready(service, paths, &file, &unit, &old).await
         }
         .await;

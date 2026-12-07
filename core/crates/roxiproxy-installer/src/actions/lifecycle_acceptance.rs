@@ -41,6 +41,12 @@ impl Drop for UnitGuard {
         let _ = std::process::Command::new("/usr/bin/systemctl")
             .args(["--user", "reset-failed", &self.name])
             .output();
+        let _ = std::process::Command::new("/usr/bin/systemctl")
+            .args(["--user", "disable", "--runtime", &self.name])
+            .output();
+        let _ = std::process::Command::new("/usr/bin/systemctl")
+            .args(["--user", "disable", &self.name])
+            .output();
         let _ = fs::remove_file(&self.file);
         let _ = std::process::Command::new("/usr/bin/systemctl")
             .args(["--user", "daemon-reload"])
@@ -121,9 +127,17 @@ async fn real_isolated_service_activation_recovery() {
         "{}.service",
         root.path().file_name().unwrap().to_str().unwrap()
     );
-    let file = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap())
-        .join("systemd/user")
-        .join(&name);
+    let persistent = std::env::var("ROXI_TEST_PERSISTENT_UNIT").as_deref() == Ok("1");
+    let unit_dir = if persistent {
+        PathBuf::from(std::env::var_os("XDG_CONFIG_HOME").expect("explicit user config home"))
+            .join("systemd/user")
+    } else {
+        PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap()).join("systemd/user")
+    };
+    assert!(unit_dir.is_dir());
+    let file = unit_dir.join(&name);
+    let wants = unit_dir.join("default.target.wants").join(&name);
+    assert!(!wants.exists());
     assert!(!file.exists());
     let service = ServiceTarget::test(name.clone(), file.clone());
     let _guard = UnitGuard {
@@ -161,7 +175,7 @@ async fn real_isolated_service_activation_recovery() {
     install_core(&install, &release).unwrap();
     let unit = systemd::render_unit(&paths).unwrap();
     prepare_unit(&service, &paths, &file, &unit).await.unwrap();
-    start_owned(&service, &file, &unit).await.unwrap();
+    start_owned(&service, &paths, &file, &unit).await.unwrap();
     wait_ready(&service, &paths, &file, &unit, &p1.expected_version)
         .await
         .unwrap();
@@ -173,6 +187,54 @@ async fn real_isolated_service_activation_recovery() {
     fs::create_dir_all(config.parent().unwrap()).unwrap();
     let config_bytes = b"schema_version = 1\nlog_level = 'info'\nipc_timeout_ms = 3000\n";
     fs::write(&config, config_bytes).unwrap();
+    let policy = crate::models::BootstrapPolicy {
+        trust: p1.clone(),
+        download_base: None,
+    };
+    use super::manage_service::manage_with_service;
+    use crate::dto::ServiceOperation;
+    let enabled = manage_with_service(
+        &paths,
+        &install,
+        &policy,
+        ServiceOperation::Enable,
+        true,
+        &service,
+    )
+    .await
+    .unwrap();
+    assert!(enabled.enabled && enabled.ready);
+    assert!(
+        fs::symlink_metadata(&wants)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    println!("Enable symlink verified: persistent={persistent}");
+    let disabled = manage_with_service(
+        &paths,
+        &install,
+        &policy,
+        ServiceOperation::Disable,
+        true,
+        &service,
+    )
+    .await
+    .unwrap();
+    assert!(!disabled.enabled && disabled.ready);
+    assert!(fs::symlink_metadata(&wants).is_err());
+    let restarted = manage_with_service(
+        &paths,
+        &install,
+        &policy,
+        ServiceOperation::Restart,
+        true,
+        &service,
+    )
+    .await
+    .unwrap();
+    assert!(restarted.ready && !restarted.enabled);
+    println!("Actual runtime enable/disable, restart preserves disabled preference");
     let updated = activate_with_service(
         &paths,
         &install,
@@ -184,6 +246,7 @@ async fn real_isolated_service_activation_recovery() {
     .unwrap();
     assert!(updated.ready);
     assert_eq!(updated.version, "0.1.1");
+    assert!(!service.enabled().await.unwrap());
     println!(
         "Actual update 0.1.1 ready, PID {}",
         service.inspect().await.unwrap().pid
@@ -263,6 +326,18 @@ async fn real_isolated_service_activation_recovery() {
     assert_eq!(child.wait().await.unwrap().signal(), Some(9));
     assert!(adapters::pending_activation(&install.data).unwrap());
     println!("Actual SIGKILL at durable pointer-switch boundary; lock released");
+    // A login-style standalone systemd start must be skipped when the journal remains
+    // and there is no cooperating lifecycle lock holder.
+    let unrelated = adapters::InstallLock::acquire(&install.data.join("install.lock")).unwrap();
+    service.start().await.unwrap();
+    let blocked = service.inspect().await.unwrap();
+    assert_eq!(blocked.pid, 0);
+    assert_eq!(blocked.active, "inactive");
+    assert!(!paths.socket_file().unwrap().exists());
+    drop(unrelated);
+    println!(
+        "Actual standalone startup blocked by pending journal even with unrelated installer lock"
+    );
     let recovered = recover_with_service(&paths, &install, &p2, &service)
         .await
         .unwrap();
@@ -293,6 +368,56 @@ async fn real_isolated_service_activation_recovery() {
     println!("Actual repair restored 0.1.0, preserved quarantine and configuration");
     stop_owned(&service, &file, &unit).await.unwrap();
     assert!(!paths.socket_file().unwrap().exists());
+    let provider = install.data.join("providers");
+    fs::create_dir(&provider).unwrap();
+    fs::write(provider.join("user-data"), b"keep").unwrap();
+    let foreign = install.data.join("versions/9.9.9");
+    fs::create_dir(&foreign).unwrap();
+    fs::write(foreign.join("unknown"), b"keep").unwrap();
+    let uninstalled =
+        super::uninstall_core::uninstall_with_service(&paths, &install, &p1, true, &service)
+            .await
+            .unwrap();
+    assert_eq!(uninstalled.state, "uninstalled");
+    assert_eq!(
+        uninstalled.removed_versions,
+        vec!["0.1.0", "0.1.1", "0.1.2"]
+    );
+    assert!(!file.exists() && !install.data.join("current").exists());
+    assert!(
+        !install.bin.join("roxiproxy").exists() && !install.bin.join("roxiproxy-daemon").exists()
+    );
+    assert_eq!(fs::read(&config).unwrap(), config_bytes);
+    assert_eq!(fs::read(provider.join("user-data")).unwrap(), b"keep");
+    assert!(foreign.join("unknown").exists());
+    assert!(service.inspect().await.unwrap().absent());
+    let repeated =
+        super::uninstall_core::uninstall_with_service(&paths, &install, &p1, true, &service)
+            .await
+            .unwrap();
+    assert_eq!(repeated.state, "not_installed");
+    println!(
+        "Actual uninstall removed signed versions/unit, preserved settings/providers/unknown/quarantine; repeat safe"
+    );
+    let reinstalled = install_core(&install, &verify_release(&b1, &p1).unwrap()).unwrap();
+    assert_eq!(reinstalled.state, "installed");
+    let started = manage_with_service(
+        &paths,
+        &install,
+        &policy,
+        ServiceOperation::Start,
+        true,
+        &service,
+    )
+    .await
+    .unwrap();
+    assert!(started.ready && !started.enabled);
+    let final_removed =
+        super::uninstall_core::uninstall_with_service(&paths, &install, &p1, true, &service)
+            .await
+            .unwrap();
+    assert_eq!(final_removed.state, "uninstalled");
+    println!("Actual reinstall and uninstall of running managed service passed");
 }
 
 #[tokio::test]

@@ -37,3 +37,5 @@ Independent process smoke: default unpinned binary refused installation eligibil
 RP-02.04 implementation baseline added; see SERVICE_LIFECYCLE.md for current verification and remaining acceptance.
 
 RP-02.04B: status reports recovery_required while a durable activation intent exists; explicit roxiproxy-bootstrap recover --consent restores or completes the signed version and performs conservative orphan cleanup. See LIFECYCLE_RECOVERY.md.
+
+RP-02.05 adds service enable/disable, safe signed uninstall, and guarded startup with recovery on consented start/restart. See INSTALLATION_ACCEPTANCE.md.

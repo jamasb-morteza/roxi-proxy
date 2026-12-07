@@ -1,0 +1,25 @@
+# RP-02.05 — Final installer development acceptance
+
+## Commands
+The independently pinned bootstrap provides these Linux x86_64 commands, all requiring explicit consent for mutation:
+    roxiproxy-bootstrap service start --consent
+    roxiproxy-bootstrap service stop --consent
+    roxiproxy-bootstrap service restart --consent
+    roxiproxy-bootstrap service enable --consent
+    roxiproxy-bootstrap service disable --consent
+    roxiproxy-bootstrap recover --consent
+    roxiproxy-bootstrap uninstall --consent
+
+Start/Stop are independent from automatic login startup. Enable/Disable modify systemd enablement, not the running state. The result includes an enabled boolean. The initial bootstrap CLI install starts and verifies Core, then explicitly enables its managed unit. Ordinary Start, Restart, Update, Repair and Recovery do not silently re-enable a disabled service.
+
+## Boot and recovery policy
+The generated user unit has a fail-closed ExecCondition when activation.json exists (including a dangling symlink). An independently running systemd manager skips startup while the dedicated start-permit.lock is free; merely holding the general install lock does not authorize startup. A cooperating installer/recovery action holds the separate permit only while explicitly starting the owned unit, and verifies version and PID-bound IPC. Kernel flock releases it on process death. The systemd condition uses system sh/flock/test/true; no development tools are required. This is a cooperative same-user safety fence, not protection against hostile same-UID mutation, nor a signature verifier for every login. An already-running process is not retroactively terminated by this condition. Pending transactions are reported by bootstrap status; an explicitly consented bootstrap Start/Restart runs signed recovery first. Unattended login remains blocked until recovery, rather than automatically changing versions without consent. Old development unit contents lacking the guard are rejected as conflicting; no automatic overwrite/migration of existing unit files. No released production unit has yet been published.
+
+## Uninstall
+Serialized by the installer lock; refuse pending activation, root, unverified active release, non-owned unit and foreign stable entrypoints. Stop and disable the exact managed unit, refuse an independent live IPC daemon, remove the owned unit and reload systemd, then remove only exact managed symlinks. Each signed and metadata-verified release is atomically detached into a recognized scratch directory before deleting its four known files. Unknown or invalid inactive release directories and repair quarantines are retained. User config, providers, state, cache, lock files and other user data are retained. No recursive deletion, package removal, network changes or plugin removal. Report removed version names and retained-entry count. A repeat with no managed install is safe. Uninstall is not an all-files transaction: an interruption can require retry or operator review (especially a removed unit before daemon-reload); a durable uninstall journal is not included. Package conflict detection remains conservative executable-path/unit ownership detection, not a package database inventory.
+
+## Evidence
+128 regular Rust tests passed (124 prior + 4), strict Clippy, locked offline build/test and formatting. New tests: consent, foreign entrypoint preservation, pending activation rejection and exact signed version removal. The real opt-in lifecycle test was expanded and passed in an isolated runtime-only unit and again with a temporary persistent named unit and a dedicated startup permit. The final persistent run used roxiproxy-rp0204-ahEsQF.service, actual distinct signed 0.1.0/0.1.1 development builds, temporary HOME and XDG data directories and a disposable key. Start 0.1.0 PID 847527, update 0.1.1 PID 847817, injected failing 0.1.2 daemon restored 0.1.1 PID 848713. Verified persistent default.target.wants symlink creation/removal, disabled preference through Restart and Update, explicit rollback, SIGKILL after the durable pointer switch, blocked standalone start even while unrelated install lock held, successful recovery, repair, uninstall preserving config/providers/unknown/quarantine, idempotent uninstall, reinstall and uninstall of running service. Actual IPC used throughout. Test unit and enablement symlink removed; no remaining test units, production roxiproxy.service not-found/inactive. Main workspace version restored to 0.1.0. No new git worktree.
+
+## Release gates still open
+No separate OS user or physical logout/reboot was performed; fresh HOME/XDG directories and actual named persistent unit were used. A real fresh user/OS login, remaining crash boundaries including repair and uninstall, actual power loss, package database integration, production signed distribution and published HTTPS success remain release acceptance gates. Do not mark the overall production self-bootstrap feature complete. RP-03 native client integration can proceed against this development lifecycle contract.

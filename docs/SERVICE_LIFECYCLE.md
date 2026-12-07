@@ -27,3 +27,5 @@ RP-02.04A did not include a durable activation transaction journal or automatic 
 Separate real systemd user transient unit smoke on morteza-omarchi: signed actual CLI/daemon installed under temporary HOME/XDG_RUNTIME_DIR, unique test unit roxiproxy-rp0204-test-ce9efa57aeb2.service started; systemd MainPID 804147 matched kernel IPC peer PID 804147, protocol 2; restarted with PID 804152 matching IPC peer; stopped and socket removed. Test unit cleaned; permanent roxiproxy.service remained not-found. No persistent unit enable, production config or network changes. This independently verifies actual systemd and IPC, not end-to-end execution of the managed update/repair/rollback commands.
 
 RP-02.04B acceptance evidence is recorded in LIFECYCLE_RECOVERY.md. RP-02.05 remains for persistent service/login behavior, clean-user lifecycle/uninstall and other remaining gates.
+
+RP-02.05 supersedes automatic enabling after every Start/Update: only initial bootstrap install explicitly enables; service enable/disable is separate. A pending activation blocks standalone systemd startup and consented bootstrap start/restart invokes recovery. See INSTALLATION_ACCEPTANCE.md.

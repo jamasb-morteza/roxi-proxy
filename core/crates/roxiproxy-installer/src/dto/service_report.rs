@@ -5,6 +5,8 @@ pub enum ServiceOperation {
     Start,
     Stop,
     Restart,
+    Enable,
+    Disable,
 }
 
 #[derive(Debug, Serialize)]
@@ -13,4 +15,5 @@ pub struct ServiceReport {
     pub ready: bool,
     pub version: Option<String>,
     pub main_pid: Option<u32>,
+    pub enabled: bool,
 }

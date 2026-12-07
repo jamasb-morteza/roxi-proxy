@@ -1,5 +1,9 @@
+use super::lifecycle_service::{prepare_unit, require_owned, start_owned, stop_owned, wait_ready};
 use crate::{
-    adapters::{InstallLock, ensure_directory, systemd, verify_link},
+    adapters::{
+        InstallLock, ensure_directory,
+        systemd::{self, ServiceTarget},
+    },
     dto::{ServiceOperation, ServiceReport},
     errors::InstallError,
     models::{
@@ -7,12 +11,6 @@ use crate::{
     },
 };
 use roxiproxy_core::paths::AppPaths;
-use roxiproxy_ipc::{
-    adapters::{RuntimeInspection, inspect_runtime, probe_service},
-    errors::IpcError,
-};
-use std::{io::ErrorKind, path::PathBuf, time::Duration};
-use tokio::time::sleep;
 
 pub async fn manage_service(
     paths: &AppPaths,
@@ -20,6 +18,25 @@ pub async fn manage_service(
     policy: &BootstrapPolicy,
     operation: ServiceOperation,
     consent: bool,
+) -> Result<ServiceReport, InstallError> {
+    manage_with_service(
+        paths,
+        install,
+        policy,
+        operation,
+        consent,
+        &ServiceTarget::production(),
+    )
+    .await
+}
+
+pub(super) async fn manage_with_service(
+    paths: &AppPaths,
+    install: &InstallPaths,
+    policy: &BootstrapPolicy,
+    operation: ServiceOperation,
+    consent: bool,
+    service: &ServiceTarget,
 ) -> Result<ServiceReport, InstallError> {
     if !consent {
         return Err(InstallError::ConsentRequired);
@@ -30,119 +47,88 @@ pub async fn manage_service(
     if install.data != paths.data_dir() || install.bin != paths.bin_dir() {
         return Err(InstallError::InvalidPaths);
     }
-    let active = active_version(install)?;
-    let version = active.to_string();
-    let current = install.data.join("current");
-    let target = PathBuf::from("versions").join(&version);
-    // Never create a managed service for a missing installation.
-    if !verify_link(&current, &target)? {
+    if !crate::adapters::exists(&install.data)? {
         return Err(InstallError::ManagedReleaseInvalid);
     }
     ensure_directory(&install.data)?;
     let _lock = InstallLock::acquire(&install.data.join("install.lock"))?;
     crate::adapters::require_no_activation(&install.data)?;
-    if !verify_link(&current, &target)? {
-        return Err(InstallError::ManagedReleaseInvalid);
-    }
-    let file = paths.user_service_file();
+    let version = active_version(install)?;
+    let file = service.file(paths);
     let unit = systemd::render_unit(paths)?;
-    let exists = systemd::unit_matches(&file, &unit)?;
-    let mut state = systemd::inspect_service().await?;
-    if exists {
-        if state.absent() {
-            systemd::reload_manager().await?;
-            state = systemd::inspect_service().await?;
+    if matches!(
+        operation,
+        ServiceOperation::Stop | ServiceOperation::Disable
+    ) {
+        require_owned(service, &file, &unit).await?;
+        if operation == ServiceOperation::Stop {
+            stop_owned(service, &file, &unit).await?;
+        } else {
+            service.disable().await?;
         }
+        let state = service.inspect().await?;
         state.require_owned(&file)?;
-    } else if !state.absent() {
-        return Err(InstallError::ServiceConflict);
-    }
-    if operation == ServiceOperation::Stop {
-        if !exists {
-            return Err(InstallError::ServiceConflict);
-        }
-        systemd::stop_service().await?;
-        let stopped = systemd::inspect_service().await?;
-        stopped.require_owned(&file)?;
-        if stopped.pid != 0 || stopped.active != "inactive" {
-            return Err(InstallError::ServiceNotReady);
-        }
+        let ready =
+            if operation == ServiceOperation::Disable && state.pid != 0 && state.active == "active"
+            {
+                wait_ready(service, paths, &file, &unit, &version)
+                    .await
+                    .is_ok()
+            } else {
+                false
+            };
         return Ok(ServiceReport {
-            state: "stopped",
-            ready: false,
-            version: Some(version),
-            main_pid: None,
+            state: if operation == ServiceOperation::Stop {
+                "stopped"
+            } else {
+                "disabled"
+            },
+            ready,
+            version: Some(version.to_string()),
+            main_pid: (state.pid != 0).then_some(state.pid),
+            enabled: service.enabled().await?,
         });
     }
-    // Verify exact installed bytes and ownership before asking systemd to execute anything.
     ensure_directory(&install.data.join("versions"))?;
-    verify_managed_version(install, &policy.trust, &active)?;
     ensure_directory(&install.bin)?;
     verify_entrypoints(install)?;
-    match inspect_runtime(paths) {
-        RuntimeInspection::Socket(socket) => {
-            if state.pid == 0 {
-                // Refuse to start over a foreign live daemon. Only a refused stale socket is allowed.
-                match roxiproxy_ipc::adapters::probe(&socket, Duration::from_millis(500)).await {
-                    Err(IpcError::Io(e))
-                        if matches!(
-                            e.kind(),
-                            ErrorKind::NotFound | ErrorKind::ConnectionRefused
-                        ) => {}
-                    _ => return Err(InstallError::ServiceConflict),
-                }
-            } else {
-                probe_service(&socket, Duration::from_millis(1000), state.pid)
-                    .await
-                    .map_err(|_| InstallError::ServiceConflict)?;
-            }
-        }
-        RuntimeInspection::NoSocket => (),
-        _ => return Err(InstallError::ServiceConflict),
-    }
-    if !exists {
-        systemd::create_unit(&file, &unit)?;
-        systemd::reload_manager().await?;
-        systemd::inspect_service().await?.require_owned(&file)?;
-    }
-    if operation == ServiceOperation::Restart {
-        systemd::stop_service().await?;
-    }
-    let readiness = tokio::time::timeout(Duration::from_secs(10), async {
-        systemd::start_service().await?;
-        loop {
-            let state = systemd::inspect_service().await?;
-            state.require_owned(&file)?;
-            if state.active == "active"
-                && state.pid != 0
-                && let RuntimeInspection::Socket(socket) = inspect_runtime(paths)
-                && let Ok(peer) =
-                    probe_service(&socket, Duration::from_millis(500), state.pid).await
-                && peer.core_version == version
-            {
-                return Ok::<u32, InstallError>(state.pid);
-            }
-            sleep(Duration::from_millis(100)).await;
-        }
-    })
-    .await;
-    if let Ok(Ok(pid)) = readiness {
-        systemd::inspect_service().await?.require_owned(&file)?;
-        systemd::enable_service().await?;
+    verify_managed_version(install, &policy.trust, &version)?;
+    prepare_unit(service, paths, &file, &unit).await?;
+    if operation == ServiceOperation::Enable {
+        service.enable().await?;
+        let state = service.inspect().await?;
+        let ready = state.pid != 0
+            && state.active == "active"
+            && wait_ready(service, paths, &file, &unit, &version)
+                .await
+                .is_ok();
         return Ok(ServiceReport {
-            state: "running",
-            ready: true,
-            version: Some(version),
-            main_pid: Some(pid),
+            state: "enabled",
+            ready,
+            version: Some(version.to_string()),
+            main_pid: (state.pid != 0).then_some(state.pid),
+            enabled: true,
         });
     }
-    // Stop only the exact managed service; never signal a discovered unrelated process.
-    if systemd::inspect_service()
-        .await?
-        .require_owned(&file)
-        .is_ok()
-    {
-        systemd::stop_service().await?;
+    if operation == ServiceOperation::Restart {
+        stop_owned(service, &file, &unit).await?;
     }
-    Err(InstallError::ServiceNotReady)
+    let started = async {
+        start_owned(service, paths, &file, &unit).await?;
+        wait_ready(service, paths, &file, &unit, &version).await
+    }
+    .await;
+    if let Err(error) = started {
+        let _ = stop_owned(service, &file, &unit).await;
+        return Err(error);
+    }
+    let state = service.inspect().await?;
+    state.require_owned(&file)?;
+    Ok(ServiceReport {
+        state: "running",
+        ready: true,
+        version: Some(version.to_string()),
+        main_pid: Some(state.pid),
+        enabled: service.enabled().await?,
+    })
 }

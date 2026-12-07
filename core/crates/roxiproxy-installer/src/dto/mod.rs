@@ -8,3 +8,5 @@ mod activation_report;
 pub use activation_report::ActivationReport;
 mod recovery_report;
 pub use recovery_report::RecoveryReport;
+mod uninstall_report;
+pub use uninstall_report::UninstallReport;
