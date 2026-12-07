@@ -7,7 +7,7 @@ import tempfile
 import time
 
 from core_manager import find_core
-from tun_rules import build, entries
+from tun_rules import build, entries, tun_addresses
 
 ROOT = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "omarchy-app-proxy"
 HELPER = Path("/usr/local/lib/omarchy-app-proxy/privileged-tun.py")
@@ -38,7 +38,17 @@ def status():
     except (OSError, ValueError):
         rules = {}
     installed = HELPER.is_file() and Path("/usr/bin/sing-box").is_file() and Path("/etc/systemd/system/app-proxy-tun.service").is_file()
-    return {"known": known, "active": known and service_state == "active" and interface_up,
+    try:
+        update_required = installed and (HELPER.parent / "tun_rules.py").read_bytes() != Path(__file__).with_name("tun_rules.py").read_bytes()
+    except OSError:
+        update_required = installed
+    try:
+        ipv6_disabled = len(tun_addresses()) == 1
+        ipv6_known = True
+    except (OSError, ValueError):
+        ipv6_disabled = False
+        ipv6_known = False
+    return {"updateRequired": update_required, "ipv6Disabled": ipv6_disabled, "ipv6Known": ipv6_known, "known": known, "active": known and service_state == "active" and interface_up,
             "serviceActive": service_state in {"active", "activating", "deactivating", "reloading"},
             "serviceState": service_state, "interfaceUp": interface_up, "installed": installed,
             "rulesUpdated": rules.get("updated_at", 0)}

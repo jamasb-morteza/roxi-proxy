@@ -18,13 +18,13 @@ function best(profiles, saved, history, now) {
 }
 function state(status,busy,operation,error) {
     if (busy) {
-        if (operation === "tun-off") return "disconnecting"
-        if (operation === "tun-save" || operation === "tun-on") return "connecting"
+        if (["tun-off","desktop-off"].includes(operation)) return "disconnecting"
+        if (["tun-save","tun-on","desktop-on"].includes(operation)) return "connecting"
         if (operation === "tun-setup") return "setup"
     }
     if (status.known !== true) return "unknown"
     if (status.active && status.interfaceUp) return "active"
     if (error || status.serviceActive || status.interfaceUp || status.serviceState === "failed") return "failed"
-    if (!status.installed) return "missing"
+    if (!status.installed || status.updateRequired) return "missing"
     return "inactive"
 }

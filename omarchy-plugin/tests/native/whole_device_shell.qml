@@ -8,6 +8,13 @@ ShellRoot {
     id:root
     property int calls:0
     property var idle:({known:true,active:false,installed:true,serviceActive:false,interfaceUp:false,serviceState:"inactive"})
+    Device.ModePicker {
+        id:picker
+        width:520
+        mode:"desktop"
+        locked:false
+        onModeRequested:function(mode){picker.mode=mode}
+    }
     Device.StatusCard {
         id:card
         width:320
@@ -33,7 +40,19 @@ ShellRoot {
             check(Policy.best([a,b,c],saved,{b:[{success:false,checked_at:999}]},1000).id==="a","latest failure")
             check(Policy.best([c],saved,{},1000)===null,"stale excluded")
             check(Policy.best([a],saved,{},800)===null,"future excluded")
+            check(picker.implicitHeight>80 && picker.implicitHeight<220,"compact mode picker")
+            picker.mode="tun";picker.locked=true
+            check(picker.mode==="tun"&&picker.locked,"selected and locked mode")
             check(card.phase==="inactive","inactive state")
+            card.mode="desktop"
+            card.busy=true;card.operation="desktop-on"
+            check(card.phase==="connecting","desktop connect")
+            card.operation="desktop-off"
+            check(card.phase==="disconnecting","desktop disconnect")
+            card.mode="tun";card.busy=false;card.operation=""
+            card.status=Object.assign({},root.idle,{updateRequired:true})
+            check(card.needsSetup&&card.phase==="missing","required compatibility update")
+            card.status=root.idle
             card.status=Object.assign({},root.idle,{serviceActive:true,serviceState:"active"})
             check(card.phase==="failed","active service missing interface")
             card.status=Object.assign({},card.status,{active:true,interfaceUp:true})

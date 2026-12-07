@@ -40,6 +40,20 @@ BarWidget {
   property bool deviceAdvanced: false
   property string deviceError: ""
   property bool deviceAuto: false
+  property string deviceMode: "desktop"
+  property var desktopProxy: ({known:false,available:false,managed:false,active:false,conflict:false,profile:"",error:""})
+  readonly property bool tunInUse: !!tunStatus.serviceActive || !!tunStatus.interfaceUp
+  readonly property bool deviceModeLocked: deviceBusy || tunInUse || desktopProxy.managed
+  readonly property var deviceStatus: deviceMode==="tun" ? tunStatus : ({
+    known:desktopProxy.known, installed:desktopProxy.available, active:desktopProxy.active,
+    serviceActive:desktopProxy.managed, interfaceUp:desktopProxy.active,
+    serviceState:desktopProxy.managed&&!desktopProxy.active?"failed":"inactive",
+    updateRequired:false
+  })
+  function syncDeviceMode() {
+    if (tunInUse) deviceMode="tun"
+    else if (desktopProxy.managed) deviceMode="desktop"
+  }
   property string deviceGroup: ""
   property double deviceClock: Date.now()/1000
   readonly property var deviceCandidates: profiles.filter(p => !deviceGroup || p.group === deviceGroup)
@@ -51,6 +65,8 @@ BarWidget {
       !deviceCandidates.length ? "Import a connection in the Connections tab first." :
       deviceAuto && !deviceBest ? "No successful probe in the last 5 minutes. Select a connection and run Probe." :
       !deviceChoice ? "Select a connection." :
+      deviceMode==="desktop" ? (!desktopProxy.known ? "Refresh desktop proxy status." : desktopProxy.conflict ? desktopProxy.error : tunInUse ? "Disconnect whole-device mode first." : "") :
+      desktopProxy.managed || desktopProxy.conflict ? "Disconnect desktop proxy first." :
       bypassIran.checked && !tunStatus.rulesUpdated ? "Download Iran routing lists in Advanced first." :
       routingMode.value === "include" && !includeEditor.text.split("\n").some(line=>line.trim() && !line.trim().startsWith("#")) ? "Add at least one Include rule in Advanced." : ""
   Timer {
@@ -76,6 +92,10 @@ BarWidget {
   function saveDeviceConnection(connect) {
     if (deviceBusy || !deviceChoice || !tunLoaded || (connect && deviceHint)) return
     deviceError = ""
+    if (deviceMode==="desktop") {
+      if (connect) invoke("desktop-on",[deviceChoice.id])
+      return
+    }
     connectAfterSave = connect
     invoke("tun-save", [], JSON.stringify({profile: deviceChoice.id, mode: routingMode.value,
       iran: bypassIran.checked, include: includeEditor.text, exclude: excludeEditor.text}))
@@ -236,7 +256,7 @@ BarWidget {
   function invoke(action, args, input) {
     if (worker.running) return
     operation = action
-    if (action.startsWith("tun-") || action === "iran-update") deviceError = ""
+    if (action.startsWith("tun-") || action.startsWith("desktop-") || action === "iran-update") deviceError = ""
     if (modalOperation(action) || action === "core-install" || action === "tun-setup") panel.open = false
     secretInput = input || ""
     worker.command = [decodeURIComponent(Qt.resolvedUrl("proxyctl").toString().replace(/^file:\/\//, "")), action].concat(args)
@@ -270,7 +290,7 @@ BarWidget {
           Qt.callLater(() => root.invoke(response.needsLocation + "-choose", []))
         } else if (!response.ok) {
           root.status = response.error
-          if (root.operation.startsWith("tun-") || root.operation === "iran-update") {
+          if (root.operation.startsWith("tun-") || root.operation.startsWith("desktop-") || root.operation === "iran-update") {
             root.deviceError = response.error || "Device operation failed."
             Qt.callLater(() => { if (!tunPoll.running && !worker.running) tunPoll.running = true })
           }
@@ -289,6 +309,8 @@ BarWidget {
           root.installed = response.installed
           root.cores = response.cores
           root.tunStatus = response.tunStatus
+          root.desktopProxy = response.desktopProxy
+          root.syncDeviceMode()
           root.lastProbes = response.lastProbes || root.lastProbes
           if (!root.tunLoaded) {
             systemProxy.currentValue = response.systemTun.profile || root.profiles[0]?.id || ""
@@ -321,7 +343,7 @@ BarWidget {
         }
       } catch (_) {
         root.status = strings.t("failed")
-        if (root.operation.startsWith("tun-") || root.operation === "iran-update") root.deviceError = "Device operation returned no valid result. Refresh to check actual status."
+        if (root.operation.startsWith("tun-") || root.operation.startsWith("desktop-") || root.operation === "iran-update") root.deviceError = "Device operation returned no valid result. Refresh to check actual status."
         root.connectAfterSave = false
       }
     }
@@ -341,9 +363,11 @@ BarWidget {
     onExited: {
       try {
         const response=JSON.parse(tunOutput.text)
-        if (!response.ok || response.tunStatus?.known !== true) throw new Error("status unavailable")
+        if (!response.ok || !response.tunStatus || !response.desktopProxy) throw new Error("status unavailable")
         root.tunStatus=response.tunStatus
-      } catch (_) { root.tunStatus=Object.assign({},root.tunStatus,{known:false,active:false}) }
+        root.desktopProxy=response.desktopProxy
+        root.syncDeviceMode()
+      } catch (_) { root.tunStatus=Object.assign({},root.tunStatus,{known:false,active:false});root.desktopProxy=Object.assign({},root.desktopProxy,{known:false,active:false}) }
     }
   }
 
@@ -1341,6 +1365,12 @@ BarWidget {
         ColumnLayout {
           width: parent.width
           spacing: Style.space(12)
+          Device.ModePicker {
+            Layout.fillWidth:true
+            mode:root.deviceMode
+            locked:root.deviceModeLocked
+            onModeRequested:function(mode){root.deviceMode=mode;root.deviceError=""}
+          }
           GridLayout {
             Layout.fillWidth:true
             columns:width>=600?2:1
@@ -1350,14 +1380,15 @@ BarWidget {
                 Layout.preferredWidth: 300
                 Layout.minimumWidth: 0
                 Layout.alignment: Qt.AlignTop
-                status:root.tunStatus
+                status:root.deviceStatus
+                mode:root.deviceMode
                 busy:root.deviceBusy
                 operation:root.connectAfterSave || worker.running ? root.operation : ""
-                error:root.deviceError
-                canConnect:!root.deviceHint && root.tunStatus.known===true
+                error:root.deviceError || (root.deviceMode==="desktop"?root.desktopProxy.error:"")
+                canConnect:!root.deviceHint && root.deviceStatus.known===true
                 connectHint:root.deviceHint
                 onConnectRequested:root.saveDeviceConnection(true)
-                onDisconnectRequested:root.invoke("tun-off", [])
+                onDisconnectRequested:root.invoke(root.deviceMode==="tun"?"tun-off":"desktop-off", [])
                 onSetupRequested:root.invoke("tun-setup", [])
                 onRefreshRequested:{root.deviceError="";root.invoke("list", [])}
               }
@@ -1418,6 +1449,7 @@ BarWidget {
                   Ui.Dropdown {
                     id:routingMode
                     Layout.fillWidth:true
+                    visible:root.deviceMode==="tun"
                     label:"Route traffic"
                     options:[{value:"global",label:"All internet traffic"},{value:"include",label:"Selected destinations only"}]
                     value:"global"
@@ -1426,11 +1458,12 @@ BarWidget {
                   }
                   Label {
                     Layout.fillWidth:true
+                    visible:root.deviceMode==="tun"
                     text:routingMode.value==="global"?"Private networks and configured exclusions bypass the proxy.":"Only destinations in the Include list use the proxy. Add them in Advanced."
                     font.pixelSize:Style.font.caption;opacity:0.75
                   }
                   Action {
-                    visible:root.tunStatus.active
+                    visible:root.deviceMode==="tun"&&root.tunStatus.active
                     text:"Apply changes"
                     enabled:!root.deviceBusy&&!root.deviceHint
                     onClicked:root.saveDeviceConnection(true)
@@ -1439,13 +1472,14 @@ BarWidget {
             }
           }
           Action {
+            visible:root.deviceMode==="tun"
             text:root.deviceAdvanced?"▾ Advanced settings":"▸ Advanced settings"
             leftAlign:true
             onClicked:root.deviceAdvanced=!root.deviceAdvanced
           }
           ColumnLayout {
             Layout.fillWidth:true
-            visible:root.deviceAdvanced
+            visible:root.deviceMode==="tun"&&root.deviceAdvanced
             enabled:!root.deviceBusy
             spacing:Style.space(8)
             Action {

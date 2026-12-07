@@ -1,6 +1,7 @@
 """Validate declarative routing preferences and build the privileged TUN configuration."""
 import ipaddress
 import re
+from pathlib import Path
 from urllib.parse import urlsplit
 
 
@@ -43,6 +44,23 @@ def match_rules(domains, networks, outbound):
     if networks:
         rules.append({"ip_cidr": networks, "action": "route", "outbound": outbound})
     return rules
+
+
+def tun_addresses():
+    # Respect the host IPv6 policy. Never change sysctl from the helper.
+    root=Path("/proc/sys/net/ipv6/conf")
+    try:
+        disabled=[(root/name/"disable_ipv6").read_text().strip() for name in ("all","default")]
+    except FileNotFoundError:
+        # Kernel built without IPv6 support.
+        if not root.exists():
+            return ["172.30.254.1/30"]
+        raise ValueError("Cannot determine host IPv6 configuration.") from None
+    if disabled==["1","1"]:
+        return ["172.30.254.1/30"]
+    if disabled==["0","0"]:
+        return ["172.30.254.1/30","fdad:eead:1::1/126"]
+    raise ValueError("Mixed IPv6 policy; resolve host IPv6 settings before using whole-device routing.")
 
 
 def build(request, rule_dir="/etc/omarchy-app-proxy/rules"):
@@ -95,7 +113,7 @@ def build(request, rule_dir="/etc/omarchy-app-proxy/rules"):
             "rules": dns_rules, "final": "remote" if mode == "global" else "bootstrap",
             "strategy": "prefer_ipv4"},
         "inbounds": [{"type": "tun", "tag": "system", "interface_name": "omapp0",
-                      "address": ["172.30.254.1/30", "fdad:eead:1::1/126"],
+                      "address": tun_addresses(),
                       "auto_route": True, "auto_redirect": True, "strict_route": True,
                       "dns_mode": "hijack"}],
         "outbounds": [{"type": "direct", "tag": "direct"},

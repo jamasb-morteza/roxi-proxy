@@ -101,3 +101,64 @@ new instance logged "RoxiProxy Whole Device compact v2 loaded".
 Both app-proxy and polkit plugins enabled. The exact internal cause of
 the earlier stale component was not established. TUN service remains
 inactive; no live system route or proxy credential changes.
+
+## v3 — two understandable device connection modes and IPv6 compatibility
+
+The panel now begins with two mutually exclusive choices:
+- Browser & apps (recommended default): user-scoped desktop proxy via
+  GSettings GNOME proxy schemas, using the existing saved-profile local
+  SOCKS5 endpoint. Only clients honoring these desktop settings are covered.
+  It is not a universal Hyprland, terminal environment, KDE, or VPN setting.
+  No administrator authorization is required.
+- Entire device: existing privileged TUN routing, preserving include/exclude
+  and Iran bypass preferences. Route controls/advanced settings only appear
+  in this mode; selection is locked while either mode is managed/active.
+  One common Connect/Disconnect card with actual mode-specific status.
+
+The desktop mode checks the existing GSettings mode and writability, refuses
+a preexisting third-party proxy, verifies the owned local service/SOCKS5
+endpoint, snapshots changed settings to a private 0600 recovery record
+before applying, checks readback and restores on failure/disconnect.
+External changes are not blindly overwritten; the recovery record remains
+if settings cannot be restored safely. The record persists across crashes;
+no automatic recovery/autostart, no automatic stop of shared engines, no
+internet-readiness claim. A dead SOCKS endpoint is not reported active.
+The original legacy profile import/probe/application behavior is retained.
+A separate nonblocking mode-operation lock serializes TUN and desktop
+activation/deactivation. Switching requires disconnecting the active mode.
+Profile deletion is blocked while referenced by the managed desktop proxy.
+Third-party settings writers are not controlled by this cooperative lock.
+
+### Root cause of the second failure
+Actual app-proxy-tun.service journal records:
+  configure tun interface: add address fdad:eead:1::1/126: permission denied
+Both net.ipv6.conf.all.disable_ipv6 and net.ipv6.conf.default.disable_ipv6
+are 1. This is separate from the previously resolved Polkit agent failure.
+tun_rules.py now derives its TUN addresses from the host IPv6 policy.
+Both disabled => IPv4-only; both enabled => dual stack; mixed policy
+fails closed. No sysctl changes. New user-side status checks that the
+root-owned tun_rules.py matches the plugin source. If stale, the UI shows
+Update connection support instead of attempting a known-broken activation.
+Actual sing-box check accepted IPv4-only Global and Include-only configs.
+
+### Evidence and deployment
+32 Python tests passed (24 previous + 8), actual Quickshell card/selector
+state checks and two render tests passed. Real isolated GSettings keyfile
+backend write/read/restore passed with a mocked local endpoint. These tests
+did not change the live desktop proxy or route traffic. qmlformat, manifest
+validation and diff checks passed. The installed widget and proxyctl were
+merged additively, with preservation checks for GroupTree, probe_store,
+launch_guard, throne_import, existing sing-box and manifest. Backup:
+~/.config/omarchy/roxiproxy-device-modes-backup-8pshxsli/
+Official shell restart completed; actual live log contains
+"omarchy polkit agent registered" and
+"RoxiProxy Whole Device modes v3 loaded".
+Actual read-only status: desktop proxy available, unmanaged, inactive;
+TUN installed, inactive, IPv6 disabled, updateRequired=true. Root-owned
+helper was not updated: remote command policy blocks sudo. User must use
+the existing Update connection support action and approve the normal
+administrator installation in their own session. No bypass attempted.
+The error is fixed in source, not yet in the installed root-owned builder.
+Actual desktop proxy and TUN internet acceptance still require user test.
+No full live desktop visual inspection, network changes or user profile
+modifications were performed.

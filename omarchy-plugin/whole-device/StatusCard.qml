@@ -9,6 +9,8 @@ import "Policy.js" as Policy
 Rectangle {
     id: root
     required property var status
+    property string mode:"tun"
+    readonly property bool needsSetup:mode==="tun"&&(!status.installed||!!status.updateRequired)
     required property bool busy
     required property string operation
     required property string error
@@ -28,7 +30,7 @@ Rectangle {
     readonly property color tone: phase==="active"?green:phase==="failed"?red:["connecting","disconnecting","setup"].includes(phase)?blue:phase==="missing"||phase==="unknown"?amber:foreground
     Layout.fillWidth:true
     implicitHeight: body.implicitHeight+28
-    Component.onCompleted: console.log("RoxiProxy Whole Device compact v2 loaded")
+    Component.onCompleted: console.log("RoxiProxy Whole Device modes v3 loaded")
     radius:12
     color:Qt.rgba(foreground.r,foreground.g,foreground.b,0.045)
     border.color:Qt.rgba(tone.r,tone.g,tone.b,0.25)
@@ -39,7 +41,7 @@ Rectangle {
         spacing:10
         RowLayout {
             Layout.fillWidth:true
-            Text {text:qsTr("DEVICE VPN");color:root.foreground;font.bold:true;font.pixelSize:11;opacity:0.65;Layout.fillWidth:true}
+            Text {text:root.mode==="desktop"?qsTr("BROWSER & APPS"):qsTr("ENTIRE DEVICE");color:root.foreground;font.bold:true;font.pixelSize:11;opacity:0.65;Layout.fillWidth:true}
             Ui.Button {text:"";tooltipText:qsTr("Refresh status");iconText:"󰑐";bordered:true;foreground:root.foreground;enabled:!root.busy;onClicked:root.refreshRequested()}
         }
         Rectangle {
@@ -51,14 +53,14 @@ Rectangle {
         }
         Text {
             Layout.fillWidth:true;horizontalAlignment:Text.AlignHCenter;font.bold:true;font.pixelSize:20;color:root.tone;wrapMode:Text.Wrap
-            text:({"active":qsTr("TUN active"),"inactive":qsTr("Disconnected"),"connecting":qsTr("Connecting…"),"disconnecting":qsTr("Disconnecting…"),"setup":qsTr("Installing support…"),"failed":qsTr("Attention required"),"missing":qsTr("Setup required"),"unknown":qsTr("Status unknown")})[root.phase]
+            text:({"active":root.mode==="desktop"?qsTr("Desktop proxy active"):qsTr("Device routing active"),"inactive":qsTr("Disconnected"),"connecting":qsTr("Connecting…"),"disconnecting":qsTr("Disconnecting…"),"setup":qsTr("Installing support…"),"failed":qsTr("Attention required"),"missing":qsTr("Setup required"),"unknown":qsTr("Status unknown")})[root.phase]
         }
         Text {
             Layout.fillWidth:true;horizontalAlignment:Text.AlignHCenter;wrapMode:Text.Wrap;color:root.foreground;opacity:0.8
-            text:root.phase==="active"?qsTr("System routing active. Internet not verified."):
-                 root.phase==="connecting"?qsTr("Saving settings and requesting administrator approval."):
+            text:root.phase==="active"?(root.mode==="desktop"?qsTr("Compatible apps use the proxy. Internet not verified."):qsTr("System routing active. Internet not verified.")):
+                 root.phase==="connecting"?(root.mode==="desktop"?qsTr("Applying desktop proxy settings."):qsTr("Requesting administrator approval.")):
                  root.phase==="disconnecting"?qsTr("Waiting for the system service to stop."):
-                 root.phase==="missing"?qsTr("Install system TUN support once, then connect."):
+                 root.phase==="missing"?(root.mode==="desktop"?qsTr("Desktop proxy settings unavailable."):root.status.updateRequired?qsTr("Update TUN support to fix IPv6 compatibility."):qsTr("Install system connection support once.")):
                  root.phase==="unknown"?qsTr("Refresh to check system support and service status."):
                  root.phase==="failed"?qsTr("Review the error or refresh system status."):
                  qsTr("Choose a proxy, then connect.")
@@ -70,8 +72,8 @@ Rectangle {
             Layout.preferredHeight:46
             property bool disconnecting:root.status.serviceActive||root.status.interfaceUp
             property color ink:disconnecting?root.red:root.green
-            text:root.busy?qsTr("Please wait…"):disconnecting?qsTr("Disconnect"):!root.status.installed?qsTr("Set up TUN"):qsTr("Connect")
-            enabled:!root.busy&&root.status.known===true&&(disconnecting||!root.status.installed||root.canConnect)
+            text:root.busy?qsTr("Please wait…"):disconnecting?qsTr("Disconnect"):root.needsSetup?(root.status.updateRequired?qsTr("Update connection support"):qsTr("Set up device connection")):qsTr("Connect")
+            enabled:!root.busy&&root.status.known===true&&(disconnecting||root.needsSetup||root.status.installed&&root.canConnect)
             contentItem:Text {
                 text:primary.text
                 font.bold:true;font.pixelSize:15
@@ -88,7 +90,7 @@ Rectangle {
             }
             onClicked:{
                 if(disconnecting)root.disconnectRequested()
-                else if(!root.status.installed)root.setupRequested()
+                else if(root.needsSetup)root.setupRequested()
                 else root.connectRequested()
             }
         }
@@ -102,13 +104,13 @@ Rectangle {
         Rectangle {Layout.fillWidth:true;implicitHeight:1;color:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.12)}
         RowLayout {
             Layout.fillWidth:true
-            Text {Layout.fillWidth:true;text:qsTr("System engine");color:root.foreground;opacity:0.7}
-            Text {text:root.status.installed?"sing-box":qsTr("Not installed");color:root.foreground}
+            Text {Layout.fillWidth:true;text:qsTr("Connection type");color:root.foreground;opacity:0.7}
+            Text {text:root.mode==="desktop"?qsTr("Desktop proxy"):qsTr("Device tunnel");color:root.foreground}
         }
         RowLayout {
             Layout.fillWidth:true
-            Text {Layout.fillWidth:true;text:qsTr("TUN interface");color:root.foreground;opacity:0.7}
-            Text {text:root.status.known!==true?qsTr("Unknown"):root.status.interfaceUp?"omapp0 · up":qsTr("Inactive");color:root.status.interfaceUp?root.green:root.foreground}
+            Text {Layout.fillWidth:true;text:root.mode==="desktop"?qsTr("Proxy settings"):qsTr("Device route");color:root.foreground;opacity:0.7}
+            Text {text:root.status.known!==true?qsTr("Unknown"):root.status.interfaceUp?qsTr("Active"):qsTr("Inactive");color:root.status.interfaceUp?root.green:root.foreground}
         }
     }
 }
