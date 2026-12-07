@@ -101,6 +101,7 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 ## RP-09 — GPUI and other platforms [P1, TODO]
 - Independent desktop client shares IPC and domain services, no duplicate daemon. Linux first; Windows platform-specific routing, installer and IPC later.
 - Package-manager distribution (Arch/AUR, other Linux packages, Windows installer) after core lifecycle stabilizes.
+- RP-09.DE01–04 [P2, DEFERRED]: common GPUI desktop compatibility and optional tray, KDE Plasma QML widget, GNOME GJS extension, real compatibility acceptance. See DESKTOP_INTEGRATIONS.md. No dependency additions now; current Omarchy-first P0 unchanged.
 
 ## RP-10 — Browser VPN providers and optional bridge [P3, BACKLOG / DEFERRED]
 - RP-10.01 [TODO]: assess VeePN and other browser VPN providers (e.g. Browsec, Windscribe, Planet VPN) for supported APIs, authentication, upstream protocols, licensing/terms and security; unofficial integrations are experimental and opt-in.

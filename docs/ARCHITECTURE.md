@@ -35,3 +35,6 @@ RoxiProxy TUI is a first-class client alongside QML and GPUI. Use Action + DTO, 
 
 ## Engine Manager UI
 RP-04 exposes an independent responsive Tile catalog for optional engines, backed by typed Core catalog/lifecycle APIs. Core installation does not download all engines. See ENGINE_MANAGER.md.
+
+## Desktop environment independence
+GPUI is the shared standalone client; optional KDE Plasma and GNOME native clients are deferred P2. Keep desktop-specific integration outside Core and retain authenticated IPC as the authoritative boundary. See DESKTOP_INTEGRATIONS.md.

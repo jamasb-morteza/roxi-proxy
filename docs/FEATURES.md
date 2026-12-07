@@ -56,6 +56,8 @@ DONE means independently verified Rust functionality; PARTIAL means foundational
 | F-078 | RP-14.04 | P3 (last) | TODO | Per-VPN automation adapters/profiles, ADB/UI Automator, consented permissions, legitimate ad dismissal, bounded state machine, manual fallback, semantic macro recorder, optional OCR/vision. |
 | F-079 | RP-14.05/RP-14.06 | P3 (last) | TODO | Android VPN-to-proxy bridge, exact-route probes, fail-closed/leak prevention, verified protocol capabilities, shared IPC and UI/CLI/TUI integration with actual metrics. |
 
+| F-080 | RP-09.DE01–04 | P2 | TODO | GNOME/KDE/Hyprland desktop compatibility, optional native Plasma and Shell clients, optional tray/D-Bus, shared Core and Tile engine catalog, real platform acceptance; see DESKTOP_INTEGRATIONS.md. |
+
 ## Events and tests
 Event contract: ConnectionStarting/Ready/Failed/Stopped, EngineStarted/Crashed, ProbeStarted/Completed, ApplicationLaunched/Exited, RecoveryRequired, SubscriptionUpdated; versioned DTOs, bounded subscriptions, cancellation. Real emitters belong to each implemented domain, not stub success events. Test unit/integration/IPC/provider contract/import/migration/engine lifecycle and concurrency/detection/launch guard/recovery/network isolation/DNS and IPv6 leak/crash/UI. Mock results never count as live internet tests. Live tests isolated, reproducible, and rollback-safe.
 
