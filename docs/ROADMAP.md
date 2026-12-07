@@ -1,6 +1,7 @@
 # RoxiProxy — implementation roadmap
 
 Status: migration baseline and RP-01.01–03 workspace, configuration and CLI completed; remaining Core features and installer pending.
+Canonical feature inventory: docs/FEATURES.md. Product goal: application-oriented network management, provider/platform independent.
 Primary goal: a user adds the Omarchy plugin with one command, then can install missing Core with one click, without developer runtimes or terminal commands for basic operation.
 
 ## Architecture and invariants
@@ -25,7 +26,7 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 - RP-01.05 [TODO]: daemon lifecycle, owner-only runtime, graceful shutdown.
 - RP-01.06 [TODO]: Core discovery and actual health checks.
 - RP-01.07 [TODO]: cross-crate integration and foundation release gate.
-- Create Cargo workspace and domain boundaries, typed configuration/state, structured errors, CLI version/status/doctor JSON, IPC protocol and capability negotiation.
+- Create Cargo workspace and domain boundaries, typed configuration/state, structured errors, CLI version/status/doctor JSON, IPC protocol and capability negotiation, event envelope/subscriptions, bounded streaming and cancellation. Concrete domain events ship with their domains.
 - Define discovery precedence, compatible version range, XDG storage, socket permissions and lifecycle ownership.
 - Acceptance: offline unit tests; real status distinguishes missing/stopped/healthy/incompatible; no fake routing success.
 
@@ -41,17 +42,32 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 - Acceptance: actual Omarchy manifest validation, native UI smoke test, real CLI/daemon IPC; no extra terminal command.
 
 ## RP-04 — provider abstraction and parity [P0, TODO]
+- RP-04A: domain models, transactional storage/credentials, provider contract and capability registry.
+- RP-04B: engine lifecycle, concurrent instances, dynamic endpoints, readiness, crash/restart and ownership.
+- RP-04C: baseline proxy adapters (F-024).
+- RP-04D: profiles/groups, dependency-aware import, preview and transactional reimport.
+- RP-04E: subscription lifecycle and preservation of references.
+- RP-04F: exact-route probes, persisted history, freshness and bounded monitoring.
 - Provider registry and adapters: SOCKS5, HTTP(S), SSH, sing-box/Xray-backed VMess/VLESS/Trojan/Shadowsocks; validate capabilities/configs. WireGuard/OpenVPN/L2TP after baseline.
 - Provider discovery, version checks, explicit install, process supervision, local ports, health probes, redacted logs; enforce host key verification for SSH.
 - Migrate profile import/share links, Throne/v2rayN import, subscriptions, deduplication, refresh, health history.
 - Acceptance: real provider integration tests and sanitized fixtures; no Python runtime dependency after parity.
 
 ## RP-05 — applications and routing parity [P0, TODO]
+- RP-05A: application discovery and static runtime detection with confidence/evidence.
+- RP-05B: launch modes, automatic compatibility and group precedence.
+- RP-05C: launch guard and recovery alternatives; fail closed by default.
+- RP-05D: managed launchers, backup/restore, wrappers and process-tree tracking.
 - Desktop entry discovery and icons, groups, rule precedence, launch environment, Electron arguments, persistent desktop overrides and restoration.
 - Preserve existing user-visible behavior; detect unsupported per-app proxy modes, no claim of transparent routing in basic mode.
 - Acceptance: launch and restore on isolated test fixtures, no real user desktop entries overwritten during testing.
 
-## RP-06 — privileged networking [P1, TODO]
+## RP-06 — per-app/per-group network routing and safety [P0, TODO]
+- RP-06A: platform ADR, capability matrix and isolated routing proof of concept.
+- RP-06B: narrow privileged helper, owner authorization and transactional route lifecycle.
+- RP-06C: per-app/group/whole-device routing with IPv4/IPv6/TCP/UDP/DNS capability checks.
+- RP-06D: kill switches, leak prevention and failure/crash recovery.
+- RP-06E: advanced deterministic route rules, conflict tests and Iran/local bypass.
 - Separate Linux adapter and narrowly scoped polkit/system service helper; TUN, nftables and policy routing as appropriate. Separate explicit consent.
 - Migrate domain/CIDR include/exclude, local and Iran rule sets, DNS behavior, reconnect and cleanup; transactional rollback on failure.
 - Acceptance: isolated network namespace tests; no modifications to live network during development; verify leak prevention for supported routing modes and cleanup.
@@ -67,7 +83,7 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 - Verify plugin add/update/remove from a real test Git repository; Core update uses versioned atomic install and rollback; disable/remove plugin must not automatically delete shared Core or settings. Explicit Core uninstall and privileged helper cleanup separate.
 - Acceptance: fresh user installs without Python/Cargo/npm; compatible preinstalled Core reused; old/corrupt/offline/incompatible cases handled; real upgrade and rollback evidence.
 
-## RP-09 — GPUI and other platforms [P2, TODO]
+## RP-09 — GPUI and other platforms [P1, TODO]
 - Independent desktop client shares IPC and domain services, no duplicate daemon. Linux first; Windows platform-specific routing, installer and IPC later.
 - Package-manager distribution (Arch/AUR, other Linux packages, Windows installer) after core lifecycle stabilizes.
 
@@ -78,6 +94,12 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 - RP-10.04 [TODO]: integrate eligible providers into existing QML profiles, country/server selection, per-app routing, health probes, last probe details and fallback selection; secure credential/session storage, redacted logs, explicit errors and no silent direct fallback.
 - Acceptance: isolated real-provider tests (with authorized access), DNS/routing leak checks, protocol capability reporting, disconnect/reconnect and failure handling; do not claim TCP/UDP/TUN support until verified. No changes to the installed plugin or live network during development.
 - Scheduling: deliberately deferred until Core, installer, migration and routing/provider parity are stable. Not a P0 release gate; no implementation or dependencies introduced now.
+
+## RP-11 — provider and import expansion [P1, TODO]
+- RP-11A modern/standard proxy additions; RP-11B VPN protocols; RP-11C mesh and other provider evaluation; RP-11D external provider SDK; RP-11E additional import sources. See F-025–028 and F-033. Each adapter requires capability evidence; do not imply universal routing support.
+
+## RP-12 — advanced connection intelligence [P2, TODO]
+- Explicit policy-driven failover, chaining, load balancing, smart selection, traffic analytics, quality scoring and provider distribution. Never silently fall back to direct; dependency-safe chain import remains P0.
 
 ## Release gates
 P0 complete, real Omarchy clean-install/update tests, provider and migration parity, no unmanaged privileged changes, documented supported platforms, verified artifacts and rollback. Record exact commands, test output and remaining limitations for every task. Work on existing main when a repository is initialized; no new worktree or branch without explicit authorization.
