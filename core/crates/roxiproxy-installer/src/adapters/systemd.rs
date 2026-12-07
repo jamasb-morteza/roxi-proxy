@@ -124,32 +124,104 @@ async fn systemctl(args: &[&str]) -> Result<String, InstallError> {
     .map_err(|_| InstallError::ServiceCommand)?
     .map_err(|_| InstallError::ServiceCommand)?;
     if !out.status.success() || out.stdout.len() > 32768 {
+        #[cfg(test)]
+        eprintln!(
+            "systemctl {:?}: {}",
+            args,
+            String::from_utf8_lossy(&out.stderr)
+        );
         return Err(InstallError::ServiceCommand);
     }
     String::from_utf8(out.stdout).map_err(|_| InstallError::ServiceCommand)
 }
 
 pub async fn inspect_service() -> Result<ServiceState, InstallError> {
-    let text = systemctl(&[
-        "show",
-        UNIT,
-        "-p",
-        "LoadState",
-        "-p",
-        "ActiveState",
-        "-p",
-        "FragmentPath",
-        "-p",
-        "DropInPaths",
-        "-p",
-        "MainPID",
-        "-p",
-        "NeedDaemonReload",
-    ])
-    .await?;
-    parse_state(&text)
+    ServiceTarget::production().inspect().await
 }
 
+pub(crate) struct ServiceTarget {
+    name: String,
+    file: Option<std::path::PathBuf>,
+    #[cfg(test)]
+    pause_after_switch: Option<std::path::PathBuf>,
+}
+
+impl ServiceTarget {
+    pub(crate) fn production() -> Self {
+        Self {
+            name: UNIT.into(),
+            file: None,
+            #[cfg(test)]
+            pause_after_switch: None,
+        }
+    }
+    #[cfg(test)]
+    pub(crate) fn test(name: String, file: std::path::PathBuf) -> Self {
+        assert!(name.starts_with("roxiproxy-rp0204-") && name.ends_with(".service"));
+        Self {
+            name,
+            file: Some(file),
+            pause_after_switch: None,
+        }
+    }
+    #[cfg(test)]
+    pub(crate) fn with_crash_boundary(mut self, marker: std::path::PathBuf) -> Self {
+        self.pause_after_switch = Some(marker);
+        self
+    }
+    #[cfg(test)]
+    pub(crate) async fn after_switch(&self) -> Result<(), InstallError> {
+        if let Some(marker) = &self.pause_after_switch {
+            fs::write(marker, b"pointer_switched")?;
+            std::future::pending::<()>().await;
+        }
+        Ok(())
+    }
+    pub(crate) fn file(&self, paths: &AppPaths) -> std::path::PathBuf {
+        self.file
+            .clone()
+            .unwrap_or_else(|| paths.user_service_file())
+    }
+    pub(crate) async fn inspect(&self) -> Result<ServiceState, InstallError> {
+        let text = systemctl(&[
+            "show",
+            &self.name,
+            "-p",
+            "LoadState",
+            "-p",
+            "ActiveState",
+            "-p",
+            "FragmentPath",
+            "-p",
+            "DropInPaths",
+            "-p",
+            "MainPID",
+            "-p",
+            "NeedDaemonReload",
+        ])
+        .await?;
+        parse_state(&text)
+    }
+    pub(crate) async fn start(&self) -> Result<(), InstallError> {
+        // Inactive units can be garbage-collected by the manager; reset-failed may
+        // report "not loaded". The subsequent start and IPC readiness are authoritative.
+        let _ = systemctl(&["reset-failed", &self.name]).await;
+        systemctl(&["start", &self.name]).await.map(|_| ())
+    }
+    pub(crate) async fn reset_failed(&self) -> Result<(), InstallError> {
+        systemctl(&["reset-failed", &self.name]).await.map(|_| ())
+    }
+    pub(crate) async fn stop(&self) -> Result<(), InstallError> {
+        systemctl(&["stop", &self.name]).await.map(|_| ())
+    }
+    pub(crate) async fn enable(&self) -> Result<(), InstallError> {
+        #[cfg(test)]
+        if self.file.is_some() {
+            return Ok(());
+        } // test unit is runtime-only; never enable at login
+        systemctl(&["enable", &self.name]).await.map(|_| ())
+    }
+}
 fn parse_state(text: &str) -> Result<ServiceState, InstallError> {
     let map: std::collections::HashMap<_, _> = text
         .lines()

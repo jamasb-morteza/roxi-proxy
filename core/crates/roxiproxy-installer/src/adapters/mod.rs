@@ -9,3 +9,10 @@ pub use download::fetch_payload;
 mod activation;
 pub mod systemd;
 pub use activation::{repair_version, switch_current};
+mod activation_journal;
+pub use activation_journal::{
+    REPAIR_PAYLOAD, cleanup_repair_payload, clear_intent, pending_activation, read_intent,
+    require_no_activation, write_intent,
+};
+mod orphan_cleanup;
+pub use orphan_cleanup::clean_orphans;

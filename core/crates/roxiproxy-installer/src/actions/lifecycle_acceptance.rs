@@ -1,0 +1,337 @@
+use super::{
+    activate_version::{ActivationOperation, activate_with_service},
+    lifecycle_service::{prepare_unit, start_owned, stop_owned, wait_ready},
+    recover_activation::recover_with_service,
+};
+use crate::{
+    actions::install_core,
+    adapters::{
+        self,
+        systemd::{self, ServiceTarget},
+    },
+    errors::InstallError,
+    models::{InstallPaths, active_version},
+};
+use ring::{
+    digest,
+    rand::SystemRandom,
+    signature::{Ed25519KeyPair, KeyPair},
+};
+use roxiproxy_core::paths::{AppPaths, XdgEnvironment};
+use roxiproxy_release::{
+    actions::verify_release,
+    dto::{ArtifactEntry, ReleaseManifest},
+    models::TrustPolicy,
+};
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+};
+
+struct UnitGuard {
+    name: String,
+    file: PathBuf,
+}
+impl Drop for UnitGuard {
+    fn drop(&mut self) {
+        let _ = std::process::Command::new("/usr/bin/systemctl")
+            .args(["--user", "stop", &self.name])
+            .output();
+        let _ = std::process::Command::new("/usr/bin/systemctl")
+            .args(["--user", "reset-failed", &self.name])
+            .output();
+        let _ = fs::remove_file(&self.file);
+        let _ = std::process::Command::new("/usr/bin/systemctl")
+            .args(["--user", "daemon-reload"])
+            .output();
+    }
+}
+
+fn bundle(
+    root: &Path,
+    version: &str,
+    cli: &Path,
+    daemon: &Path,
+    key: &Ed25519KeyPair,
+) -> (PathBuf, TrustPolicy) {
+    let dir = root.join(format!("payload-{version}"));
+    fs::create_dir(&dir).unwrap();
+    let policy = TrustPolicy {
+        public_key: key.public_key().as_ref().try_into().unwrap(),
+        expected_version: version.parse().unwrap(),
+        expected_target: "linux-x86_64".into(),
+        ipc_min: 1,
+        ipc_max: 2,
+    };
+    let mut artifacts = Vec::new();
+    for (name, source) in [("roxiproxy", cli), ("roxiproxy-daemon", daemon)] {
+        let bytes = fs::read(source).unwrap();
+        fs::write(dir.join(name), &bytes).unwrap();
+        artifacts.push(ArtifactEntry {
+            name: name.into(),
+            size: bytes.len() as u64,
+            sha256: hex::encode(digest::digest(&digest::SHA256, &bytes)),
+        });
+    }
+    let manifest = ReleaseManifest {
+        schema_version: 1,
+        product: "RoxiProxy".into(),
+        version: version.into(),
+        key_id: policy.key_id(),
+        target: "linux-x86_64".into(),
+        ipc_min: 1,
+        ipc_max: 2,
+        artifacts,
+    };
+    let bytes = serde_json::to_vec(&manifest).unwrap();
+    fs::write(dir.join("release.json"), &bytes).unwrap();
+    fs::write(dir.join("release.sig"), hex::encode(key.sign(&bytes))).unwrap();
+    (dir, policy)
+}
+
+#[tokio::test]
+#[ignore = "requires explicitly supplied two real native builds and a real systemd user manager"]
+async fn real_isolated_service_activation_recovery() {
+    let first =
+        PathBuf::from(std::env::var_os("ROXI_TEST_V1_DIR").expect("first binary directory"));
+    let second =
+        PathBuf::from(std::env::var_os("ROXI_TEST_V2_DIR").expect("second binary directory"));
+    let root = tempfile::Builder::new()
+        .prefix("roxiproxy-rp0204-")
+        .tempdir()
+        .unwrap();
+    let home = root.path().join("home");
+    let runtime = root.path().join("runtime");
+    fs::create_dir(&home).unwrap();
+    fs::create_dir(&runtime).unwrap();
+    fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700)).unwrap();
+    let paths = AppPaths::from_environment(XdgEnvironment {
+        home: Some(home),
+        runtime_dir: Some(runtime),
+        ..Default::default()
+    })
+    .unwrap();
+    let install = InstallPaths {
+        data: paths.data_dir().into(),
+        bin: paths.bin_dir().into(),
+        external_bins: vec![],
+    };
+    let name = format!(
+        "{}.service",
+        root.path().file_name().unwrap().to_str().unwrap()
+    );
+    let file = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap())
+        .join("systemd/user")
+        .join(&name);
+    assert!(!file.exists());
+    let service = ServiceTarget::test(name.clone(), file.clone());
+    let _guard = UnitGuard {
+        name,
+        file: file.clone(),
+    };
+    let key = Ed25519KeyPair::from_pkcs8(
+        Ed25519KeyPair::generate_pkcs8(&SystemRandom::new())
+            .unwrap()
+            .as_ref(),
+    )
+    .unwrap();
+    let (b1, p1) = bundle(
+        root.path(),
+        "0.1.0",
+        &first.join("roxiproxy"),
+        &first.join("roxiproxy-daemon"),
+        &key,
+    );
+    let (b2, p2) = bundle(
+        root.path(),
+        "0.1.1",
+        &second.join("roxiproxy"),
+        &second.join("roxiproxy-daemon"),
+        &key,
+    );
+    let (bad, pbad) = bundle(
+        root.path(),
+        "0.1.2",
+        &second.join("roxiproxy"),
+        Path::new("/usr/bin/false"),
+        &key,
+    );
+    let release = verify_release(&b1, &p1).unwrap();
+    install_core(&install, &release).unwrap();
+    let unit = systemd::render_unit(&paths).unwrap();
+    prepare_unit(&service, &paths, &file, &unit).await.unwrap();
+    start_owned(&service, &file, &unit).await.unwrap();
+    wait_ready(&service, &paths, &file, &unit, &p1.expected_version)
+        .await
+        .unwrap();
+    println!(
+        "Actual 0.1.0 started, PID {}",
+        service.inspect().await.unwrap().pid
+    );
+    let config = paths.config_file();
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let config_bytes = b"schema_version = 1\nlog_level = 'info'\nipc_timeout_ms = 3000\n";
+    fs::write(&config, config_bytes).unwrap();
+    let updated = activate_with_service(
+        &paths,
+        &install,
+        &p2,
+        ActivationOperation::Update(&b2),
+        &service,
+    )
+    .await
+    .unwrap();
+    assert!(updated.ready);
+    assert_eq!(updated.version, "0.1.1");
+    println!(
+        "Actual update 0.1.1 ready, PID {}",
+        service.inspect().await.unwrap().pid
+    );
+    let failed = activate_with_service(
+        &paths,
+        &install,
+        &pbad,
+        ActivationOperation::Update(&bad),
+        &service,
+    )
+    .await;
+    assert!(
+        matches!(failed, Err(InstallError::ActivationRolledBack)),
+        "{failed:?}"
+    );
+    assert_eq!(active_version(&install).unwrap(), p2.expected_version);
+    println!(
+        "Actual failed startup restored 0.1.1, PID {}",
+        service.inspect().await.unwrap().pid
+    );
+    let rollback = activate_with_service(
+        &paths,
+        &install,
+        &p2,
+        ActivationOperation::Rollback(p1.expected_version.clone()),
+        &service,
+    )
+    .await
+    .unwrap();
+    assert!(rollback.ready);
+    assert_eq!(rollback.version, "0.1.0");
+    // Spawn the actual activation action in another process and kill it after the
+    // fsynced pointer switch, while it still owns the install lock.
+    let marker = root.path().join("crash-boundary");
+    let mut child = tokio::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "actions::lifecycle_acceptance::crash_child",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env(
+            "ROXI_TEST_CRASH_HOME",
+            paths.bin_dir().parent().unwrap().parent().unwrap(),
+        )
+        .env(
+            "ROXI_TEST_CRASH_RUNTIME",
+            paths.runtime_dir().unwrap().parent().unwrap(),
+        )
+        .env("ROXI_TEST_CRASH_UNIT", file.file_name().unwrap())
+        .env("ROXI_TEST_CRASH_FILE", &file)
+        .env("ROXI_TEST_CRASH_BUNDLE", &b2)
+        .env("ROXI_TEST_CRASH_KEY", hex::encode(p2.public_key))
+        .env("ROXI_TEST_CRASH_MARKER", &marker)
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        while !marker.exists() {
+            assert!(
+                child.try_wait().unwrap().is_none(),
+                "crash child exited early"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(active_version(&install).unwrap(), p2.expected_version);
+    assert!(matches!(
+        adapters::InstallLock::acquire(&install.data.join("install.lock")),
+        Err(InstallError::Busy)
+    ));
+    child.start_kill().unwrap();
+    use std::os::unix::process::ExitStatusExt;
+    assert_eq!(child.wait().await.unwrap().signal(), Some(9));
+    assert!(adapters::pending_activation(&install.data).unwrap());
+    println!("Actual SIGKILL at durable pointer-switch boundary; lock released");
+    let recovered = recover_with_service(&paths, &install, &p2, &service)
+        .await
+        .unwrap();
+    assert!(recovered.ready);
+    assert_eq!(recovered.version.as_deref(), Some("0.1.0"));
+    assert!(!adapters::pending_activation(&install.data).unwrap());
+    println!("Interrupted pointer-switch recovery restored 0.1.0");
+    stop_owned(&service, &file, &unit).await.unwrap();
+    let active = install.data.join("versions/0.1.0/roxiproxy");
+    fs::write(&active, b"broken").unwrap();
+    fs::remove_file(install.bin.join("roxiproxy")).unwrap();
+    let repaired = activate_with_service(
+        &paths,
+        &install,
+        &p1,
+        ActivationOperation::Repair(&b1),
+        &service,
+    )
+    .await
+    .unwrap();
+    assert!(repaired.ready);
+    assert_eq!(
+        fs::read(repaired.quarantine.unwrap().join("roxiproxy")).unwrap(),
+        b"broken"
+    );
+    assert_eq!(fs::read(&config).unwrap(), config_bytes);
+    assert!(!adapters::pending_activation(&install.data).unwrap());
+    println!("Actual repair restored 0.1.0, preserved quarantine and configuration");
+    stop_owned(&service, &file, &unit).await.unwrap();
+    assert!(!paths.socket_file().unwrap().exists());
+}
+
+#[tokio::test]
+#[ignore = "child process for explicitly invoked isolated lifecycle acceptance"]
+async fn crash_child() {
+    let get =
+        |name| PathBuf::from(std::env::var_os(name).expect("isolated crash child parameters"));
+    let paths = AppPaths::from_environment(XdgEnvironment {
+        home: Some(get("ROXI_TEST_CRASH_HOME")),
+        runtime_dir: Some(get("ROXI_TEST_CRASH_RUNTIME")),
+        ..Default::default()
+    })
+    .unwrap();
+    let install = InstallPaths {
+        data: paths.data_dir().into(),
+        bin: paths.bin_dir().into(),
+        external_bins: vec![],
+    };
+    let name = std::env::var("ROXI_TEST_CRASH_UNIT").unwrap();
+    let service = ServiceTarget::test(name, get("ROXI_TEST_CRASH_FILE"))
+        .with_crash_boundary(get("ROXI_TEST_CRASH_MARKER"));
+    let policy = TrustPolicy {
+        public_key: hex::decode(std::env::var("ROXI_TEST_CRASH_KEY").unwrap())
+            .unwrap()
+            .try_into()
+            .unwrap(),
+        expected_version: "0.1.1".parse().unwrap(),
+        expected_target: "linux-x86_64".into(),
+        ipc_min: 1,
+        ipc_max: 2,
+    };
+    let bundle = get("ROXI_TEST_CRASH_BUNDLE");
+    let result = activate_with_service(
+        &paths,
+        &install,
+        &policy,
+        ActivationOperation::Update(&bundle),
+        &service,
+    )
+    .await;
+    panic!("crash boundary unexpectedly returned: {result:?}");
+}

@@ -10,6 +10,10 @@ pub struct BootstrapArgs {
 #[derive(Subcommand)]
 pub enum BootstrapCommand {
     Status,
+    Recover {
+        #[arg(long)]
+        consent: bool,
+    },
     Update {
         #[arg(long)]
         bundle: PathBuf,

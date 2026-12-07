@@ -6,3 +6,5 @@ mod service_report;
 pub use service_report::{ServiceOperation, ServiceReport};
 mod activation_report;
 pub use activation_report::ActivationReport;
+mod recovery_report;
+pub use recovery_report::RecoveryReport;

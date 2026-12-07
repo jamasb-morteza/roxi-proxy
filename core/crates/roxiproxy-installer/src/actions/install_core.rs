@@ -29,6 +29,7 @@ pub fn install_core(
     }
     ensure_directory(&paths.data)?;
     let _lock = InstallLock::acquire(&paths.data.join("install.lock"))?;
+    crate::adapters::require_no_activation(&paths.data)?;
     ensure_directory(&paths.bin)?;
     let versions = paths.data.join("versions");
     ensure_directory(&versions)?;

@@ -8,3 +8,5 @@ pub use managed_release::{
 };
 
 pub use managed_release::check_entrypoints;
+mod activation_intent;
+pub use activation_intent::{ActivationIntent, ActivationKind};

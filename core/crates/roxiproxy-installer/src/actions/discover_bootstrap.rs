@@ -17,6 +17,12 @@ pub async fn discover_bootstrap(
     paths: &AppPaths,
     install: &InstallPaths,
 ) -> Result<BootstrapReport, InstallError> {
+    if crate::adapters::pending_activation(&install.data)? {
+        return Ok(BootstrapReport::new(
+            BootstrapState::RecoveryRequired,
+            Some("RECOVERY_REQUIRED"),
+        ));
+    }
     let config = load_config(&paths.config_file())?;
     match inspect_runtime(paths) {
         RuntimeInspection::Socket(socket) => {

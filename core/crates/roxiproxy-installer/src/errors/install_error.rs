@@ -2,6 +2,10 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum InstallError {
+    #[error("an interrupted activation requires explicit recovery")]
+    RecoveryRequired,
+    #[error("activation journal is invalid or does not match the trusted installation")]
+    InvalidJournal,
     #[error("systemd user manager is unavailable or command failed")]
     ServiceCommand,
     #[error("service unit is not owned by RoxiProxy or contains overrides")]
@@ -52,6 +56,8 @@ pub enum InstallError {
 impl InstallError {
     pub fn code(&self) -> &'static str {
         match self {
+            Self::RecoveryRequired => "RECOVERY_REQUIRED",
+            Self::InvalidJournal => "INVALID_JOURNAL",
             Self::ServiceConflict => "SERVICE_CONFLICT",
             Self::ActivationRolledBack => "ACTIVATION_ROLLED_BACK",
             Self::RollbackFailed => "ROLLBACK_FAILED",

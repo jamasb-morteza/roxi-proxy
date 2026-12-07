@@ -4,6 +4,7 @@ use serde::Serialize;
 #[serde(rename_all = "snake_case")]
 pub enum BootstrapState {
     Ready,
+    RecoveryRequired,
     InstalledUnverified,
     Missing,
     Conflict,

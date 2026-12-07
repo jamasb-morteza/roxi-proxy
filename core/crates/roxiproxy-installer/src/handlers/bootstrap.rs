@@ -4,7 +4,7 @@ use roxiproxy_core::paths::AppPaths;
 use roxiproxy_installer::{
     actions::{
         ActivationOperation, activate_version, bootstrap_install_with_progress, discover_bootstrap,
-        manage_service,
+        manage_service, recover_activation,
     },
     dto::ServiceOperation,
     errors::InstallError,
@@ -48,6 +48,15 @@ async fn execute(args: BootstrapArgs) -> Result<serde_json::Value, InstallError>
             manage_service(&paths, &install, &policy, operation, consent)
                 .await
                 .map(|report| serde_json::json!(report))
+        }
+        BootstrapCommand::Recover { consent } => {
+            if !consent {
+                return Err(InstallError::ConsentRequired);
+            }
+            let policy = BootstrapPolicy::compiled()?;
+            Ok(serde_json::json!(
+                recover_activation(&paths, &install, &policy.trust).await?
+            ))
         }
         BootstrapCommand::Status => {
             let mut report = discover_bootstrap(&paths, &install).await?;

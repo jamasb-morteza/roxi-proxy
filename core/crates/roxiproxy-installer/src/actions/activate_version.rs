@@ -1,3 +1,4 @@
+use super::lifecycle_service::{prepare_unit, start_owned, stop_owned, wait_ready};
 use crate::{
     adapters::{
         InstallLock, create_link, ensure_directory, repair_version, stage_version, switch_current,
@@ -33,8 +34,32 @@ pub async fn activate_version(
     if install.data != paths.data_dir() || install.bin != paths.bin_dir() {
         return Err(InstallError::InvalidPaths);
     }
+    activate_with_service(
+        paths,
+        install,
+        trust,
+        operation,
+        &systemd::ServiceTarget::production(),
+    )
+    .await
+}
+
+pub(super) async fn activate_with_service(
+    paths: &AppPaths,
+    install: &InstallPaths,
+    trust: &TrustPolicy,
+    operation: ActivationOperation<'_>,
+    service: &systemd::ServiceTarget,
+) -> Result<ActivationReport, InstallError> {
+    if rustix::process::geteuid().is_root() {
+        return Err(InstallError::RootForbidden);
+    }
+    if install.data != paths.data_dir() || install.bin != paths.bin_dir() {
+        return Err(InstallError::InvalidPaths);
+    }
     ensure_directory(&install.data)?;
     let _lock = InstallLock::acquire(&install.data.join("install.lock"))?;
+    crate::adapters::require_no_activation(&install.data)?;
     let versions = install.data.join("versions");
     ensure_directory(&versions)?;
     ensure_directory(&install.bin)?;
@@ -68,7 +93,7 @@ pub async fn activate_version(
             )
         }
     };
-    let file = paths.user_service_file();
+    let file = service.file(paths);
     let unit = systemd::render_unit(paths)?;
     // A repair may recreate missing managed links but never replace foreign entries.
     if repair {
@@ -78,8 +103,27 @@ pub async fn activate_version(
         verify_managed_version(install, trust, &old)?;
         stage_version(&versions, &versions.join(next.to_string()), &release)?;
     }
-    prepare_unit(paths, &file, &unit).await?;
-    stop_owned(&file, &unit).await?;
+    if repair {
+        stage_version(
+            &versions,
+            &versions.join(crate::adapters::REPAIR_PAYLOAD),
+            &release,
+        )?;
+    }
+    prepare_unit(service, paths, &file, &unit).await?;
+    let intent = crate::models::ActivationIntent {
+        schema_version: 1,
+        kind: if repair {
+            crate::models::ActivationKind::Repair
+        } else {
+            crate::models::ActivationKind::Switch
+        },
+        previous: old.to_string(),
+        target: next.to_string(),
+        key_id: trust.key_id(),
+    };
+    crate::adapters::write_intent(&install.data, &intent)?;
+    stop_owned(service, &file, &unit).await?;
     if repair {
         let quarantine = repair_version(&versions, &release)?;
         for name in ["roxiproxy", "roxiproxy-daemon"] {
@@ -91,15 +135,17 @@ pub async fn activate_version(
         sync_dir(&install.bin)?;
         verify_entrypoints(install)?;
         let started = async {
-            start_owned(&file, &unit).await?;
-            wait_ready(paths, &file, &unit, &next).await
+            start_owned(service, &file, &unit).await?;
+            wait_ready(service, paths, &file, &unit, &next).await
         }
         .await;
         if let Err(e) = started {
-            let _ = stop_owned(&file, &unit).await;
+            let _ = stop_owned(service, &file, &unit).await;
             return Err(e);
         }
-        systemd::enable_service().await?;
+        service.enable().await?;
+        crate::adapters::clear_intent(&install.data, &intent)?;
+        crate::adapters::cleanup_repair_payload(&versions, &release)?;
         return Ok(ActivationReport {
             state,
             previous_version: old.to_string(),
@@ -112,14 +158,21 @@ pub async fn activate_version(
     let to = version_target(&next);
     let activation = async {
         switch_current(&install.data, &from, &to)?;
-        start_owned(&file, &unit).await?;
-        wait_ready(paths, &file, &unit, &next).await?;
+        #[cfg(test)]
+        service.after_switch().await?;
+        start_owned(service, &file, &unit).await?;
+        wait_ready(service, paths, &file, &unit, &next).await?;
+        service.enable().await?;
         Ok::<_, InstallError>(())
     }
     .await;
-    if activation.is_err() {
+    if let Err(_activation_error) = activation {
+        #[cfg(test)]
+        eprintln!("activation error: {_activation_error:?}");
         // Never switch under an unconfirmed running service; report rollback failure.
-        if stop_owned(&file, &unit).await.is_err() {
+        if let Err(_stop_error) = stop_owned(service, &file, &unit).await {
+            #[cfg(test)]
+            eprintln!("rollback stop error: {_stop_error:?}");
             return Err(InstallError::RollbackFailed);
         }
         let restored = async {
@@ -128,17 +181,22 @@ pub async fn activate_version(
             } else if !verify_link(&install.data.join("current"), &from)? {
                 return Err(InstallError::RollbackFailed);
             }
-            start_owned(&file, &unit).await?;
-            wait_ready(paths, &file, &unit, &old).await
+            start_owned(service, &file, &unit).await?;
+            wait_ready(service, paths, &file, &unit, &old).await
         }
         .await;
+        #[cfg(test)]
+        eprintln!("restoration result: {restored:?}");
+        if restored.is_ok() {
+            crate::adapters::clear_intent(&install.data, &intent)?;
+        }
         return Err(if restored.is_ok() {
             InstallError::ActivationRolledBack
         } else {
             InstallError::RollbackFailed
         });
     }
-    systemd::enable_service().await?;
+    crate::adapters::clear_intent(&install.data, &intent)?;
     Ok(ActivationReport {
         state,
         previous_version: old.to_string(),
@@ -146,92 +204,4 @@ pub async fn activate_version(
         ready: true,
         quarantine: None,
     })
-}
-
-async fn prepare_unit(paths: &AppPaths, file: &Path, unit: &str) -> Result<(), InstallError> {
-    use roxiproxy_ipc::{
-        adapters::{RuntimeInspection, inspect_runtime, probe, probe_service},
-        errors::IpcError,
-    };
-    use std::{io::ErrorKind, time::Duration};
-    let exists = systemd::unit_matches(file, unit)?;
-    let mut state = systemd::inspect_service().await?;
-    if exists {
-        if state.absent() {
-            systemd::reload_manager().await?;
-            state = systemd::inspect_service().await?;
-        }
-        state.require_owned(file)?;
-    } else if !state.absent() {
-        return Err(InstallError::ServiceConflict);
-    }
-    match inspect_runtime(paths) {
-        RuntimeInspection::NoSocket => (),
-        RuntimeInspection::Socket(socket) if state.pid == 0 => {
-            match probe(&socket, Duration::from_millis(500)).await {
-                Err(IpcError::Io(e))
-                    if matches!(e.kind(), ErrorKind::ConnectionRefused | ErrorKind::NotFound) => {}
-                _ => return Err(InstallError::ServiceConflict),
-            }
-        }
-        RuntimeInspection::Socket(socket) => {
-            probe_service(&socket, Duration::from_millis(1000), state.pid)
-                .await
-                .map_err(|_| InstallError::ServiceConflict)?;
-        }
-        _ => return Err(InstallError::ServiceConflict),
-    }
-    if !exists {
-        systemd::create_unit(file, unit)?;
-        systemd::reload_manager().await?;
-    }
-    require_owned(file, unit).await
-}
-
-async fn require_owned(file: &Path, unit: &str) -> Result<(), InstallError> {
-    if !systemd::unit_matches(file, unit)? {
-        return Err(InstallError::ServiceConflict);
-    }
-    systemd::inspect_service().await?.require_owned(file)
-}
-async fn stop_owned(file: &Path, unit: &str) -> Result<(), InstallError> {
-    require_owned(file, unit).await?;
-    systemd::stop_service().await?;
-    let state = systemd::inspect_service().await?;
-    state.require_owned(file)?;
-    if state.pid != 0 || state.active != "inactive" {
-        return Err(InstallError::ServiceNotReady);
-    }
-    Ok(())
-}
-async fn start_owned(file: &Path, unit: &str) -> Result<(), InstallError> {
-    require_owned(file, unit).await?;
-    systemd::start_service().await
-}
-async fn wait_ready(
-    paths: &AppPaths,
-    file: &Path,
-    unit: &str,
-    version: &semver::Version,
-) -> Result<(), InstallError> {
-    use roxiproxy_ipc::adapters::{RuntimeInspection, inspect_runtime, probe_service};
-    use std::time::Duration;
-    tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            require_owned(file, unit).await?;
-            let state = systemd::inspect_service().await?;
-            if state.active == "active"
-                && state.pid != 0
-                && let RuntimeInspection::Socket(socket) = inspect_runtime(paths)
-                && let Ok(peer) =
-                    probe_service(&socket, Duration::from_millis(500), state.pid).await
-                && peer.core_version == version.to_string()
-            {
-                return Ok(());
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-    })
-    .await
-    .map_err(|_| InstallError::ServiceNotReady)?
 }

@@ -40,6 +40,7 @@ pub async fn manage_service(
     }
     ensure_directory(&install.data)?;
     let _lock = InstallLock::acquire(&install.data.join("install.lock"))?;
+    crate::adapters::require_no_activation(&install.data)?;
     if !verify_link(&current, &target)? {
         return Err(InstallError::ManagedReleaseInvalid);
     }

@@ -8,3 +8,10 @@ mod manage_service;
 pub use manage_service::manage_service;
 mod activate_version;
 pub use activate_version::{ActivationOperation, activate_version};
+
+mod lifecycle_service;
+mod recover_activation;
+pub use recover_activation::recover_activation;
+
+#[cfg(test)]
+mod lifecycle_acceptance;

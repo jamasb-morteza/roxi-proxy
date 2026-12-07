@@ -742,3 +742,172 @@ async fn lifecycle_rejects_downgrade_and_wrong_repair_before_systemd() {
     ));
     assert!(!paths.user_service_file().exists());
 }
+
+#[test]
+fn activation_journal_is_private_durable_and_create_only() {
+    use roxiproxy_installer::{
+        adapters::{clear_intent, read_intent, write_intent},
+        models::{ActivationIntent, ActivationKind},
+    };
+    let f = Fixture::new();
+    let release = f.release("0.1.0");
+    f.install(&release);
+    let intent = ActivationIntent {
+        schema_version: 1,
+        kind: ActivationKind::Switch,
+        previous: "0.1.0".into(),
+        target: "0.2.0".into(),
+        key_id: "ab".repeat(32),
+    };
+    write_intent(&f.paths.data, &intent).unwrap();
+    assert_eq!(read_intent(&f.paths.data).unwrap(), Some(intent.clone()));
+    assert_eq!(
+        fs::metadata(f.paths.data.join("activation.json"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+    assert!(matches!(
+        write_intent(&f.paths.data, &intent),
+        Err(InstallError::RecoveryRequired)
+    ));
+    let mut other = intent.clone();
+    other.target = "0.3.0".into();
+    assert!(matches!(
+        clear_intent(&f.paths.data, &other),
+        Err(InstallError::InvalidJournal)
+    ));
+    assert!(matches!(
+        install_core(&f.paths, &release),
+        Err(InstallError::RecoveryRequired)
+    ));
+    clear_intent(&f.paths.data, &intent).unwrap();
+    assert!(read_intent(&f.paths.data).unwrap().is_none());
+}
+
+#[test]
+fn activation_journal_rejects_bad_schema_path_and_symlink() {
+    use roxiproxy_installer::{
+        adapters::{read_intent, write_intent},
+        models::{ActivationIntent, ActivationKind},
+    };
+    let f = Fixture::new();
+    let release = f.release("0.1.0");
+    f.install(&release);
+    let mut intent = ActivationIntent {
+        schema_version: 2,
+        kind: ActivationKind::Switch,
+        previous: "0.1.0".into(),
+        target: "0.2.0".into(),
+        key_id: "ab".repeat(32),
+    };
+    assert!(matches!(
+        write_intent(&f.paths.data, &intent),
+        Err(InstallError::InvalidJournal)
+    ));
+    intent.schema_version = 1;
+    intent.target = "../0.2.0".into();
+    assert!(matches!(
+        write_intent(&f.paths.data, &intent),
+        Err(InstallError::InvalidJournal)
+    ));
+    symlink(
+        f.payload.join("release.json"),
+        f.paths.data.join("activation.json"),
+    )
+    .unwrap();
+    assert!(matches!(
+        read_intent(&f.paths.data),
+        Err(InstallError::InvalidJournal)
+    ));
+}
+
+#[tokio::test]
+async fn bootstrap_reports_pending_even_when_version_exists() {
+    use roxiproxy_installer::{
+        actions::discover_bootstrap,
+        adapters::write_intent,
+        dto::BootstrapState,
+        models::{ActivationIntent, ActivationKind},
+    };
+    let f = Fixture::new();
+    let release = f.release("0.1.0");
+    f.install(&release);
+    let (paths, _) = bootstrap_fixture(&f);
+    write_intent(
+        &f.paths.data,
+        &ActivationIntent {
+            schema_version: 1,
+            kind: ActivationKind::Switch,
+            previous: "0.1.0".into(),
+            target: "0.2.0".into(),
+            key_id: "ab".repeat(32),
+        },
+    )
+    .unwrap();
+    let result = discover_bootstrap(&paths, &f.paths).await.unwrap();
+    assert_eq!(result.state, BootstrapState::RecoveryRequired);
+    assert!(!result.can_install);
+}
+
+#[test]
+fn orphan_cleanup_only_removes_recognized_safe_scratch() {
+    use roxiproxy_installer::adapters::clean_orphans;
+    let f = Fixture::new();
+    let release = f.release("0.1.0");
+    f.install(&release);
+    let versions = f.paths.data.join("versions");
+    let scratch = versions.join(".stage-Abc123");
+    fs::create_dir(&scratch).unwrap();
+    fs::set_permissions(&scratch, fs::Permissions::from_mode(0o700)).unwrap();
+    let file = scratch.join("release.json");
+    fs::write(&file, b"partial").unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+    let unsafe_dir = versions.join(".stage-Abc124");
+    fs::create_dir(&unsafe_dir).unwrap();
+    fs::set_permissions(&unsafe_dir, fs::Permissions::from_mode(0o700)).unwrap();
+    symlink(f.version().join("roxiproxy"), unsafe_dir.join("roxiproxy")).unwrap();
+    let unknown = versions.join(".stage-Abc125");
+    fs::create_dir(&unknown).unwrap();
+    fs::set_permissions(&unknown, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(unknown.join("user-file"), b"keep").unwrap();
+    let quarantine = versions.join(".repair-Abc123");
+    fs::create_dir(&quarantine).unwrap();
+    assert_eq!(clean_orphans(&f.paths.data).unwrap(), (1, 2));
+    assert!(!scratch.exists());
+    assert!(unsafe_dir.exists() && unknown.exists() && quarantine.exists() && f.version().exists());
+}
+
+#[tokio::test]
+async fn recovery_rejects_foreign_key_before_service_access() {
+    use roxiproxy_installer::{
+        actions::recover_activation,
+        adapters::write_intent,
+        models::{ActivationIntent, ActivationKind},
+    };
+    let f = Fixture::new();
+    let (paths, policy) = bootstrap_fixture(&f);
+    let install = roxiproxy_installer::models::InstallPaths {
+        data: paths.data_dir().into(),
+        bin: paths.bin_dir().into(),
+        external_bins: vec![],
+    };
+    let release = f.release("0.1.0");
+    install_core(&install, &release).unwrap();
+    let intent = ActivationIntent {
+        schema_version: 1,
+        kind: ActivationKind::Switch,
+        previous: "0.1.0".into(),
+        target: "0.2.0".into(),
+        key_id: "00".repeat(32),
+    };
+    write_intent(&install.data, &intent).unwrap();
+    assert!(matches!(
+        recover_activation(&paths, &install, &policy.trust).await,
+        Err(InstallError::InvalidJournal)
+    ));
+    assert!(install.data.join("activation.json").exists());
+    assert!(!paths.user_service_file().exists());
+}
