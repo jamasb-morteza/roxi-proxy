@@ -7,4 +7,4 @@ pub use inspect_engines::inspect_engines;
 #[cfg(target_os = "linux")]
 mod probe_native;
 #[cfg(target_os = "linux")]
-pub use probe_native::probe_native;
+pub use probe_native::{probe_native, probe_native_with_connector};

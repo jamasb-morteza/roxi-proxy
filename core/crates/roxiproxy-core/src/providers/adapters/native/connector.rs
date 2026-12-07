@@ -26,6 +26,22 @@ impl NativeConnector {
     pub(super) fn with_tls(tls: Arc<ClientConfig>) -> Self {
         Self { tls }
     }
+    /// QA-only explicit CA injection; retains normal TLS chain and hostname
+    /// verification. No environment, profile or IPC trust override.
+    #[cfg(feature = "qa-fixtures")]
+    pub fn with_qa_root_certificate(der: Vec<u8>) -> Result<Self, ProviderError> {
+        let mut roots = rustls::RootCertStore::empty();
+        roots
+            .add(rustls::pki_types::CertificateDer::from(der))
+            .map_err(|_| ProviderError::TlsVerification)?;
+        let tls =
+            ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+                .with_safe_default_protocol_versions()
+                .map_err(|_| ProviderError::TlsVerification)?
+                .with_root_certificates(roots)
+                .with_no_client_auth();
+        Ok(Self { tls: Arc::new(tls) })
+    }
     pub fn validate(
         profile: &Profile,
         credential: Option<&Credential>,

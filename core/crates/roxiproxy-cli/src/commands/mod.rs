@@ -74,6 +74,12 @@ pub enum Command {
         #[arg(long)]
         consent: bool,
     },
+    /// Manage scoped native diagnostic sessions (not app-facing proxy routing).
+    #[cfg(target_os = "linux")]
+    NativeDiagnostic {
+        #[command(subcommand)]
+        command: NativeDiagnosticCommand,
+    },
     /// List actual daemon-owned engine instances (IPC v3).
     #[cfg(target_os = "linux")]
     Instances,
@@ -99,4 +105,46 @@ pub enum ConfigCommand {
     Show,
     Validate,
     Init,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Subcommand)]
+pub enum NativeDiagnosticCommand {
+    List,
+    Start {
+        instance_id: String,
+        #[arg(long)]
+        profile_id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        host: String,
+        #[arg(long, default_value_t = 443)]
+        port: u16,
+        #[arg(long)]
+        consent: bool,
+    },
+    Probe {
+        #[command(flatten)]
+        identity: DiagnosticIdentityArgs,
+        #[arg(long)]
+        consent: bool,
+    },
+    Stop {
+        #[command(flatten)]
+        identity: DiagnosticIdentityArgs,
+        #[arg(long)]
+        consent: bool,
+    },
+}
+#[cfg(target_os = "linux")]
+#[derive(Debug, clap::Args)]
+pub struct DiagnosticIdentityArgs {
+    pub instance_id: String,
+    #[arg(long)]
+    pub incarnation: String,
+    #[arg(long)]
+    pub profile_id: String,
+    #[arg(long)]
+    pub revision: u64,
 }

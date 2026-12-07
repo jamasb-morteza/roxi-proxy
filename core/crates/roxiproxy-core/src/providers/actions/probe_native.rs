@@ -15,11 +15,32 @@ pub async fn probe_native(
     deadline: Duration,
     consent: bool,
 ) -> Result<NativeProbeReport, ProviderError> {
+    probe_native_with_connector(
+        &NativeConnector::new(),
+        profile,
+        credential,
+        destination,
+        deadline,
+        consent,
+    )
+    .await
+}
+
+/// Shared trusted in-process implementation; ordinary callers use public
+/// WebPKI roots via probe_native. No trust parameters are accepted on IPC.
+pub async fn probe_native_with_connector(
+    connector: &NativeConnector,
+    profile: &Profile,
+    credential: Option<&Credential>,
+    destination: &Destination,
+    deadline: Duration,
+    consent: bool,
+) -> Result<NativeProbeReport, ProviderError> {
     if !consent {
         return Err(ProviderError::ConsentRequired);
     }
     let start = Instant::now();
-    let status = NativeConnector::new()
+    let status = connector
         .https_status(profile, credential, destination, deadline)
         .await?;
     Ok(NativeProbeReport {

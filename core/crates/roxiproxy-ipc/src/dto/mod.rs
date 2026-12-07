@@ -12,3 +12,7 @@ mod profile_inventory;
 pub use profile_inventory::{PROFILE_PAGE_LIMIT, ProfilePage, SavedProfileInfo};
 mod connection;
 pub use connection::{ConnectionIdentity, ConnectionInfo};
+mod native_diagnostic;
+pub use native_diagnostic::{
+    DiagnosticHealth, DiagnosticTarget, NativeDiagnosticInfo, StartNativeDiagnostic,
+};

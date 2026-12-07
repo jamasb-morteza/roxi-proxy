@@ -567,3 +567,254 @@ async fn real_daemon_v5_empty_inventory_and_exact_stop_validation() {
     daemon.signal("-TERM");
     assert!(daemon.wait().success());
 }
+
+#[tokio::test]
+async fn real_daemon_native_diagnostics_start_probe_stop_and_reuse() {
+    use roxiproxy_core::providers::{
+        contracts::ProfileRepository,
+        models::{Credential, EngineId, ProfileSpec, Protocol, Security, Transport},
+        repositories::SqliteProfiles,
+    };
+    use roxiproxy_ipc::{
+        adapters::{
+            list_connections, list_native_diagnostics, probe_native_diagnostic,
+            start_native_diagnostic, stop_native_diagnostic,
+        },
+        dto::{DiagnosticHealth, DiagnosticTarget, RemoteErrorCode, Reply, StartNativeDiagnostic},
+    };
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+        time::{sleep, timeout},
+    };
+    let f = Fixture::new();
+    let upstream = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = upstream.local_addr().unwrap();
+    // A real private upstream fixture, deliberately refuses the authenticated
+    // CONNECT after verifying exact destination and credentials.
+    let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let dest = target.local_addr().unwrap();
+    let data = f.home.join(".local/share/roxiproxy");
+    let mut repo = SqliteProfiles::open(&data).unwrap();
+    let secret = Credential::new(br#"{"username":"qa","password":"fixture"}"#.to_vec()).unwrap();
+    let spec = ProfileSpec {
+        label: "local QA".into(),
+        engine: EngineId::Native,
+        protocol: Protocol::Http,
+        host: "127.0.0.1".into(),
+        port: addr.port(),
+        transport: Transport::Tcp,
+        security: Security::None,
+    };
+    let saved = repo.create(&spec, Some(&secret)).unwrap();
+    drop(repo);
+    let db = data.join("profiles/profiles.sqlite3");
+    let bytes = fs::read(&db).unwrap();
+    let mut daemon = f.spawn();
+    daemon.ready(&f.socket()).await;
+    assert!(
+        list_native_diagnostics(&f.socket(), WAIT)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let request = StartNativeDiagnostic {
+        instance_id: "00000000000000000000000000000001".into(),
+        profile_id: saved.id.as_str().into(),
+        revision: 1,
+        target: DiagnosticTarget {
+            host: "127.0.0.1".into(),
+            port: dest.port(),
+        },
+    };
+    // Wire-level consent refusal (client checks alone are not sufficient).
+    for (version, consent, expected) in [
+        (6, false, RemoteErrorCode::ConsentRequired),
+        (5, true, RemoteErrorCode::InvalidRequest),
+    ] {
+        let mut stream = UnixStream::connect(f.socket()).await.unwrap();
+        write_frame(
+            &mut stream,
+            &Request {
+                id: 1,
+                version: 0,
+                body: Method::Hello {
+                    min_version: version,
+                    max_version: version,
+                },
+            },
+            WAIT,
+        )
+        .await
+        .unwrap();
+        let reply: Response = read_frame(&mut stream, WAIT).await.unwrap();
+        assert!(matches!(reply.body,Reply::Hello{version:v,..} if v==version));
+        write_frame(
+            &mut stream,
+            &Request {
+                id: 2,
+                version,
+                body: Method::StartNativeDiagnostic {
+                    request: request.clone(),
+                    consent,
+                },
+            },
+            WAIT,
+        )
+        .await
+        .unwrap();
+        let reply: Response = read_frame(&mut stream, WAIT).await.unwrap();
+        assert_eq!(reply.body, Reply::Error { code: expected });
+    }
+    let mut stale = request.clone();
+    stale.revision = 2;
+    assert!(matches!(
+        start_native_diagnostic(&f.socket(), WAIT, &stale, true).await,
+        Err(IpcError::Remote(
+            RemoteErrorCode::DiagnosticProfileUnavailable
+        ))
+    ));
+    let first = start_native_diagnostic(&f.socket(), WAIT, &request, true)
+        .await
+        .unwrap();
+    assert!(first.listener_observed && !first.route_authorized);
+    assert_eq!(first.health, DiagnosticHealth::Unchecked);
+    assert_eq!(first.target, Some(request.target.clone()));
+    assert!(
+        timeout(Duration::from_millis(100), upstream.accept())
+            .await
+            .is_err(),
+        "Start must not probe automatically"
+    );
+    assert!(matches!(
+        start_native_diagnostic(&f.socket(), WAIT, &request, true).await,
+        Err(IpcError::Remote(RemoteErrorCode::DiagnosticDuplicate))
+    ));
+    let raw = serde_json::to_string(&first).unwrap();
+    assert!(
+        !raw.contains("credential")
+            && !raw.contains("password")
+            && !raw.contains("endpoint")
+            && !raw.contains("fixture")
+    );
+    assert!(
+        list_connections(&f.socket(), WAIT)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    assert!(matches!(
+        probe_native_diagnostic(&f.socket(), WAIT, &first.identity, false).await,
+        Err(IpcError::Remote(RemoteErrorCode::ConsentRequired))
+    ));
+    probe_native_diagnostic(&f.socket(), WAIT, &first.identity, true)
+        .await
+        .unwrap();
+    let (mut stream, _) = timeout(WAIT, upstream.accept()).await.unwrap().unwrap();
+    let mut header = Vec::new();
+    timeout(WAIT, async {
+        while !header.ends_with(b"\r\n\r\n") {
+            assert!(header.len() < 8192);
+            header.push(stream.read_u8().await.unwrap());
+        }
+    })
+    .await
+    .unwrap();
+    let header = String::from_utf8(header).unwrap();
+    assert!(header.starts_with(&format!("CONNECT {dest} HTTP/1.1\r\n")));
+    assert!(header.contains("Proxy-Authorization: Basic cWE6Zml4dHVyZQ==\r\n"));
+    let checking = list_native_diagnostics(&f.socket(), WAIT).await.unwrap();
+    assert_eq!(checking[0].health, DiagnosticHealth::Checking);
+    assert!(!checking[0].route_authorized);
+    assert!(matches!(
+        probe_native_diagnostic(&f.socket(), WAIT, &first.identity, true).await,
+        Err(IpcError::Remote(RemoteErrorCode::DiagnosticBusy))
+    ));
+    stream
+        .write_all(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n")
+        .await
+        .unwrap();
+    drop(stream);
+    let until = Instant::now() + WAIT;
+    loop {
+        let rows = list_native_diagnostics(&f.socket(), WAIT).await.unwrap();
+        if rows[0].health == DiagnosticHealth::Failed {
+            assert_eq!(rows[0].error_code.as_deref(), Some("PROXY_REJECTED"));
+            assert!(rows[0].age_ms.is_some());
+            assert!(!rows[0].route_authorized);
+            break;
+        }
+        assert!(Instant::now() < until);
+        sleep(Duration::from_millis(10)).await;
+    }
+    assert!(
+        timeout(Duration::from_millis(100), target.accept())
+            .await
+            .is_err(),
+        "No direct fallback"
+    );
+    stop_native_diagnostic(&f.socket(), WAIT, &first.identity, true)
+        .await
+        .unwrap();
+    let until = Instant::now() + WAIT;
+    while !list_native_diagnostics(&f.socket(), WAIT)
+        .await
+        .unwrap()
+        .is_empty()
+    {
+        assert!(Instant::now() < until);
+        sleep(Duration::from_millis(10)).await;
+    }
+    let second = start_native_diagnostic(&f.socket(), WAIT, &request, true)
+        .await
+        .unwrap();
+    assert_ne!(second.identity.incarnation, first.identity.incarnation);
+    assert!(matches!(
+        stop_native_diagnostic(&f.socket(), WAIT, &first.identity, true).await,
+        Err(IpcError::Remote(
+            RemoteErrorCode::ConnectionIdentityMismatch
+        ))
+    ));
+    assert!(matches!(
+        probe_native_diagnostic(&f.socket(), WAIT, &first.identity, true).await,
+        Err(IpcError::Remote(
+            RemoteErrorCode::ConnectionIdentityMismatch
+        ))
+    ));
+    // Stop during an actual in-flight upstream handshake. The task must
+    // release its resources, not later overwrite the revoked observation.
+    probe_native_diagnostic(&f.socket(), WAIT, &second.identity, true)
+        .await
+        .unwrap();
+    let (mut stalled, _) = timeout(WAIT, upstream.accept()).await.unwrap().unwrap();
+    let mut request_bytes = Vec::new();
+    timeout(WAIT, async {
+        while !request_bytes.ends_with(b"\r\n\r\n") {
+            assert!(request_bytes.len() < 8192);
+            request_bytes.push(stalled.read_u8().await.unwrap());
+        }
+    })
+    .await
+    .unwrap();
+    let rows = list_native_diagnostics(&f.socket(), WAIT).await.unwrap();
+    assert_eq!(rows[0].health, DiagnosticHealth::Checking);
+    stop_native_diagnostic(&f.socket(), WAIT, &second.identity, true)
+        .await
+        .unwrap();
+    let mut byte = [0];
+    let ended = timeout(WAIT, stalled.read(&mut byte)).await.unwrap();
+    assert!(ended.is_err() || matches!(ended, Ok(0)));
+    let until = Instant::now() + WAIT;
+    while !list_native_diagnostics(&f.socket(), WAIT)
+        .await
+        .unwrap()
+        .is_empty()
+    {
+        assert!(Instant::now() < until);
+        sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(fs::read(db).unwrap(), bytes);
+    daemon.signal("-TERM");
+    assert!(daemon.wait().success());
+}

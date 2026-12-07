@@ -498,3 +498,55 @@ async fn connection_cli_requires_consent_before_ipc() {
     );
     task.await.unwrap();
 }
+
+#[tokio::test]
+async fn native_diagnostic_cli_checks_consent_and_exact_protocol() {
+    let f = Fixture::new();
+    let id = "00000000000000000000000000000001";
+    let args = [
+        "native-diagnostic",
+        "start",
+        id,
+        "--profile-id",
+        id,
+        "--revision",
+        "1",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "443",
+    ];
+    assert_eq!(
+        f.invoke(&args, 1).await["error"]["code"],
+        "CONSENT_REQUIRED"
+    );
+    let bad = [
+        "native-diagnostic",
+        "start",
+        id,
+        "--profile-id",
+        id,
+        "--revision",
+        "1",
+        "--host",
+        "http://fixture.test",
+        "--consent",
+    ];
+    assert_eq!(
+        f.invoke(&bad, 1).await["error"]["code"],
+        "INVALID_DIAGNOSTIC_ARGUMENTS"
+    );
+    assert!(!f.runtime.join("roxiproxy").exists());
+    let listener = f.listener();
+    let task = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        serve_connection(stream, Duration::from_secs(3))
+            .await
+            .unwrap();
+    });
+    assert_eq!(
+        f.invoke(&["native-diagnostic", "list"], 1).await["error"]["code"],
+        "DIAGNOSTIC_PROTOCOL_UNSUPPORTED"
+    );
+    task.await.unwrap();
+}

@@ -68,3 +68,5 @@ and RP-04C.04B.02 remain PARTIAL.
 Subsequent stabilization fixed a deterministic flock open-description lifetime race (historical underlying code unavailable), passed 20 parallel Supervisor suites and 206 regular tests, reduced debug Daemon to 9,326,200 bytes, reran existing real Native and SSH local route fixtures, and deployed the additive native panel to the installed legacy plugin. See STABILIZATION_2026_12_07.md. Public start and persistent endpoint remain open.
 
 RP-04C.04B.02B.01 adds an internal destination-scoped authenticated loopback listener to prepared sessions, actual local HTTP upstream byte-relay acceptance, shared probe/relay budget and listener-generation HTTPS diagnostic. It does not publish an app-facing endpoint or authorize routes. See NATIVE_LISTENER.md.
+
+RP-04C.04B.02B.02 adds actual scoped listener TLS acceptance for all Native upstream protocols with disposable test CA, monotonic health observations, and IPC v6 / CLI / QML diagnostic preparation, probe and stop. App-facing route authorization remains open. See NATIVE_DIAGNOSTICS.md.

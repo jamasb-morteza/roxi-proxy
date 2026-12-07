@@ -89,3 +89,5 @@ persistent sessions with appropriate resource policy, positive exact-listener
 TLS acceptance, general route authorization/revision reconciliation,
 sing-box/Xray end-to-end acceptance and official Core signing/distribution
 remain open. RP-04C.04B.02B and RP-04C remain PARTIAL.
+
+RP-04C.04B.02B.02 adds actual scoped listener TLS acceptance for all Native upstream protocols with disposable test CA, monotonic health observations, and IPC v6 / CLI / QML diagnostic preparation, probe and stop. App-facing route authorization remains open. See NATIVE_DIAGNOSTICS.md.

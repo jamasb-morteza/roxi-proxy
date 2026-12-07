@@ -9,6 +9,7 @@ pub enum Capability {
     Instances,
     ProfileInventory,
     ConnectionLifecycle,
+    NativeDiagnostics,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,6 +26,12 @@ pub enum RemoteErrorCode {
     ProfileStoreUnavailable,
     ConnectionIdentityMismatch,
     ConsentRequired,
+    DiagnosticBusy,
+    DiagnosticNotReady,
+    DiagnosticStartFailed,
+    DiagnosticCapacity,
+    DiagnosticDuplicate,
+    DiagnosticProfileUnavailable,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,6 +51,18 @@ pub enum Reply {
         capabilities: Vec<Capability>,
     },
     Pong,
+    NativeDiagnostics {
+        sessions: Vec<super::NativeDiagnosticInfo>,
+    },
+    NativeDiagnosticStarted {
+        session: super::NativeDiagnosticInfo,
+    },
+    NativeDiagnosticProbeAccepted {
+        identity: super::ConnectionIdentity,
+    },
+    NativeDiagnosticStopAccepted {
+        identity: super::ConnectionIdentity,
+    },
     Connections {
         connections: Vec<super::ConnectionInfo>,
     },

@@ -18,6 +18,19 @@ pub enum Method {
     Ping,
     ListInstances,
     ListConnections,
+    ListNativeDiagnostics,
+    StartNativeDiagnostic {
+        request: super::StartNativeDiagnostic,
+        consent: bool,
+    },
+    ProbeNativeDiagnostic {
+        identity: super::ConnectionIdentity,
+        consent: bool,
+    },
+    StopNativeDiagnostic {
+        identity: super::ConnectionIdentity,
+        consent: bool,
+    },
     StopConnection {
         identity: super::ConnectionIdentity,
         consent: bool,

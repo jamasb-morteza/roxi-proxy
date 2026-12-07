@@ -18,6 +18,10 @@ ColumnLayout {
         id:connectionInventory
         allowed:root.showProfiles&&root.bridge.report.state==="ready"&&!root.bridge.busy
     }
+    NativeHandlers.NativeDiagnosticBridge {
+        id:diagnostics
+        allowed:root.showProfiles&&root.bridge.report.state==="ready"&&!root.bridge.busy
+    }
     function description(state) {
         switch (state) {
         case "unchecked": return qsTr("Core status has not been checked.")
@@ -155,6 +159,12 @@ ColumnLayout {
         Layout.fillWidth:true
         visible:root.showProfiles
         bridge:connectionInventory
+    }
+    NativeDiagnostics {
+        Layout.fillWidth:true
+        visible:root.showProfiles
+        bridge:diagnostics
+        profileBridge:profileInventory
     }
     ProfileInventory {
         Layout.fillWidth:true

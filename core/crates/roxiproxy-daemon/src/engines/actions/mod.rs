@@ -13,3 +13,8 @@ mod connection_inventory;
 pub use connection_inventory::{list_connections, phase, stop_connection};
 mod prepare_saved_native;
 pub use prepare_saved_native::prepare_saved_native;
+mod native_diagnostics;
+pub use native_diagnostics::{
+    load_diagnostic_profile, probe_native_diagnostic, project_native, start_native_diagnostic,
+    stop_native_diagnostic,
+};

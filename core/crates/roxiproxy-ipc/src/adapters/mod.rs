@@ -19,3 +19,8 @@ mod profile_client;
 pub use profile_client::list_profiles;
 mod connection_client;
 pub use connection_client::{list_connections, stop_connection};
+mod native_diagnostic_client;
+pub use native_diagnostic_client::{
+    list_native_diagnostics, probe_native_diagnostic, start_native_diagnostic,
+    stop_native_diagnostic,
+};

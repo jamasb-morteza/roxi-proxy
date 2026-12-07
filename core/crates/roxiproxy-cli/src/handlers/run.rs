@@ -129,6 +129,10 @@ pub fn run() -> ExitCode {
             cli.json,
         ),
         #[cfg(target_os = "linux")]
+        Command::NativeDiagnostic { command } => {
+            run_async(actions::native_diagnostics::run(&paths, command), cli.json)
+        }
+        #[cfg(target_os = "linux")]
         Command::Instances => run_async(actions::instances::instances(&paths), cli.json),
         #[cfg(target_os = "linux")]
         Command::StopInstance { id, consent } => {

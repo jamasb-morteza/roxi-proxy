@@ -28,3 +28,8 @@ base64 = "0.22"
 zeroize.workspace = true
 ring.workspace = true
 hex.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+roxiproxy-core = { workspace = true, features = ["qa-fixtures"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }

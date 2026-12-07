@@ -41,4 +41,6 @@ pub use probe_native::probe_saved_native;
 #[cfg(target_os = "linux")]
 pub mod connections;
 #[cfg(target_os = "linux")]
+pub mod native_diagnostics;
+#[cfg(target_os = "linux")]
 pub mod profiles;

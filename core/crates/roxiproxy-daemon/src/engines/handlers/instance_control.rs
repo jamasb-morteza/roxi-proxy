@@ -30,6 +30,79 @@ impl DaemonInstanceControl {
     }
 }
 impl InstanceControl for DaemonInstanceControl {
+    fn native_diagnostics_supported(&self) -> bool {
+        self.profile_data.is_some()
+    }
+    fn native_diagnostics(
+        &self,
+    ) -> Pin<Box<dyn Future<Output = Vec<roxiproxy_ipc::dto::NativeDiagnosticInfo>> + Send + '_>>
+    {
+        Box::pin(async {
+            self.supervisor
+                .lock()
+                .await
+                .native_sessions()
+                .into_iter()
+                .map(crate::engines::actions::project_native)
+                .collect()
+        })
+    }
+    fn start_native_diagnostic<'a>(
+        &'a self,
+        request: &'a roxiproxy_ipc::dto::StartNativeDiagnostic,
+    ) -> Pin<
+        Box<
+            dyn Future<Output = Result<roxiproxy_ipc::dto::NativeDiagnosticInfo, RemoteErrorCode>>
+                + Send
+                + 'a,
+        >,
+    > {
+        Box::pin(async move {
+            let data = self
+                .profile_data
+                .clone()
+                .ok_or(RemoteErrorCode::DiagnosticProfileUnavailable)?;
+            let owned = request.clone();
+            let permit = self
+                .inventory_limit
+                .clone()
+                .acquire_owned()
+                .await
+                .map_err(|_| RemoteErrorCode::DiagnosticProfileUnavailable)?;
+            let (profile, credential) = tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                crate::engines::actions::load_diagnostic_profile(&data, &owned)
+            })
+            .await
+            .map_err(|_| RemoteErrorCode::DiagnosticProfileUnavailable)??;
+            let mut supervisor = self.supervisor.lock().await;
+            crate::engines::actions::start_native_diagnostic(
+                &mut supervisor,
+                request,
+                profile,
+                credential,
+            )
+            .await
+        })
+    }
+    fn probe_native_diagnostic<'a>(
+        &'a self,
+        identity: &'a roxiproxy_ipc::dto::ConnectionIdentity,
+    ) -> Pin<Box<dyn Future<Output = Result<(), RemoteErrorCode>> + Send + 'a>> {
+        Box::pin(async move {
+            let supervisor = self.supervisor.lock().await;
+            crate::engines::actions::probe_native_diagnostic(&supervisor, identity)
+        })
+    }
+    fn stop_native_diagnostic<'a>(
+        &'a self,
+        identity: &'a roxiproxy_ipc::dto::ConnectionIdentity,
+    ) -> Pin<Box<dyn Future<Output = Result<(), RemoteErrorCode>> + Send + 'a>> {
+        Box::pin(async move {
+            let mut supervisor = self.supervisor.lock().await;
+            crate::engines::actions::stop_native_diagnostic(&mut supervisor, identity)
+        })
+    }
     fn connection_lifecycle_supported(&self) -> bool {
         true
     }

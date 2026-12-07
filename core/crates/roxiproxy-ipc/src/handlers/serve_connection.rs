@@ -1,6 +1,6 @@
 use crate::{
     CONNECTION_PROTOCOL_VERSION, EVENT_PROTOCOL_VERSION, INSTANCE_PROTOCOL_VERSION,
-    PROFILE_PROTOCOL_VERSION,
+    NATIVE_DIAGNOSTIC_PROTOCOL_VERSION, PROFILE_PROTOCOL_VERSION,
     actions::negotiate_version,
     adapters::{read_frame, verify_peer, write_frame},
     dto::{Capability, Method, RemoteErrorCode, Reply, Request, Response},
@@ -48,6 +48,14 @@ async fn serve(
                 max_version,
             } if request.id != 0 && request.version == 0 => {
                 if control
+                    .as_ref()
+                    .is_some_and(|c| c.native_diagnostics_supported())
+                    && min_version != 0
+                    && min_version <= NATIVE_DIAGNOSTIC_PROTOCOL_VERSION
+                    && max_version >= NATIVE_DIAGNOSTIC_PROTOCOL_VERSION
+                {
+                    Ok(NATIVE_DIAGNOSTIC_PROTOCOL_VERSION)
+                } else if control
                     .as_ref()
                     .is_some_and(|c| c.connection_lifecycle_supported())
                     && min_version != 0
@@ -97,7 +105,9 @@ async fn serve(
                 return Ok(None);
             }
         };
-        let capabilities = if version == CONNECTION_PROTOCOL_VERSION {
+        let capabilities = if version == NATIVE_DIAGNOSTIC_PROTOCOL_VERSION {
+            vec![Capability::Ping, Capability::NativeDiagnostics]
+        } else if version == CONNECTION_PROTOCOL_VERSION {
             vec![Capability::Ping, Capability::ConnectionLifecycle]
         } else if version == PROFILE_PROTOCOL_VERSION {
             vec![Capability::Ping, Capability::ProfileInventory]
@@ -133,6 +143,46 @@ async fn serve(
             }
         } else if next.body == Method::Ping {
             Reply::Pong
+        } else if version == NATIVE_DIAGNOSTIC_PROTOCOL_VERSION {
+            let control = control.as_ref().expect("v6 requires diagnostic controller");
+            match &next.body {
+                Method::ListNativeDiagnostics => Reply::NativeDiagnostics {
+                    sessions: control.native_diagnostics().await,
+                },
+                Method::StartNativeDiagnostic {
+                    request,
+                    consent: true,
+                } if request.valid() => match control.start_native_diagnostic(request).await {
+                    Ok(session) => Reply::NativeDiagnosticStarted { session },
+                    Err(code) => Reply::Error { code },
+                },
+                Method::ProbeNativeDiagnostic {
+                    identity,
+                    consent: true,
+                } if identity.valid() => match control.probe_native_diagnostic(identity).await {
+                    Ok(()) => Reply::NativeDiagnosticProbeAccepted {
+                        identity: identity.clone(),
+                    },
+                    Err(code) => Reply::Error { code },
+                },
+                Method::StopNativeDiagnostic {
+                    identity,
+                    consent: true,
+                } if identity.valid() => match control.stop_native_diagnostic(identity).await {
+                    Ok(()) => Reply::NativeDiagnosticStopAccepted {
+                        identity: identity.clone(),
+                    },
+                    Err(code) => Reply::Error { code },
+                },
+                Method::StartNativeDiagnostic { consent: false, .. }
+                | Method::ProbeNativeDiagnostic { consent: false, .. }
+                | Method::StopNativeDiagnostic { consent: false, .. } => Reply::Error {
+                    code: RemoteErrorCode::ConsentRequired,
+                },
+                _ => Reply::Error {
+                    code: RemoteErrorCode::InvalidRequest,
+                },
+            }
         } else if version == CONNECTION_PROTOCOL_VERSION {
             let control = control.as_ref().expect("v5 requires lifecycle controller");
             match &next.body {

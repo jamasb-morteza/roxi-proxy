@@ -272,6 +272,9 @@ impl Supervisor {
         self.native_sessions.insert(id, session.clone());
         Ok(session)
     }
+    pub(crate) fn native_session(&self, id: &InstanceId) -> Option<NativeSession> {
+        self.native_sessions.get(id).cloned()
+    }
     pub fn native_sessions(&self) -> Vec<NativeSessionSnapshot> {
         self.native_sessions
             .values()
