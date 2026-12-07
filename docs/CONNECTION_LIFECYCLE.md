@@ -78,3 +78,5 @@ exact-route health and capability authorization, current profile revision
 reconciliation and real populated GUI acceptance are still open. Earlier
 blocked route acceptance was not retried. Xray remains unverified. No real
 user profile reads, host routing changes or installed plugin deployment.
+
+RP-04C.04B.02A introduces internal native diagnostic session ownership, shared admission capacity, bounded cancellable probe leases and drain/stop semantics. No public activation or persistent endpoint; see NATIVE_SESSION_LIFECYCLE.md.

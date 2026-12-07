@@ -1010,3 +1010,179 @@ async fn profile_bound_lifecycle_refuses_stale_stop_after_id_reuse() {
     wait_removed(&mut s, 1).await;
     assert!(list_connections(&s).is_empty());
 }
+
+fn native_fixture(n: u32) -> roxiproxy_core::providers::models::Profile {
+    use roxiproxy_core::providers::models::{
+        EngineId, Profile, ProfileId, ProfileSpec, Protocol, Security, Transport,
+    };
+    Profile {
+        id: ProfileId::parse(id(n).as_str()).unwrap(),
+        revision: 1,
+        has_credential: false,
+        spec: ProfileSpec {
+            label: "native diagnostic fixture".into(),
+            engine: EngineId::Native,
+            protocol: Protocol::Socks5,
+            host: "127.0.0.1".into(),
+            port: 1234,
+            transport: Transport::Tcp,
+            security: Security::None,
+        },
+    }
+}
+
+#[tokio::test]
+async fn native_preparation_shares_capacity_and_shutdown_with_supervisor() {
+    use roxiproxy_core::providers::models::Destination;
+    use roxiproxy_daemon::engines::models::NativeSessionState;
+    let f = Fixture::new(None);
+    let mut s = f.supervisor();
+    let mut handles = vec![];
+    for n in 1..=16 {
+        handles.push(
+            s.prepare_native(id(n), native_fixture(n), None, true)
+                .unwrap(),
+        );
+    }
+    assert_eq!(s.native_sessions().len(), 16);
+    assert!(s.snapshots().is_empty());
+    assert!(!s.is_empty());
+    assert!(
+        s.native_sessions()
+            .iter()
+            .all(|v| v.state == NativeSessionState::Prepared
+                && !v.listener_observed
+                && !v.route_authorized
+                && v.active_probes == 0)
+    );
+    assert!(matches!(
+        s.prepare_native(id(17), native_fixture(17), None, true),
+        Err(SupervisorError::Capacity)
+    ));
+    assert!(matches!(
+        s.start(
+            id(17),
+            f.trust(),
+            Box::new(Spec {
+                mode: "idle",
+                retries: 0
+            })
+        ),
+        Err(SupervisorError::Capacity)
+    ));
+    assert!(matches!(
+        s.prepare_native(id(1), native_fixture(1), None, true),
+        Err(SupervisorError::Duplicate)
+    ));
+    s.stop_native(handles[0].identity()).unwrap();
+    // An inert child occupies the same shared slot. No listener or route.
+    s.start(
+        id(1),
+        f.trust(),
+        Box::new(Spec {
+            mode: "idle",
+            retries: 0,
+        }),
+    )
+    .unwrap();
+    assert!(matches!(
+        s.prepare_native(id(1), native_fixture(1), None, true),
+        Err(SupervisorError::Duplicate)
+    ));
+    assert!(matches!(
+        s.prepare_native(id(17), native_fixture(17), None, true),
+        Err(SupervisorError::Capacity)
+    ));
+    s.stop(&id(1)).unwrap();
+    wait_removed(&mut s, 1).await;
+    let replacement = s
+        .prepare_native(id(1), native_fixture(1), None, true)
+        .unwrap();
+    assert_ne!(
+        replacement.identity().incarnation,
+        handles[0].identity().incarnation
+    );
+    assert!(matches!(
+        s.stop_native(handles[0].identity()),
+        Err(SupervisorError::IdentityMismatch)
+    ));
+    s.begin_shutdown();
+    s.tick().await;
+    assert!(s.is_empty());
+    assert!(matches!(
+        s.prepare_native(id(18), native_fixture(18), None, true),
+        Err(SupervisorError::Invalid)
+    ));
+    let dest = Destination::new("fixture.test", 443).unwrap();
+    assert!(matches!(
+        replacement.probe(&dest, Duration::from_secs(1), true).await,
+        Err(SupervisorError::NativeSessionStopped)
+    ));
+    assert!(
+        handles
+            .iter()
+            .all(|h| h.snapshot().state == NativeSessionState::Draining)
+    );
+    assert_eq!(fs::read_dir(&f.runtime).unwrap().count(), 0);
+}
+
+#[tokio::test]
+async fn saved_native_preparation_preserves_database_and_revokes_retained_handle() {
+    use roxiproxy_core::providers::{
+        contracts::ProfileRepository,
+        models::{Credential, Destination},
+        repositories::SqliteProfiles,
+    };
+    use roxiproxy_daemon::engines::actions::prepare_saved_native;
+    let f = Fixture::new(None);
+    let data = f._root.path().join("data");
+    let mut s = f.supervisor();
+    let profile = native_fixture(1);
+    assert!(matches!(
+        prepare_saved_native(&mut s, &data, id(1), &profile.id, 1, false),
+        Err(SupervisorError::ConsentRequired)
+    ));
+    assert!(matches!(
+        prepare_saved_native(&mut s, &data, id(1), &profile.id, 1, true),
+        Err(SupervisorError::ProfileUnavailable)
+    ));
+    assert!(!data.exists());
+    let mut repo = SqliteProfiles::open(&data).unwrap();
+    let secret =
+        Credential::new(br#"{"username":"fixture","password":"private-fixture"}"#.to_vec())
+            .unwrap();
+    let saved = repo.create(&profile.spec, Some(&secret)).unwrap();
+    let bad = Credential::new(b"invalid native credential".to_vec()).unwrap();
+    let malformed = repo.create(&profile.spec, Some(&bad)).unwrap();
+    drop(repo);
+    let db = data.join("profiles/profiles.sqlite3");
+    let bytes = fs::read(&db).unwrap();
+    assert!(matches!(
+        prepare_saved_native(&mut s, &data, id(1), &saved.id, 2, true),
+        Err(SupervisorError::ProfileUnavailable)
+    ));
+    assert!(matches!(
+        prepare_saved_native(&mut s, &data, id(1), &malformed.id, 1, true),
+        Err(SupervisorError::NativeProbe(_))
+    ));
+    assert!(s.is_empty());
+    let handle = prepare_saved_native(&mut s, &data, id(1), &saved.id, 1, true).unwrap();
+    assert_eq!(handle.identity().profile.profile_id, saved.id);
+    assert_eq!(handle.identity().profile.revision, 1);
+    assert!(!handle.snapshot().route_authorized);
+    assert_eq!(fs::read(&db).unwrap(), bytes);
+    // Drop the daemon owner while retaining a clone. Revocation is synchronous.
+    drop(s);
+    assert!(matches!(
+        handle
+            .probe(
+                &Destination::new("fixture.test", 443).unwrap(),
+                Duration::from_secs(1),
+                true
+            )
+            .await,
+        Err(SupervisorError::NativeSessionStopped)
+    ));
+    assert_eq!(fs::read(db).unwrap(), bytes);
+    assert_eq!(fs::read_dir(&f.runtime).unwrap().count(), 0);
+}

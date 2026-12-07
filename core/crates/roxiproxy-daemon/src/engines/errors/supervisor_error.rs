@@ -1,6 +1,12 @@
 use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum SupervisorError {
+    #[error("native diagnostic session is stopping or stopped")]
+    NativeSessionStopped,
+    #[error("native diagnostic concurrency limit reached")]
+    NativeProbeBusy,
+    #[error("native diagnostic failed: {0}")]
+    NativeProbe(roxiproxy_core::providers::errors::ProviderError),
     #[error("connection identity no longer matches")]
     IdentityMismatch,
     #[error("managed engine rejected configuration or validation could not finish")]

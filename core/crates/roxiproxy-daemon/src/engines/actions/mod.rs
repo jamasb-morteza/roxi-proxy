@@ -11,3 +11,5 @@ mod list_saved_profiles;
 pub use list_saved_profiles::list_saved_profiles;
 mod connection_inventory;
 pub use connection_inventory::{list_connections, phase, stop_connection};
+mod prepare_saved_native;
+pub use prepare_saved_native::prepare_saved_native;

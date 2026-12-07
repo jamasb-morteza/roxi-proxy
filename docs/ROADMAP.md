@@ -73,7 +73,9 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
     - RP-04C.04A [DONE: inventory development]: v4 paginated read-only profile metadata, CLI profiles and QML Core inventory, no credential decryption or live route claim. 196 regular tests; actual populated daemon IPC, three new QML scenarios and ten bridge regressions passed. See CONNECTION_INVENTORY.md.
     - RP-04C.04B [PARTIAL]: public profile-start, persistent native endpoint and actual readiness gates remain open; prior route acceptance outstanding.
       - RP-04C.04B.01 [DONE: lifecycle observation and exact stop]: immutable profile/revision/protocol binding, random launch incarnation, v5 connection inventory and identity-fenced stop, CLI and QML lifecycle view. 199 regular tests passed; actual inert process IPC stop and three new QML scenarios. No public start or verified route. See CONNECTION_LIFECYCLE.md.
-      - RP-04C.04B.02 [OPEN]: remaining native session integration, public profile-start and exact-route readiness acceptance. Debug artifact size exceeds cap; optimized release packaging remains RP-08.
+      - RP-04C.04B.02 [PARTIAL]: native session integration, public profile-start and exact-route readiness acceptance; optimized artifact packaging remains RP-08.
+        - RP-04C.04B.02A [DONE: internal diagnostic ownership]: validated exact-revision Native Session preparation, shared 16-slot capacity with child engines, 4 per-session/32 global probe leases, cancel/drain and shutdown revocation, existing one-shot probe integration without listener or route authorization. 205 regular tests passed on final rerun; intermittent existing Lease failure remains unresolved. See NATIVE_SESSION_LIFECYCLE.md.
+        - RP-04C.04B.02B [OPEN]: persistent native listener, public start and independently verified route authorization; prior blocked acceptance remains outstanding.
 - RP-04D: profiles/groups, dependency-aware import, preview and transactional reimport.
 - RP-04E: subscription lifecycle and preservation of references.
 - RP-04F: exact-route probes, persisted history, freshness and bounded monitoring.

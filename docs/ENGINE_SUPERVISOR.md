@@ -41,3 +41,5 @@ RP-04C.02 adds typed, supervised OS OpenSSH dynamic forwarding with strict pinne
 RP-04C.03 adds typed external proxy config generators and internal selected signed-version launch with actual binary version gate. Five sing-box configs accepted by check; route acceptance and real Xray validation remain open. See EXTERNAL_PROXY_ADAPTERS.md.
 
 RP-04C.04B.01 adds profile-bound lifecycle observation and exact incarnation-fenced stop via IPC v5, CLI and QML. See CONNECTION_LIFECYCLE.md. Public start and actual route readiness remain open.
+
+RP-04C.04B.02A introduces internal native diagnostic session ownership, shared admission capacity, bounded cancellable probe leases and drain/stop semantics. No public activation or persistent endpoint; see NATIVE_SESSION_LIFECYCLE.md.

@@ -2,9 +2,12 @@ use crate::engines::{adapters::ssh::system_ssh, models::SshLaunch};
 use crate::engines::{
     adapters::{owns_listener, reserve_endpoint, spawn_child, stop_child},
     errors::SupervisorError,
-    models::{InstanceId, InstanceSnapshot, InstanceState, LaunchSpec},
+    models::{
+        InstanceId, InstanceSnapshot, InstanceState, LaunchSpec, NATIVE_GLOBAL_PROBE_LIMIT,
+        NativeSession, NativeSessionIdentity, NativeSessionSnapshot, ProfileBinding,
+    },
 };
-use roxiproxy_core::providers::models::EngineId;
+use roxiproxy_core::providers::models::{Credential, EngineId, Profile};
 use roxiproxy_installer::engines::{
     actions::lease_engine,
     models::{EngineLease, RuntimeFence},
@@ -87,6 +90,8 @@ pub struct Supervisor {
     runtime: PathBuf,
     providers: PathBuf,
     instances: BTreeMap<InstanceId, Instance>,
+    native_sessions: BTreeMap<InstanceId, NativeSession>,
+    native_probe_budget: std::sync::Arc<tokio::sync::Semaphore>,
     shutting_down: bool,
 }
 impl Supervisor {
@@ -104,6 +109,10 @@ impl Supervisor {
             runtime,
             providers,
             instances: BTreeMap::new(),
+            native_sessions: BTreeMap::new(),
+            native_probe_budget: std::sync::Arc::new(tokio::sync::Semaphore::new(
+                NATIVE_GLOBAL_PROBE_LIMIT,
+            )),
             shutting_down: false,
         })
     }
@@ -214,15 +223,7 @@ impl Supervisor {
         if spec.profile_binding().is_some_and(|p| p.revision == 0) {
             return Err(SupervisorError::Invalid);
         }
-        if self.shutting_down {
-            return Err(SupervisorError::Invalid);
-        }
-        if self.instances.contains_key(id) {
-            return Err(SupervisorError::Duplicate);
-        }
-        if self.instances.len() >= MAX_INSTANCES {
-            return Err(SupervisorError::Capacity);
-        }
+        self.check_admission(id)?;
         let startup = spec.startup_timeout();
         let restart_limit = spec.restart_limit();
         if startup < Duration::from_millis(100)
@@ -230,6 +231,64 @@ impl Supervisor {
             || restart_limit > MAX_RESTARTS
         {
             return Err(SupervisorError::Invalid);
+        }
+        Ok(())
+    }
+    pub(crate) fn check_admission(&self, id: &InstanceId) -> Result<(), SupervisorError> {
+        if self.shutting_down {
+            return Err(SupervisorError::Invalid);
+        }
+        if self.instances.contains_key(id) || self.native_sessions.contains_key(id) {
+            return Err(SupervisorError::Duplicate);
+        }
+        if self.instances.len() + self.native_sessions.len() >= MAX_INSTANCES {
+            return Err(SupervisorError::Capacity);
+        }
+        Ok(())
+    }
+    /// Prepare an internal native diagnostic session without starting a listener.
+    pub fn prepare_native(
+        &mut self,
+        id: InstanceId,
+        profile: Profile,
+        credential: Option<Credential>,
+        consent: bool,
+    ) -> Result<NativeSession, SupervisorError> {
+        if !consent {
+            return Err(SupervisorError::ConsentRequired);
+        }
+        self.check_admission(&id)?;
+        let identity = NativeSessionIdentity {
+            id: id.clone(),
+            incarnation: new_incarnation()?,
+            profile: ProfileBinding::from_profile(&profile),
+        };
+        let session = NativeSession::new(
+            identity,
+            profile,
+            credential,
+            self.native_probe_budget.clone(),
+        )?;
+        self.native_sessions.insert(id, session.clone());
+        Ok(session)
+    }
+    pub fn native_sessions(&self) -> Vec<NativeSessionSnapshot> {
+        self.native_sessions
+            .values()
+            .map(NativeSession::snapshot)
+            .collect()
+    }
+    pub fn stop_native(&mut self, identity: &NativeSessionIdentity) -> Result<(), SupervisorError> {
+        let session = self
+            .native_sessions
+            .get(&identity.id)
+            .ok_or(SupervisorError::NotFound)?;
+        if session.identity() != identity {
+            return Err(SupervisorError::IdentityMismatch);
+        }
+        session.stop();
+        if session.drained() {
+            self.native_sessions.remove(&identity.id);
         }
         Ok(())
     }
@@ -311,15 +370,20 @@ impl Supervisor {
     }
     pub fn begin_shutdown(&mut self) {
         self.shutting_down = true;
+        for session in self.native_sessions.values() {
+            session.stop();
+        }
+        self.native_sessions.retain(|_, s| !s.drained());
         let ids = self.instances.keys().cloned().collect::<Vec<_>>();
         for id in ids {
             let _ = self.stop(&id);
         }
     }
     pub fn is_empty(&self) -> bool {
-        self.instances.is_empty()
+        self.instances.is_empty() && self.native_sessions.is_empty()
     }
     pub async fn tick(&mut self) {
+        self.native_sessions.retain(|_, s| !s.drained());
         for instance in self.instances.values_mut() {
             if let Some(attempt) = instance.attempt.as_mut() {
                 match attempt.child.try_wait() {
@@ -419,6 +483,15 @@ impl Supervisor {
             .retain(|_, instance| !(instance.explicit_stop && instance.attempt.is_none()));
     }
 }
+impl Drop for Supervisor {
+    fn drop(&mut self) {
+        // Handles may outlive their owner, but cannot admit new operations.
+        for session in self.native_sessions.values() {
+            session.stop();
+        }
+    }
+}
+
 fn spawn_attempt(
     wrapper: &Path,
     runtime: &Path,
