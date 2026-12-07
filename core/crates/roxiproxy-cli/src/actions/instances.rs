@@ -8,7 +8,7 @@ use roxiproxy_ipc::{
 use serde::Serialize;
 use std::{path::PathBuf, time::Duration};
 
-fn endpoint(paths: &AppPaths) -> Result<(PathBuf, Duration), ErrorResponse> {
+pub(super) fn endpoint(paths: &AppPaths) -> Result<(PathBuf, Duration), ErrorResponse> {
     let config = load_config(&paths.config_file()).map_err(ErrorResponse::from)?;
     match inspect_runtime(paths) {
         RuntimeInspection::Socket(path) => Ok((path, Duration::from_millis(config.ipc_timeout_ms))),

@@ -12,15 +12,62 @@ use tokio::sync::Mutex;
 
 pub struct DaemonInstanceControl {
     pub supervisor: Mutex<Supervisor>,
+    profile_data: Option<std::path::PathBuf>,
+    inventory_limit: std::sync::Arc<tokio::sync::Semaphore>,
 }
 impl DaemonInstanceControl {
     pub fn new(supervisor: Supervisor) -> Self {
         Self {
             supervisor: Mutex::new(supervisor),
+            profile_data: None,
+            inventory_limit: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
+        }
+    }
+}
+impl DaemonInstanceControl {
+    pub fn with_profiles(supervisor: Supervisor, data: std::path::PathBuf) -> Self {
+        Self {
+            supervisor: Mutex::new(supervisor),
+            profile_data: Some(data),
+            inventory_limit: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
         }
     }
 }
 impl InstanceControl for DaemonInstanceControl {
+    fn profile_inventory_supported(&self) -> bool {
+        self.profile_data.is_some()
+    }
+    fn profiles<'a>(
+        &'a self,
+        limit: u16,
+        after: Option<&'a str>,
+    ) -> Pin<
+        Box<
+            dyn Future<Output = Result<roxiproxy_ipc::dto::ProfilePage, RemoteErrorCode>>
+                + Send
+                + 'a,
+        >,
+    > {
+        Box::pin(async move {
+            let data = self
+                .profile_data
+                .clone()
+                .ok_or(RemoteErrorCode::ProfileStoreUnavailable)?;
+            let after = after.map(str::to_owned);
+            let permit = self
+                .inventory_limit
+                .clone()
+                .acquire_owned()
+                .await
+                .map_err(|_| RemoteErrorCode::ProfileStoreUnavailable)?;
+            tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                crate::engines::actions::list_saved_profiles(&data, limit, after.as_deref())
+            })
+            .await
+            .map_err(|_| RemoteErrorCode::ProfileStoreUnavailable)?
+        })
+    }
     fn list(&self) -> Pin<Box<dyn Future<Output = Vec<InstanceInfo>> + Send + '_>> {
         Box::pin(async {
             self.supervisor

@@ -3,10 +3,16 @@ import QtQuick.Layouts
 import QtQuick.Controls as Controls
 import qs.Commons as Commons
 import qs.Ui as Ui
+import "../handlers" as NativeHandlers
 
 ColumnLayout {
     id: root
     required property var bridge
+    property bool showProfiles:false
+    NativeHandlers.ProfileInventoryBridge {
+        id:profileInventory
+        allowed:root.showProfiles&&root.bridge.report.state==="ready"&&!root.bridge.busy
+    }
 
     function description(state) {
         switch (state) {
@@ -140,6 +146,11 @@ ColumnLayout {
         foreground: Commons.Color.popups.text
         enabled: !root.bridge.busy
         onClicked: root.bridge.refresh()
+    }
+    ProfileInventory {
+        Layout.fillWidth:true
+        visible:root.showProfiles
+        bridge:profileInventory
     }
     Text {
         Layout.fillWidth: true

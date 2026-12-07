@@ -7,6 +7,7 @@ pub enum Capability {
     Events,
     Cancel,
     Instances,
+    ProfileInventory,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -20,6 +21,7 @@ pub enum RemoteErrorCode {
     LeaseExpired,
     InstanceNotFound,
     InstanceStopFailed,
+    ProfileStoreUnavailable,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,6 +41,9 @@ pub enum Reply {
         capabilities: Vec<Capability>,
     },
     Pong,
+    Profiles {
+        page: super::ProfilePage,
+    },
     Instances {
         instances: Vec<super::InstanceInfo>,
     },

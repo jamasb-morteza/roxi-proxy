@@ -15,3 +15,5 @@ pub use unix_client::probe;
 pub use unix_client::probe_service;
 mod instance_client;
 pub use instance_client::{list_instances, stop_instance};
+mod profile_client;
+pub use profile_client::list_profiles;

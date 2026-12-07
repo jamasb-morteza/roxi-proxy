@@ -22,7 +22,10 @@ pub async fn serve_daemon(
         paths.providers_dir(),
     )
     .map_err(|_| DaemonError::UnsafeRuntime)?;
-    let control = Arc::new(DaemonInstanceControl::new(supervisor));
+    let control = Arc::new(DaemonInstanceControl::with_profiles(
+        supervisor,
+        paths.data_dir().to_path_buf(),
+    ));
     let mut interval = tokio::time::interval(Duration::from_millis(100));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut tasks = JoinSet::new();

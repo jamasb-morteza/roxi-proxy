@@ -50,6 +50,14 @@ pub enum Command {
         #[arg(long)]
         consent: bool,
     },
+    /// List saved profile metadata through read-only IPC v4.
+    #[cfg(target_os = "linux")]
+    Profiles {
+        #[arg(long,default_value_t=25,value_parser=clap::value_parser!(u16).range(1..=50))]
+        limit: u16,
+        #[arg(long)]
+        after: Option<String>,
+    },
     /// List actual daemon-owned engine instances (IPC v3).
     #[cfg(target_os = "linux")]
     Instances,

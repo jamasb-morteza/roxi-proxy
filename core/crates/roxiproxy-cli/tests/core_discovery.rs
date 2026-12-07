@@ -429,3 +429,24 @@ async fn native_probe_cli_requires_consent_and_exact_revision_without_fallback()
         bytes
     );
 }
+
+#[tokio::test]
+async fn profiles_cli_rejects_bad_cursor_and_legacy_server() {
+    let f = Fixture::new();
+    assert_eq!(
+        f.invoke(&["profiles", "--after", "bad"], 1).await["error"]["code"],
+        "INVALID_PROFILE_CURSOR"
+    );
+    let listener = f.listener();
+    let task = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        serve_connection(stream, Duration::from_secs(3))
+            .await
+            .unwrap();
+    });
+    assert_eq!(
+        f.invoke(&["profiles"], 1).await["error"]["code"],
+        "PROFILE_PROTOCOL_UNSUPPORTED"
+    );
+    task.await.unwrap();
+}

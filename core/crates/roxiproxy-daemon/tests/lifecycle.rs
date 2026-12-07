@@ -401,3 +401,104 @@ async fn real_daemon_supports_v3_empty_inventory_and_rejects_unknown_stop() {
     daemon.signal("-TERM");
     assert!(daemon.wait().success());
 }
+
+#[tokio::test]
+async fn real_daemon_profile_inventory_is_read_only_paginated_and_versioned() {
+    use roxiproxy_core::providers::{
+        contracts::ProfileRepository,
+        models::{Credential, EngineId, ProfileSpec, Protocol, Security, Transport},
+        repositories::SqliteProfiles,
+    };
+    use roxiproxy_ipc::{
+        adapters::{list_instances, list_profiles},
+        dto::RemoteErrorCode,
+    };
+    let f = Fixture::new();
+    let mut daemon = f.spawn();
+    daemon.ready(&f.socket()).await;
+    let data = f.home.join(".local/share/roxiproxy");
+    assert!(matches!(
+        list_profiles(&f.socket(), WAIT, 25, None).await,
+        Err(IpcError::Remote(RemoteErrorCode::ProfileStoreUnavailable))
+    ));
+    assert!(!data.exists());
+    let mut repo = SqliteProfiles::open(&data).unwrap();
+    let secret = Credential::new(b"private-fixture-not-for-inventory".to_vec()).unwrap();
+    let spec = ProfileSpec {
+        label: "fixture".into(),
+        engine: EngineId::Native,
+        protocol: Protocol::Socks5,
+        host: "private.example.test".into(),
+        port: 1234,
+        transport: Transport::Tcp,
+        security: Security::None,
+    };
+    for _ in 0..3 {
+        repo.create(&spec, Some(&secret)).unwrap();
+    }
+    drop(repo);
+    let db = data.join("profiles/profiles.sqlite3");
+    let bytes = fs::read(&db).unwrap();
+    let a = list_profiles(&f.socket(), WAIT, 2, None).await.unwrap();
+    assert_eq!(a.profiles.len(), 2);
+    assert_eq!(a.next_after.as_deref(), Some(a.profiles[1].id.as_str()));
+    let b = list_profiles(&f.socket(), WAIT, 2, a.next_after.as_deref())
+        .await
+        .unwrap();
+    assert_eq!(b.profiles.len(), 1);
+    assert!(b.next_after.is_none());
+    assert!(a.profiles[1].id < b.profiles[0].id);
+    let raw = serde_json::to_string(&a).unwrap();
+    assert!(!raw.contains("private-fixture") && !raw.contains("private.example.test"));
+    assert!(
+        a.profiles
+            .iter()
+            .all(|p| p.has_credential && p.revision == 1)
+    );
+    assert_eq!(fs::read(&db).unwrap(), bytes);
+    assert!(list_instances(&f.socket(), WAIT).await.unwrap().is_empty());
+    assert_eq!(probe(&f.socket(), WAIT).await.unwrap().version, 2);
+    let mut stream = UnixStream::connect(f.socket()).await.unwrap();
+    write_frame(
+        &mut stream,
+        &Request {
+            id: 1,
+            version: 0,
+            body: Method::Hello {
+                min_version: 3,
+                max_version: 3,
+            },
+        },
+        WAIT,
+    )
+    .await
+    .unwrap();
+    let reply: Response = read_frame(&mut stream, WAIT).await.unwrap();
+    assert!(matches!(
+        reply.body,
+        roxiproxy_ipc::dto::Reply::Hello { version: 3, .. }
+    ));
+    write_frame(
+        &mut stream,
+        &Request {
+            id: 2,
+            version: 3,
+            body: Method::ListProfiles {
+                limit: 2,
+                after: None,
+            },
+        },
+        WAIT,
+    )
+    .await
+    .unwrap();
+    let reply: Response = read_frame(&mut stream, WAIT).await.unwrap();
+    assert_eq!(
+        reply.body,
+        roxiproxy_ipc::dto::Reply::Error {
+            code: RemoteErrorCode::InvalidRequest
+        }
+    );
+    daemon.signal("-TERM");
+    assert!(daemon.wait().success());
+}

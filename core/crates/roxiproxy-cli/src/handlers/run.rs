@@ -102,6 +102,11 @@ pub fn run() -> ExitCode {
             cli.json,
         ),
         #[cfg(target_os = "linux")]
+        Command::Profiles { limit, after } => run_async(
+            actions::profiles::profiles(&paths, limit, after.as_deref()),
+            cli.json,
+        ),
+        #[cfg(target_os = "linux")]
         Command::Instances => run_async(actions::instances::instances(&paths), cli.json),
         #[cfg(target_os = "linux")]
         Command::StopInstance { id, consent } => {

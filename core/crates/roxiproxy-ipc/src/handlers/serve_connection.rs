@@ -1,5 +1,5 @@
 use crate::{
-    EVENT_PROTOCOL_VERSION, INSTANCE_PROTOCOL_VERSION,
+    EVENT_PROTOCOL_VERSION, INSTANCE_PROTOCOL_VERSION, PROFILE_PROTOCOL_VERSION,
     actions::negotiate_version,
     adapters::{read_frame, verify_peer, write_frame},
     dto::{Capability, Method, RemoteErrorCode, Reply, Request, Response},
@@ -46,7 +46,15 @@ async fn serve(
                 min_version,
                 max_version,
             } if request.id != 0 && request.version == 0 => {
-                if control.is_some()
+                if control
+                    .as_ref()
+                    .is_some_and(|c| c.profile_inventory_supported())
+                    && min_version != 0
+                    && min_version <= PROFILE_PROTOCOL_VERSION
+                    && max_version >= PROFILE_PROTOCOL_VERSION
+                {
+                    Ok(PROFILE_PROTOCOL_VERSION)
+                } else if control.is_some()
                     && min_version != 0
                     && min_version <= INSTANCE_PROTOCOL_VERSION
                     && max_version >= INSTANCE_PROTOCOL_VERSION
@@ -80,7 +88,9 @@ async fn serve(
                 return Ok(None);
             }
         };
-        let capabilities = if version == INSTANCE_PROTOCOL_VERSION {
+        let capabilities = if version == PROFILE_PROTOCOL_VERSION {
+            vec![Capability::Ping, Capability::ProfileInventory]
+        } else if version == INSTANCE_PROTOCOL_VERSION {
             vec![Capability::Ping, Capability::Instances]
         } else if version == EVENT_PROTOCOL_VERSION {
             vec![Capability::Ping, Capability::Events, Capability::Cancel]
@@ -112,6 +122,22 @@ async fn serve(
             }
         } else if next.body == Method::Ping {
             Reply::Pong
+        } else if version == PROFILE_PROTOCOL_VERSION {
+            let control = control.as_ref().expect("v4 requires profile inventory");
+            match &next.body {
+                Method::ListProfiles { limit, after }
+                    if (1..=crate::dto::PROFILE_PAGE_LIMIT).contains(limit)
+                        && after.as_deref().is_none_or(crate::dto::valid_instance_id) =>
+                {
+                    match control.profiles(*limit, after.as_deref()).await {
+                        Ok(page) => Reply::Profiles { page },
+                        Err(code) => Reply::Error { code },
+                    }
+                }
+                _ => Reply::Error {
+                    code: RemoteErrorCode::InvalidRequest,
+                },
+            }
         } else if version == INSTANCE_PROTOCOL_VERSION {
             let control = control.as_ref().expect("v3 requires instance control");
             match &next.body {

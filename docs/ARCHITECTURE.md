@@ -44,3 +44,5 @@ RP-04A adds shared typed catalog/adapter/repository contracts and Linux SQLite p
 
 ## Engine supervisor
 RP-04B.02 introduces a Linux daemon-owned state machine and signed shared version leases; local TCP listener inode/PID verification precedes endpoint publication, with bounded restart and independent owned-child stop. IPC v3 list/stop is opt-in; v1/v2 compatibility retained. Public profile start and route-specific readiness remain RP-04C. See ENGINE_SUPERVISOR.md.
+
+RP-04C.04A adds opt-in IPC v4 read-only saved-profile inventory, separate from v3 owned instance observations; CLI and native QML Core tab consume bounded paginated metadata without credential decryption or activation. See CONNECTION_INVENTORY.md.

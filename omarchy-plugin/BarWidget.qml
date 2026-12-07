@@ -1577,6 +1577,7 @@ BarWidget {
           id: coreStatus
           width: coreScroll.availableWidth
           bridge: nativeCore
+          showProfiles: true
         }
       }
       Label {

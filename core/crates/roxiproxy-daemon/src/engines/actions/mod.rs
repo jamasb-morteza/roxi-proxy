@@ -7,3 +7,5 @@ mod start_saved_external;
 pub use start_saved_external::start_saved_external;
 mod validate_external_config;
 pub use validate_external_config::{validate_external_config, validate_selected_config};
+mod list_saved_profiles;
+pub use list_saved_profiles::list_saved_profiles;
