@@ -7,7 +7,7 @@ DONE means independently verified Rust functionality; PARTIAL means foundational
 | ID | Stage | Priority | Rust status | Feature and acceptance scope |
 |---|---|---|---|---|
 | F-001 | RP-01.01–03 | P0 | DONE | Workspace, CLI identity, XDG/TOML, atomic config save, structured CLI errors; diagnostic only, not daemon health. |
-| F-002 | RP-01.04–07 | P0 | PARTIAL | Versioned local IPC, request IDs, version/capability negotiation, frame/time limits, owner authentication, cancellation, event subscriptions, bounded streaming/reconnect, daemon lifecycle and actual health. RP-01.04 transport/hello/ping verified; remaining service/events pending. |
+| F-002 | RP-01.04–07 | P0 | PARTIAL | Versioned local IPC, request IDs, version/capability negotiation, frame/time limits, owner authentication, cancellation, event subscriptions, bounded streaming/reconnect, daemon lifecycle and actual health. RP-01.04 transport/hello/ping and RP-01.05 Linux daemon lifecycle verified; discovery, events and cancellation pending. |
 | F-003 | RP-04A | P0 | PARTIAL | Typed domain models, stable IDs, transactional storage, migrations, integrity, concurrent writes, backup/restore; only TOML config foundation exists. |
 | F-004 | RP-04A/RP-06B | P0 | TODO | Secure credential storage, redacted logs/errors/export, least privilege, loopback-only unless explicitly authorized LAN access, OS authorization and privileged separation. |
 | F-005 | RP-02 | P0 | TODO | One plugin-add command, detect existing Core, consent to verified install, architecture checks, signed artifact, offline payload/fallback, atomic update/repair/rollback, systemd user service; no Python/Cargo/npm needed. |

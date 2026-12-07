@@ -6,3 +6,19 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[[bin]]
+name = "roxiproxy-daemon"
+path = "src/main.rs"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+roxiproxy-core.workspace = true
+roxiproxy-ipc.workspace = true
+tokio.workspace = true
+rustix.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

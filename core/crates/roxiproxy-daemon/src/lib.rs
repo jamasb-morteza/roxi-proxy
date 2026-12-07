@@ -1,2 +1,11 @@
-//! Reserved for daemon lifecycle and IPC serving (RP-01.05).
-//! No daemon binary is provided until the service is functional.
+//! Linux user daemon lifecycle. No privileged operations or provider routing.
+#[cfg(target_os = "linux")]
+pub mod actions;
+#[cfg(target_os = "linux")]
+pub mod adapters;
+#[cfg(target_os = "linux")]
+pub mod dto;
+#[cfg(target_os = "linux")]
+pub mod errors;
+#[cfg(target_os = "linux")]
+pub mod handlers;
