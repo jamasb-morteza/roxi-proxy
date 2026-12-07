@@ -1,3 +1,4 @@
+mod groups;
 use crate::providers::{
     adapters::{
         check_file, create_private, decrypt, encrypt, load_key, secure_directory, sync_dir,
@@ -72,7 +73,7 @@ impl SqliteProfiles {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .map_err(storage)?;
-        if application != APP_ID || version != 1 {
+        if application != APP_ID || !matches!(version, 1 | 2) {
             return Err(ProviderError::Schema);
         }
         for name in ["profiles", "vault_meta"] {
@@ -87,6 +88,9 @@ impl SqliteProfiles {
             if table.as_deref() != Some("table") {
                 return Err(ProviderError::Schema);
             }
+        }
+        if version == 2 {
+            groups::verify_group_schema(&conn)?;
         }
         Ok(Self { conn, dir })
     }
@@ -129,7 +133,7 @@ impl SqliteProfiles {
                 return Err(ProviderError::Schema);
             }
             tx.execute_batch(SCHEMA).map_err(storage)?;
-        } else if application != APP_ID || version != 1 {
+        } else if application != APP_ID || !matches!(version, 1 | 2) {
             return Err(ProviderError::Schema);
         }
         // Verify schema is usable without interpreting arbitrary SQL or views.
@@ -148,6 +152,9 @@ impl SqliteProfiles {
             .map_err(storage)?;
         tx.prepare("SELECT id,revision,spec,credential FROM profiles LIMIT 0")
             .map_err(storage)?;
+        if version == 2 {
+            groups::verify_group_schema(&tx)?;
+        }
         tx.commit().map_err(storage)?;
         sync_dir(&dir)?;
         Ok(Self { conn, dir })
@@ -358,6 +365,18 @@ impl ProfileRepository for SqliteProfiles {
             .map_err(storage)?;
         if get(&tx, id)?.revision != expected_revision {
             return Err(ProviderError::Conflict);
+        }
+        if groups::schema_version(&tx)? == 2 {
+            let referenced: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM profile_group_members WHERE profile_id=?1)",
+                    [id.as_str()],
+                    |row| row.get(0),
+                )
+                .map_err(storage)?;
+            if referenced {
+                return Err(ProviderError::InvalidField("profile_has_group_membership"));
+            }
         }
         tx.execute("DELETE FROM profiles WHERE id=?1", [id.as_str()])
             .map_err(storage)?;

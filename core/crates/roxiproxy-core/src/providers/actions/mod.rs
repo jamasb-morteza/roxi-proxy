@@ -12,3 +12,10 @@ pub use probe_native::{probe_native, probe_native_with_connector};
 mod manage_profile_metadata;
 #[cfg(target_os = "linux")]
 pub use manage_profile_metadata::{create_profile, delete_profile, show_profile, update_profile};
+#[cfg(target_os = "linux")]
+mod manage_profile_groups;
+#[cfg(target_os = "linux")]
+pub use manage_profile_groups::{
+    create_group, delete_group, initialize_groups, list_groups, rename_group,
+    replace_group_members, show_group,
+};

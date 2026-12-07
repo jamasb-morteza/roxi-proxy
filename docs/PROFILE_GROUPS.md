@@ -1,0 +1,60 @@
+# RP-04D.02B — local group metadata and transactional membership
+
+Local Rust administration of named groups and their profile membership.
+This is organizational metadata only. It does not choose, activate or
+route traffic through any provider.
+
+## Storage
+
+Explicit consented group init migrates the existing profile SQLite
+schema v1 to v2 in a single transaction. Fresh ordinary profile
+initialization remains v1. Current readers/writers support both versions;
+group operations require v2. Read-only open does not migrate or create.
+Migration is idempotent and fails on conflicting tables without
+overwriting them. The v2 schema is not backward readable by older v1-only
+binaries. No automatic downgrade/backup or installed-user migration;
+before deploying v2, review backup/restore and compatible Core rollout.
+
+Group identities are random 128-bit IDs, distinct from ProfileId types,
+and revisions are positive monotonic integers. Labels are nonempty,
+bounded to 160 UTF-8 bytes and control-free; duplicate labels are allowed
+and IDs distinguish them. Up to 1024 groups and 128 members per group.
+Membership is many-to-many, deduplicated and returned in profile-ID order.
+No selected group, default route, priority or ordering policy is added.
+
+Writes use immediate SQLite transactions with revision fencing. Full
+membership replacement validates the entire requested set before changes,
+rejects duplicate/missing profiles, and advances the group revision.
+Group deletion cascades membership rows only, preserving profiles.
+Profile deletion is blocked while any membership refers to it; the
+existing CLI returns INVALID_PROFILE with a fixed membership field reason.
+Foreign-key definitions are checked on v2 open. Profile and group rows
+are read from consistent SQLite transactions for group inventory.
+Pagination is by group ID, at most 50 groups per CLI page; no cross-page
+snapshot is promised.
+
+## Local CLI
+
+    roxiproxy group init --consent --json
+    roxiproxy group create --label Work --consent --json
+    roxiproxy group list --limit 25 --json
+    roxiproxy group show GROUP_ID --json
+    roxiproxy group rename GROUP_ID --revision 1 --label Personal --consent --json
+    roxiproxy group replace-members GROUP_ID --revision 2 --member PROFILE_ID --consent --json
+    roxiproxy group delete GROUP_ID --revision 3 --consent --json
+
+Replace-members takes the entire desired membership, not an append
+operation. Repeated --member flags represent multiple distinct members;
+no member flags explicitly clears the membership. Local CLI only;
+IPC, QML, sorting/reordering UI, import/reimport and group policy remain
+open. No credential entry or export was added. The separate attempted
+credential input task was stopped by tool safety controls and not retried.
+
+## Evidence
+
+Four new tests: three real SQLite storage tests (explicit and idempotent
+migration with read-only checks, atomic membership and preserved profiles,
+failed migration rollback) and one real local CLI lifecycle with disposable
+HOME, pagination and stale revisions. Full locked offline Rust workspace:
+221 passed, 0 failed, 11 default-ignored. Strict Clippy, format and git
+diff check passed. No live plugin, real user store or network modified.

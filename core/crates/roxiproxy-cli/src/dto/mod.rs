@@ -29,3 +29,7 @@ pub use events::EventsResponse;
 mod profile_admin;
 #[cfg(target_os = "linux")]
 pub use profile_admin::ProfileAdminResponse;
+#[cfg(target_os = "linux")]
+mod group_admin;
+#[cfg(target_os = "linux")]
+pub use group_admin::GroupAdminResponse;

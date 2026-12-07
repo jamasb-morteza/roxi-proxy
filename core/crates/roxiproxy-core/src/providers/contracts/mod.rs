@@ -6,3 +6,5 @@ pub use provider_adapter::{ProviderAdapter, RouteEndpoint, RouteSession};
 mod tunnel_connector;
 #[cfg(target_os = "linux")]
 pub use tunnel_connector::{Tunnel, TunnelConnector, TunnelStream};
+mod group_repository;
+pub use group_repository::GroupRepository;

@@ -185,3 +185,136 @@ fn authenticated_profile_metadata_cannot_silently_change_credential_binding() {
         secret.expose()
     );
 }
+
+#[test]
+fn group_cli_explicit_migration_pagination_and_revision_fencing() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    std::fs::create_dir(&home).unwrap();
+    let data = home.join(".local/share/roxiproxy");
+    assert_eq!(
+        invoke(&home, &["group", "init"], b"", 1)["error"]["code"],
+        "CONSENT_REQUIRED"
+    );
+    invoke(&home, &["group", "list"], b"", 1);
+    assert!(!data.exists());
+    let profile = invoke(
+        &home,
+        &["profile", "create", "--consent"],
+        &serde_json::to_vec(&spec()).unwrap(),
+        0,
+    );
+    let pid = profile["data"]["id"].as_str().unwrap();
+    assert_eq!(
+        invoke(&home, &["group", "list"], b"", 1)["error"]["code"],
+        "PROVIDER_SCHEMA_UNSUPPORTED"
+    );
+    assert_eq!(
+        invoke(&home, &["group", "init", "--consent"], b"", 0)["data"]["schema_version"],
+        2
+    );
+    let group = invoke(
+        &home,
+        &["group", "create", "--label", "Work", "--consent"],
+        b"",
+        0,
+    );
+    let gid = group["data"]["id"].as_str().unwrap();
+    invoke(
+        &home,
+        &["group", "create", "--label", "Personal", "--consent"],
+        b"",
+        0,
+    );
+    let first = invoke(&home, &["group", "list", "--limit", "1"], b"", 0);
+    assert_eq!(first["data"]["groups"].as_array().unwrap().len(), 1);
+    let cursor = first["data"]["next_after"].as_str().unwrap();
+    let next = invoke(
+        &home,
+        &["group", "list", "--limit", "1", "--after", cursor],
+        b"",
+        0,
+    );
+    assert_eq!(next["data"]["groups"].as_array().unwrap().len(), 1);
+    assert_ne!(
+        first["data"]["groups"][0]["id"],
+        next["data"]["groups"][0]["id"]
+    );
+    assert!(next["data"]["next_after"].is_null());
+    let r = invoke(
+        &home,
+        &[
+            "group",
+            "replace-members",
+            gid,
+            "--revision",
+            "1",
+            "--member",
+            pid,
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    assert_eq!(r["data"]["revision"], 2);
+    assert_eq!(r["data"]["members"], json!([pid]));
+    assert_eq!(
+        invoke(
+            &home,
+            &[
+                "group",
+                "rename",
+                gid,
+                "--revision",
+                "1",
+                "--label",
+                "Stale",
+                "--consent"
+            ],
+            b"",
+            1
+        )["error"]["code"],
+        "PROFILE_CONFLICT"
+    );
+    assert_eq!(
+        invoke(
+            &home,
+            &["profile", "delete", pid, "--revision", "1", "--consent"],
+            b"",
+            1
+        )["error"]["code"],
+        "INVALID_PROFILE"
+    );
+    let r = invoke(
+        &home,
+        &[
+            "group",
+            "rename",
+            gid,
+            "--revision",
+            "2",
+            "--label",
+            "Renamed",
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    assert_eq!(r["data"]["revision"], 3);
+    invoke(
+        &home,
+        &["group", "delete", gid, "--revision", "3", "--consent"],
+        b"",
+        0,
+    );
+    assert_eq!(
+        invoke(&home, &["profile", "show", pid], b"", 0)["data"],
+        profile["data"]
+    );
+    invoke(
+        &home,
+        &["profile", "delete", pid, "--revision", "1", "--consent"],
+        b"",
+        0,
+    );
+}

@@ -82,7 +82,10 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
             - RP-04C.04B.02B.03A [DONE: diagnostic admission guard]: current metadata revision check before probe admission, exact-incarnation revocation on confirmed edit/deletion. Actual isolated daemon rejection before upstream contact; 217 regular tests passed. Point-in-time check only; transactional mutation coordination and ongoing reconciliation remain open. See PROFILE_REVISION_RECONCILIATION.md.
 - RP-04D [PARTIAL]: profiles/groups, dependency-aware import, preview and transactional reimport.
   - RP-04D.01 [DONE: local metadata administration]: bounded stdin spec, consented create/update/delete with revision fences, read-only show, credential-binding preservation. 216 regular tests passed. No credential entry, public activation or GUI mutation. See PROFILE_ADMIN.md.
-  - RP-04D.02 [OPEN]: credential entry, group management, import/reimport and coordinated mutation lifecycle.
+  - RP-04D.02 [PARTIAL]: credential entry, group management, import/reimport and coordinated mutation lifecycle.
+    - RP-04D.02A [BLOCKED]: attempted local credential input implementation was stopped by tool safety controls; not executed or retried.
+    - RP-04D.02B [DONE: local organizational metadata]: explicit schema v2 migration, group CRUD, revision-fenced many-to-many membership, profile preservation, local CLI pagination. 221 regular tests passed. No group routing policy, GUI/IPC or live database migration. See PROFILE_GROUPS.md.
+    - RP-04D.02C [OPEN]: group UI/IPC, import preview/reimport and coordinated mutation lifecycle.
 - RP-04E: subscription lifecycle and preservation of references.
 - RP-04F: exact-route probes, persisted history, freshness and bounded monitoring.
 - Provider registry and adapters: SOCKS5, HTTP(S), SSH, sing-box/Xray-backed VMess/VLESS/Trojan/Shadowsocks; validate capabilities/configs. WireGuard/OpenVPN/L2TP after baseline.

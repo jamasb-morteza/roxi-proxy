@@ -64,6 +64,12 @@ pub enum Command {
         #[command(subcommand)]
         command: ProfileAdminCommand,
     },
+    /// Local profile group metadata administration.
+    #[cfg(target_os = "linux")]
+    Group {
+        #[command(subcommand)]
+        command: GroupAdminCommand,
+    },
     /// List profile-bound instances without certifying route readiness (IPC v5).
     #[cfg(target_os = "linux")]
     Connections,
@@ -174,6 +180,58 @@ pub enum ProfileAdminCommand {
         #[arg(long)]
         consent: bool,
     },
+    Delete {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        consent: bool,
+    },
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Subcommand)]
+pub enum GroupAdminCommand {
+    /// Explicitly initialize or migrate the profile store to group schema v2.
+    Init {
+        #[arg(long)]
+        consent: bool,
+    },
+    Create {
+        #[arg(long)]
+        label: String,
+        #[arg(long)]
+        consent: bool,
+    },
+    Show {
+        id: String,
+    },
+    List {
+        #[arg(long,default_value_t=25,value_parser=clap::value_parser!(u16).range(1..=50))]
+        limit: u16,
+        #[arg(long)]
+        after: Option<String>,
+    },
+    Rename {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        label: String,
+        #[arg(long)]
+        consent: bool,
+    },
+    /// Replace the complete membership set. No member arguments clears it.
+    ReplaceMembers {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        member: Vec<String>,
+        #[arg(long)]
+        consent: bool,
+    },
+    /// Delete only the group and its memberships, not profiles.
     Delete {
         id: String,
         #[arg(long)]
