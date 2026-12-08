@@ -25,3 +25,8 @@ mod persist_listener_observation;
 pub(crate) use persist_listener_observation::persist_listener_observation;
 mod manage_monitoring;
 pub(crate) use manage_monitoring::{monitor_status, monitor_tick, probe_group, set_monitor};
+mod manage_application_route;
+pub use manage_application_route::{
+    APPLICATION_ROUTE_TTL, observe_application_route, open_application_route,
+    prepare_application_route, reconcile_application_route,
+};

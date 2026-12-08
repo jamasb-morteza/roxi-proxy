@@ -132,6 +132,9 @@ pub(crate) fn exact_session(
     let session = supervisor
         .native_session(&id)
         .ok_or(RemoteErrorCode::InstanceNotFound)?;
+    if session.application_owned() {
+        return Err(RemoteErrorCode::InstanceNotFound);
+    }
     let actual = session.identity();
     if actual.incarnation.as_str() != identity.incarnation
         || actual.profile.profile_id.as_str() != identity.profile_id

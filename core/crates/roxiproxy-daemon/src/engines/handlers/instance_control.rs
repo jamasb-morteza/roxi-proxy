@@ -90,6 +90,7 @@ impl InstanceControl for DaemonInstanceControl {
                 .await
                 .native_sessions()
                 .into_iter()
+                .filter(|s| !s.application_owned)
                 .map(crate::engines::actions::project_native)
                 .collect()
         })

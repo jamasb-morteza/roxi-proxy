@@ -577,7 +577,7 @@ fn stable_executable_id(path: &Path) -> String {
     let hash = digest(&SHA256, path.to_string_lossy().as_bytes());
     format!("exec:{}", hex::encode(&hash.as_ref()[..16]))
 }
-fn user_executables(home: &Path) -> Vec<DiscoveredApplication> {
+fn user_executables(home: &Path, wanted: Option<&str>) -> Vec<DiscoveredApplication> {
     let mut output = Vec::new();
     let mut seen = HashSet::new();
     for dir in [
@@ -591,7 +591,7 @@ fn user_executables(home: &Path) -> Vec<DiscoveredApplication> {
             continue;
         };
         for entry in entries.flatten() {
-            if output.len() >= MAX_USER_BINARIES {
+            if seen.len() >= MAX_USER_BINARIES {
                 break;
             }
             let path = entry.path();
@@ -613,6 +613,9 @@ fn user_executables(home: &Path) -> Vec<DiscoveredApplication> {
                 continue;
             }
             let id = stable_executable_id(&real);
+            if wanted.is_some_and(|wanted| wanted != id) {
+                continue;
+            }
             let argv = vec![real.to_string_lossy().into_owned()];
             let source = if appimage {
                 "appimage"
@@ -666,7 +669,7 @@ pub fn discover_from_directories(
             }
         }
     }
-    apps.extend(user_executables(home));
+    apps.extend(user_executables(home, None));
     apps.sort_by(|a, b| {
         a.label
             .to_lowercase()
@@ -685,6 +688,51 @@ pub fn discover_applications() -> Result<Vec<DiscoveredApplication>, ProviderErr
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .unwrap_or_else(|| home.join(".local/share"));
+    discover_applications_at(&home, &data_home)
+}
+
+/// The review and route adapter must use the same explicit account paths as
+/// the repository, rather than silently switching to the ambient HOME.
+pub fn discover_application_for_paths(
+    paths: &crate::paths::AppPaths,
+    id: &str,
+) -> Result<DiscoveredApplication, ProviderError> {
+    let home = paths
+        .bin_dir()
+        .parent()
+        .and_then(Path::parent)
+        .ok_or(ProviderError::InvalidField("home"))?;
+    let data_home = paths
+        .data_dir()
+        .parent()
+        .ok_or(ProviderError::InvalidField("data_home"))?;
+    if id.starts_with("exec:") {
+        return user_executables(home, Some(id))
+            .into_iter()
+            .find(|app| app.id == id)
+            .ok_or(ProviderError::NotFound);
+    }
+    for root in desktop_roots(home, data_home) {
+        let mut files = Vec::new();
+        walk_desktops(&root, &root, 0, &mut files);
+        files.sort();
+        for path in files {
+            if desktop_key(&root, &path).as_deref() == Some(id) {
+                // Even hidden/malformed higher-priority entries shadow the
+                // lower-priority source, matching full discovery.
+                return desktop_app(&path, id.to_owned()).ok_or(ProviderError::NotFound);
+            }
+        }
+    }
+    Err(ProviderError::NotFound)
+}
+fn discover_applications_at(
+    home: &Path,
+    data_home: &Path,
+) -> Result<Vec<DiscoveredApplication>, ProviderError> {
+    discover_from_directories(home, &desktop_roots(home, data_home))
+}
+fn desktop_roots(home: &Path, data_home: &Path) -> Vec<PathBuf> {
     let mut roots = vec![data_home.join("applications")];
     let dirs = env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
     roots.extend(
@@ -700,7 +748,7 @@ pub fn discover_applications() -> Result<Vec<DiscoveredApplication>, ProviderErr
     roots.retain(|p| p.is_dir());
     let mut unique = HashSet::new();
     roots.retain(|p| unique.insert(p.clone()));
-    discover_from_directories(&home, &roots)
+    roots
 }
 #[cfg(test)]
 mod tests {

@@ -380,3 +380,453 @@ async fn exact_listener_rejects_untrusted_destination_certificate() {
     timeout(WAIT, proxy_task).await.unwrap().unwrap();
     session.stop();
 }
+
+struct AppRouteFixture {
+    _root: tempfile::TempDir,
+    paths: roxiproxy_core::paths::AppPaths,
+    input: roxiproxy_core::providers::dto::ApplicationPreflightInput,
+    profile: Profile,
+    desktop: std::path::PathBuf,
+    sentinel: std::path::PathBuf,
+}
+impl AppRouteFixture {
+    fn new(upstream: SocketAddr, target_port: u16) -> Self {
+        use roxiproxy_core::{
+            paths::{AppPaths, XdgEnvironment},
+            providers::{
+                contracts::ProfileRepository,
+                dto::ApplicationPreflightInput,
+                models::{
+                    ApplicationCompatibility, ApplicationId, ApplicationMode, ApplicationPolicy,
+                },
+                repositories::SqliteProfiles,
+            },
+        };
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("home");
+        std::fs::create_dir(&home).unwrap();
+        let paths = AppPaths::from_environment(XdgEnvironment {
+            home: Some(home.clone()),
+            ..Default::default()
+        })
+        .unwrap();
+        let desktop = home.join(".local/share/applications/roxiproxy-owned-route-qa.desktop");
+        let sentinel = home.join("unexpected-launch");
+        std::fs::create_dir_all(desktop.parent().unwrap()).unwrap();
+        std::fs::write(
+            &desktop,
+            format!(
+                "[Desktop Entry]\nType=Application\nName=Owned route QA\nExec=/usr/bin/touch {}\n",
+                sentinel.display()
+            ),
+        )
+        .unwrap();
+        let mut store = SqliteProfiles::open(paths.data_dir()).unwrap();
+        let profile = store
+            .create(
+                &ProfileSpec {
+                    label: "Owned QA route".into(),
+                    engine: EngineId::Native,
+                    protocol: Protocol::Http,
+                    host: upstream.ip().to_string(),
+                    port: upstream.port(),
+                    transport: Transport::Tcp,
+                    security: Security::None,
+                },
+                None,
+            )
+            .unwrap();
+        store.initialize_groups().unwrap();
+        store.initialize_subscriptions().unwrap();
+        store.initialize_subscription_history().unwrap();
+        store.initialize_refresh_policy().unwrap();
+        store.initialize_detached_references().unwrap();
+        store.initialize_probe_history().unwrap();
+        store.initialize_session_probe_history().unwrap();
+        store.initialize_applications().unwrap();
+        let app = ApplicationId::parse("desktop:roxiproxy-owned-route-qa.desktop").unwrap();
+        store
+            .add_application(
+                &app,
+                "desktop",
+                Some(desktop.to_str().unwrap()),
+                Some("/usr/bin/touch"),
+            )
+            .unwrap();
+        store
+            .set_application_policy(
+                &app,
+                1,
+                &ApplicationPolicy {
+                    profile_id: Some(profile.id.clone()),
+                    profile_revision: Some(profile.revision),
+                    mode: ApplicationMode::ApplicationProxy,
+                    compatibility: ApplicationCompatibility::Auto,
+                },
+            )
+            .unwrap();
+        let input = ApplicationPreflightInput {
+            application_id: app.as_str().into(),
+            profile_id: profile.id.as_str().into(),
+            profile_revision: profile.revision,
+            host: "target.test".into(),
+            port: target_port,
+            timeout_ms: 5000,
+            alternative: false,
+        };
+        Self {
+            _root: root,
+            paths,
+            input,
+            profile,
+            desktop,
+            sentinel,
+        }
+    }
+    fn review(&self) -> roxiproxy_core::providers::dto::ApplicationPreflightReview {
+        roxiproxy_core::providers::actions::preview_application_preflight(&self.paths, &self.input)
+            .unwrap()
+    }
+    fn supervisor(&self) -> crate::engines::actions::Supervisor {
+        let runtime = self._root.path().join("runtime");
+        std::fs::create_dir(&runtime).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o700)).unwrap();
+        crate::engines::actions::Supervisor::new(
+            "/usr/bin/true".into(),
+            runtime.join("roxiproxy"),
+            self.paths.providers_dir(),
+        )
+        .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn application_route_real_prepare_rejects_stale_review_and_refusal_revokes() {
+    use crate::engines::actions::{
+        observe_application_route, open_application_route, prepare_application_route,
+    };
+    let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let fixture = AppRouteFixture::new(proxy.local_addr().unwrap(), 443);
+    let mut supervisor = fixture.supervisor();
+    let id = InstanceId::parse(&"a".repeat(32)).unwrap();
+    let review = fixture.review();
+    let original = std::fs::read(&fixture.desktop).unwrap();
+    assert!(matches!(
+        prepare_application_route(
+            &mut supervisor,
+            &fixture.paths,
+            id.clone(),
+            fixture.input.clone(),
+            &review.review_token,
+            false
+        )
+        .await,
+        Err(SupervisorError::ConsentRequired)
+    ));
+    assert!(matches!(
+        prepare_application_route(
+            &mut supervisor,
+            &fixture.paths,
+            id.clone(),
+            fixture.input.clone(),
+            &"f".repeat(64),
+            true
+        )
+        .await,
+        Err(SupervisorError::IdentityMismatch)
+    ));
+    assert!(supervisor.is_empty());
+    // Replacing a launcher at the same path invalidates the original review.
+    std::fs::write(
+        &fixture.desktop,
+        [original.as_slice(), b"\n# modified\n"].concat(),
+    )
+    .unwrap();
+    assert!(matches!(
+        prepare_application_route(
+            &mut supervisor,
+            &fixture.paths,
+            id.clone(),
+            fixture.input.clone(),
+            &review.review_token,
+            true
+        )
+        .await,
+        Err(SupervisorError::IdentityMismatch)
+    ));
+    let review = fixture.review();
+    let mut route = prepare_application_route(
+        &mut supervisor,
+        &fixture.paths,
+        id.clone(),
+        fixture.input.clone(),
+        &review.review_token,
+        true,
+    )
+    .await
+    .unwrap();
+    assert!(route.session.snapshot().application_owned);
+    assert!(route.session.snapshot().listener_observed);
+    let identity = route.identity();
+    let diagnostic = roxiproxy_ipc::dto::ConnectionIdentity {
+        instance_id: identity.id.as_str().into(),
+        incarnation: identity.incarnation.as_str().into(),
+        profile_id: identity.profile.profile_id.as_str().into(),
+        revision: identity.profile.revision,
+    };
+    assert!(matches!(
+        crate::engines::actions::exact_session(&supervisor, &diagnostic),
+        Err(roxiproxy_ipc::dto::RemoteErrorCode::InstanceNotFound)
+    ));
+
+    assert!(matches!(
+        open_application_route(&mut route, true).await,
+        Err(SupervisorError::NotReady)
+    ));
+    assert!(matches!(
+        observe_application_route(&mut route, false).await,
+        Err(SupervisorError::ConsentRequired)
+    ));
+    assert!(
+        timeout(Duration::from_millis(50), proxy.accept())
+            .await
+            .is_err()
+    );
+    let refused = tokio::spawn(async move {
+        let (mut stream, _) = proxy.accept().await.unwrap();
+        assert!(
+            header(&mut stream)
+                .await
+                .starts_with("CONNECT target.test:443 HTTP/1.1\r\n")
+        );
+        stream
+            .write_all(b"HTTP/1.1 403 Forbidden\r\n\r\n")
+            .await
+            .unwrap();
+    });
+    assert!(observe_application_route(&mut route, true).await.is_err());
+    timeout(WAIT, refused).await.unwrap().unwrap();
+    assert!(!route.session.snapshot().listener_observed);
+    let until = Instant::now() + WAIT;
+    while !supervisor.is_empty() {
+        supervisor.tick().await;
+        assert!(Instant::now() < until);
+        sleep(Duration::from_millis(10)).await;
+    }
+    assert!(matches!(
+        open_application_route(&mut route, true).await,
+        Err(SupervisorError::NotReady)
+    ));
+    // Reusing an instance ID creates a distinct incarnation; dropping the
+    // old owner cannot revoke the replacement.
+    let old_incarnation = route.identity().incarnation.clone();
+    let mut replacement = prepare_application_route(
+        &mut supervisor,
+        &fixture.paths,
+        id,
+        fixture.input.clone(),
+        &review.review_token,
+        true,
+    )
+    .await
+    .unwrap();
+    assert_ne!(replacement.identity().incarnation, old_incarnation);
+    drop(route);
+    assert!(replacement.session.snapshot().listener_observed);
+    // A changed application revision is refused before any new probe.
+    let mut store =
+        roxiproxy_core::providers::repositories::SqliteProfiles::open(fixture.paths.data_dir())
+            .unwrap();
+    let app =
+        roxiproxy_core::providers::models::ApplicationId::parse(&fixture.input.application_id)
+            .unwrap();
+    store
+        .rename_application(&app, 2, "Renamed fixture")
+        .unwrap();
+    assert!(crate::engines::actions::reconcile_application_route(&mut replacement).is_err());
+    assert!(!replacement.session.snapshot().listener_observed);
+    assert!(!fixture.sentinel.exists());
+}
+
+#[tokio::test]
+async fn application_route_exact_listener_tls_observation_then_scoped_tunnel() {
+    use crate::engines::{
+        actions::{observe_application_route, open_application_route, reconcile_application_route},
+        models::ApplicationRoute,
+    };
+    let tls = TlsFixture::new();
+    let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let destination = target.local_addr().unwrap();
+    let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let fixture = AppRouteFixture::new(proxy.local_addr().unwrap(), destination.port());
+    let review = fixture.review();
+    let identity = NativeSessionIdentity {
+        id: InstanceId::parse(&"a".repeat(32)).unwrap(),
+        incarnation: InstanceId::parse(&"b".repeat(32)).unwrap(),
+        profile: ProfileBinding::from_profile(&fixture.profile),
+    };
+    // Only the test injects the disposable CA; the real preparation path uses
+    // public roots. Neither the scope nor TLS identity verification is relaxed.
+    let session = NativeSession::new_with_connector(
+        identity,
+        fixture.profile.clone(),
+        None,
+        Arc::new(Semaphore::new(32)),
+        NativeConnector::with_qa_root_certificate(tls.ca_der.clone()).unwrap(),
+    )
+    .unwrap();
+    let mut route = ApplicationRoute::new(
+        fixture.paths.clone(),
+        fixture.input.clone(),
+        review,
+        session,
+        Duration::from_secs(60),
+    )
+    .unwrap();
+    route.access = Some(
+        route
+            .session
+            .start_listener(
+                Destination::new("target.test", destination.port()).unwrap(),
+                true,
+            )
+            .await
+            .unwrap(),
+    );
+    let acceptor = TlsAcceptor::from(tls.server);
+    let target_task = tokio::spawn(async move {
+        let (stream, _) = target.accept().await.unwrap();
+        let mut tls = acceptor.accept(stream).await.unwrap();
+        assert!(header(&mut tls).await.starts_with("GET / HTTP/1.1\r\n"));
+        tls.write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            .await
+            .unwrap();
+        tls.shutdown().await.unwrap();
+        drop(tls);
+        // The separately consented scoped transport goes to the same test
+        // destination. Echo a marker; never resolve or dial a caller target.
+        let (mut stream, _) = target.accept().await.unwrap();
+        let mut bytes = [0u8; 5];
+        stream.read_exact(&mut bytes).await.unwrap();
+        assert_eq!(&bytes, b"hello");
+        stream.write_all(&bytes).await.unwrap();
+        assert_eq!(stream.read(&mut bytes).await.unwrap(), 0);
+    });
+    let proxy_task = tokio::spawn(async move {
+        let mut clients = JoinSet::new();
+        for _ in 0..2 {
+            let (mut stream, _) = proxy.accept().await.unwrap();
+            clients.spawn(async move {
+                let request = header(&mut stream).await;
+                assert!(request.starts_with(&format!(
+                    "CONNECT target.test:{} HTTP/1.1\r\n",
+                    destination.port()
+                )));
+                let mut remote = TcpStream::connect(destination).await.unwrap();
+                stream
+                    .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                    .await
+                    .unwrap();
+                let _ = copy_bidirectional(&mut stream, &mut remote).await;
+            });
+        }
+        while let Some(done) = clients.join_next().await {
+            done.unwrap();
+        }
+    });
+    assert!(matches!(
+        open_application_route(&mut route, true).await,
+        Err(SupervisorError::NotReady)
+    ));
+    let observation = observe_application_route(&mut route, true).await.unwrap();
+    assert_eq!(observation.observation.status, 204);
+    assert_eq!(observation.scope, "owned_destination_scoped_listener");
+    assert!(!observation.execution_authorized);
+    assert_eq!(
+        observation.listener_generation,
+        route.current_access().unwrap().generation.as_str()
+    );
+    assert!(matches!(
+        open_application_route(&mut route, false).await,
+        Err(SupervisorError::ConsentRequired)
+    ));
+    let mut stream = open_application_route(&mut route, true).await.unwrap();
+    stream.write_all(b"hello").await.unwrap();
+    let mut echo = [0u8; 5];
+    timeout(WAIT, stream.read_exact(&mut echo))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(&echo, b"hello");
+    assert!(matches!(
+        open_application_route(&mut route, true).await,
+        Err(SupervisorError::NotReady)
+    ));
+    // A changed reviewed policy/launcher revokes the exact live relay.
+    std::fs::write(
+        &fixture.desktop,
+        b"[Desktop Entry]\nType=Application\nName=Changed\nExec=/usr/bin/true\n",
+    )
+    .unwrap();
+    assert!(reconcile_application_route(&mut route).is_err());
+    assert!(!route.session.snapshot().listener_observed);
+    let closed = timeout(WAIT, stream.read(&mut echo)).await.unwrap();
+    assert!(closed.is_err() || matches!(closed, Ok(0)));
+    timeout(WAIT, target_task).await.unwrap().unwrap();
+    timeout(WAIT, proxy_task).await.unwrap().unwrap();
+    assert!(!fixture.sentinel.exists());
+}
+
+#[tokio::test]
+async fn application_route_expiry_and_drop_revoke_listener() {
+    use crate::engines::models::ApplicationRoute;
+    let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let fixture = AppRouteFixture::new(proxy.local_addr().unwrap(), 443);
+    for drop_early in [false, true] {
+        let identity = NativeSessionIdentity {
+            id: InstanceId::parse(&"a".repeat(32)).unwrap(),
+            incarnation: InstanceId::parse(&"b".repeat(32)).unwrap(),
+            profile: ProfileBinding::from_profile(&fixture.profile),
+        };
+        let session = NativeSession::new(
+            identity,
+            fixture.profile.clone(),
+            None,
+            Arc::new(Semaphore::new(32)),
+        )
+        .unwrap();
+        let mut route = ApplicationRoute::new(
+            fixture.paths.clone(),
+            fixture.input.clone(),
+            fixture.review(),
+            session.clone(),
+            Duration::from_millis(150),
+        )
+        .unwrap();
+        route.access = Some(
+            session
+                .start_listener(Destination::new("target.test", 443).unwrap(), true)
+                .await
+                .unwrap(),
+        );
+        assert!(session.snapshot().listener_observed);
+        if drop_early {
+            drop(route);
+        } else {
+            sleep(Duration::from_millis(200)).await;
+            assert!(route.current_access().is_err());
+            assert!(!session.snapshot().listener_observed);
+        }
+        let until = Instant::now() + WAIT;
+        while !session.drained() {
+            assert!(Instant::now() < until);
+            sleep(Duration::from_millis(10)).await;
+        }
+    }
+    assert!(
+        timeout(Duration::from_millis(50), proxy.accept())
+            .await
+            .is_err()
+    );
+}

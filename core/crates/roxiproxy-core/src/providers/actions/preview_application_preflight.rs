@@ -1,7 +1,7 @@
 use crate::{
     paths::AppPaths,
     providers::{
-        adapters::applications::discover_applications,
+        adapters::applications::discover_application_for_paths,
         dto::{ApplicationPolicyInfo, ApplicationPreflightInput, ApplicationPreflightReview},
         errors::ProviderError,
         models::{ApplicationId, ApplicationMode, Destination, EngineId, ProfileId, Protocol},
@@ -46,15 +46,19 @@ pub fn preview_application_preflight(
     if !matches_policy && !input.alternative {
         return Err(ProviderError::Conflict);
     }
-    let discovered = discover_applications()?
-        .into_iter()
-        .find(|app| app.id == id.as_str())
-        .ok_or(ProviderError::NotFound)?;
-    if discovered.executable.is_none() {
-        return Err(ProviderError::InvalidField(
+    let discovered = discover_application_for_paths(paths, id.as_str())?;
+    let executable = discovered
+        .executable
+        .as_deref()
+        .ok_or(ProviderError::InvalidField(
             "application_executable_unavailable",
-        ));
-    }
+        ))?;
+    let executable_stamp = file_stamp(executable)?;
+    let desktop_stamp = discovered
+        .desktop_file
+        .as_deref()
+        .map(file_stamp)
+        .transpose()?;
     let policy = effective.map(|p| ApplicationPolicyInfo {
         profile_id: p.profile_id.as_ref().map(|id| id.as_str().into()),
         profile_revision: p.profile_revision,
@@ -78,7 +82,7 @@ pub fn preview_application_preflight(
     // Checksum for exact reviewed context, not an authorization secret.
     // No credentials or raw desktop arguments enter the review or its digest.
     let bytes = serde_json::to_vec(&(
-        "roxiproxy-application-preflight-v1",
+        "roxiproxy-application-preflight-v2",
         id.as_str(),
         snapshot.application.revision,
         &group_id,
@@ -92,8 +96,12 @@ pub fn preview_application_preflight(
         destination.authority(),
         input.timeout_ms,
         selection,
-        &discovered.executable,
-        &discovered.desktop_file,
+        (
+            &discovered.executable,
+            &discovered.desktop_file,
+            executable_stamp,
+            desktop_stamp,
+        ),
     ))
     .map_err(|_| ProviderError::Storage)?;
     let review_token = hex::encode(ring::digest::digest(&ring::digest::SHA256, &bytes).as_ref());
@@ -123,4 +131,24 @@ pub fn application_preflight_apps(
 ) -> Result<crate::providers::dto::ApplicationPreflightApps, ProviderError> {
     let after = after.map(ApplicationId::parse).transpose()?;
     SqliteProfiles::open_existing(paths.data_dir())?.application_preflight_apps(after.as_ref())
+}
+
+// Metadata fence, not executable authenticity or an execution-safe fd.
+// A replacement at the same path invalidates the reviewed context.
+type FileStamp = (u64, u64, u64, i64, i64, i64, i64);
+fn file_stamp(path: &str) -> Result<FileStamp, ProviderError> {
+    use std::os::unix::fs::MetadataExt;
+    let m = std::fs::symlink_metadata(path).map_err(|_| ProviderError::NotFound)?;
+    if !m.is_file() {
+        return Err(ProviderError::InvalidField("application_file"));
+    }
+    Ok((
+        m.dev(),
+        m.ino(),
+        m.len(),
+        m.mtime(),
+        m.mtime_nsec(),
+        m.ctime(),
+        m.ctime_nsec(),
+    ))
 }

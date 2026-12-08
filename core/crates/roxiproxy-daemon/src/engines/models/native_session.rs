@@ -50,6 +50,7 @@ pub struct NativeSessionSnapshot {
     // Listener is diagnostic only; not a generally authorized route.
     pub listener_observed: bool,
     pub route_authorized: bool,
+    pub application_owned: bool,
 }
 
 struct CapturedProfile {
@@ -57,6 +58,7 @@ struct CapturedProfile {
     credential: Option<Credential>,
 }
 struct State {
+    application_owned: bool,
     captured: Option<Arc<CapturedProfile>>,
     active: usize,
     relays: usize,
@@ -107,6 +109,7 @@ impl NativeSession {
         Ok(Self(Arc::new(Inner {
             identity,
             state: Mutex::new(State {
+                application_owned: false,
                 captured: Some(Arc::new(CapturedProfile {
                     profile,
                     credential,
@@ -150,7 +153,26 @@ impl NativeSession {
             destination: state.access.as_ref().map(|a| a.destination.clone()),
             listener_observed: state.listener.is_some(),
             route_authorized: false,
+            application_owned: state.application_owned,
         }
+    }
+    pub(super) fn claim_application_owner(&self) -> Result<(), SupervisorError> {
+        let mut state = self.state();
+        if state.captured.is_none() {
+            return Err(SupervisorError::NativeSessionStopped);
+        }
+        if state.application_owned
+            || state.listener_running
+            || state.active != 0
+            || state.relays != 0
+        {
+            return Err(SupervisorError::Duplicate);
+        }
+        state.application_owned = true;
+        Ok(())
+    }
+    pub(crate) fn application_owned(&self) -> bool {
+        self.state().application_owned
     }
     pub(crate) fn stop(&self) {
         let mut state = self.state();
@@ -277,7 +299,10 @@ impl NativeSession {
         Ok(access)
     }
 
-    fn check_listener(&self, access: &NativeListenerAccess) -> Result<(), SupervisorError> {
+    pub(super) fn check_listener(
+        &self,
+        access: &NativeListenerAccess,
+    ) -> Result<(), SupervisorError> {
         if self.identity() != &access.identity {
             return Err(SupervisorError::IdentityMismatch);
         }
@@ -371,23 +396,7 @@ impl NativeSession {
         guard: ListenerProbeGuard,
         history_data: Option<std::path::PathBuf>,
     ) -> Result<NativeListenerProbe, SupervisorError> {
-        use roxiproxy_core::providers::models::{
-            EngineId, ProfileSpec, Protocol, Security, Transport,
-        };
-        let profile = Profile {
-            id: access.identity.profile.profile_id.clone(),
-            revision: access.identity.profile.revision,
-            has_credential: true,
-            spec: ProfileSpec {
-                label: "Native listener diagnostic".into(),
-                engine: EngineId::Native,
-                protocol: Protocol::Socks5,
-                host: access.endpoint.ip().to_string(),
-                port: access.endpoint.port(),
-                transport: Transport::Tcp,
-                security: Security::None,
-            },
-        };
+        let profile = local_listener_profile(access);
         let started = Instant::now();
         let observation = run_cancelled(
             &mut lease.cancelled,
@@ -441,6 +450,31 @@ impl NativeSession {
             route_authorized: false,
         })
     }
+    /// Internal transport only, through the exact previously checked local
+    /// listener. The destination comes from the opaque scoped access, not
+    /// from a new caller-supplied target.
+    pub(crate) async fn open_scoped_tunnel(
+        &self,
+        access: &NativeListenerAccess,
+        deadline: Duration,
+    ) -> Result<roxiproxy_core::providers::contracts::Tunnel, SupervisorError> {
+        self.check_listener(access)?;
+        let mut lease = self.acquire()?;
+        let profile = local_listener_profile(access);
+        let tunnel = run_cancelled(
+            &mut lease.cancelled,
+            self.0.connector.open_tunnel(
+                &profile,
+                Some(&access.credential),
+                &access.destination,
+                deadline,
+            ),
+        )
+        .await?
+        .map_err(SupervisorError::NativeProbe)?;
+        self.check_listener(access)?;
+        Ok(tunnel)
+    }
     pub async fn probe(
         &self,
         destination: &Destination,
@@ -478,6 +512,23 @@ impl NativeSession {
             observation,
             route_authorized: false,
         })
+    }
+}
+fn local_listener_profile(access: &NativeListenerAccess) -> Profile {
+    use roxiproxy_core::providers::models::{EngineId, ProfileSpec, Protocol, Security, Transport};
+    Profile {
+        id: access.identity.profile.profile_id.clone(),
+        revision: access.identity.profile.revision,
+        has_credential: true,
+        spec: ProfileSpec {
+            label: "Native listener diagnostic".into(),
+            engine: EngineId::Native,
+            protocol: Protocol::Socks5,
+            host: access.endpoint.ip().to_string(),
+            port: access.endpoint.port(),
+            transport: Transport::Tcp,
+            security: Security::None,
+        },
     }
 }
 struct ListenerProbeGuard {

@@ -1,4 +1,6 @@
 mod discovery;
 mod process_tree;
-pub use discovery::{discover_applications, discover_from_directories};
+pub use discovery::{
+    discover_application_for_paths, discover_applications, discover_from_directories,
+};
 pub use process_tree::{application_processes, process_start_time};

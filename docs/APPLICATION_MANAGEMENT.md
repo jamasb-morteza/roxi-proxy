@@ -142,3 +142,73 @@ installed-plugin rollout or real user database migration.
 RP-05C remains partial. The app-facing authorized route adapter,
 same-app-route prelaunch observation, actual guarded launch execution
 and explicit direct recovery launch remain open. RP-05D remains open.
+
+## RP-05C.02A — owned scoped route adapter (internal Rust)
+
+A trusted in-process caller can prepare_application_route from an exact
+reviewed application context, with explicit consent and the matching
+review checksum. The action creates a fresh supervised Native session,
+captures the current profile through the existing saved-profile path,
+binds the existing authenticated loopback listener for the reviewed
+destination, and rechecks the context. No network request is made by
+preparation alone. The returned ApplicationRoute is a non-cloneable
+owner; it does not expose a credential or local endpoint to its consumer.
+
+observe_application_route sends a fresh HTTPS diagnostic through that
+exact listener and checks incarnation, generation, endpoint, destination
+scope and current application/group/profile review. A failed operation
+or non-2xx observation withdraws the route. A successful current
+observation allows one subsequent, separately consented
+open_application_route admission. This consumes the owner's observation
+before the network await, uses the same listener and its fixed target,
+and rechecks the context before handing the trusted caller a TCP stream.
+Another admission requires another fresh observation. No arbitrary target
+parameter or direct fallback. A subsequent tunnel performs actual
+upstream negotiation but is not itself a TLS identity guarantee;
+the consuming protocol must validate its own peer. Observations never
+assert execution_authorized or general route authorization.
+
+The owner revokes the exact session on explicit close, drop, failed
+review reconciliation or failed probe/connection. A non-renewable
+60-second owner lifetime (development default) also stops the listener.
+Existing shared supervisor/session admission limits and relay cancellation
+are retained. Application-owned sessions are excluded from generic native
+diagnostic inventory, probes and periodic/group monitor admission;
+ordinary supervisor teardown still drains them. A replacement incarnation
+is independent of the old owner's drop. No automatic reconnect.
+Policy checks are point-in-time at preparation, observation, admission
+and explicit reconciliation. No continuous policy watcher or atomic
+database/network/process fence is claimed. Already admitted streams can
+remain until reconciliation or the bounded lifetime expires.
+
+The review checksum is now v2: it includes metadata stamps (device,
+inode, size, mtime and ctime) of the discovered launcher and executable.
+Old review checksums must be regenerated. These stamps detect ordinary
+replacement/edit, not cryptographic authenticity or execution-safe file
+descriptors. Exact application lookup uses the explicit AppPaths account
+and scans for the requested ID, not every executable's runtime. Higher
+priority desktop shadowing is preserved; inventory discovery limits and
+existing unsupported-source limitations remain.
+
+Three new isolated tests cover actual preparation, no-consent/stale
+review gates, same-path launcher edits, no network on preparation,
+generic diagnostic exclusion, real loopback HTTP proxy refusal, draining,
+incarnation reuse, revision change, exact listener HTTPS 204 using the
+existing disposable QA CA, separate consent, consumed observation,
+real scoped byte transport, live relay withdrawal, owner drop and
+expiry (shortened timer in test). The positive new transport test uses
+the Native HTTP upstream; the prior scoped diagnostic tests continue to
+cover all three Native upstream protocols. No external acceptance or
+installed-system changes. The first test run exposed expensive full
+catalog discovery at each recheck; targeted lookup fixed it and the
+three focused tests passed. Full locked offline Rust workspace: 273
+passed, zero failed, 11 default-ignored. Clippy, format, build, diff
+check, existing preflight QML regression and plugin validation passed.
+
+This completes the internal scoped route owner/observation/transport
+slice only. No public IPC/CLI route owner, credentials provisioned to
+external apps, general-purpose multi-destination proxy, guarded process
+spawn, process containment, continuous revision watcher, or production
+rollout. Existing preflight UI still uses its direct-profile diagnostic.
+RP-05C.02 and RP-05 remain partial; next is a reviewed application-facing
+ownership/provisioning contract and guarded launch integration.
