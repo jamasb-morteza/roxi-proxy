@@ -170,6 +170,29 @@ pub struct DiagnosticIdentityArgs {
 #[cfg(target_os = "linux")]
 #[derive(Debug, Subcommand)]
 pub enum ProfileAdminCommand {
+    /// Explicitly enable daemon exact-session history (schema v8).
+    InitSessionHistory {
+        #[arg(long)]
+        consent: bool,
+    },
+    /// Query an exact daemon incarnation's historical observations.
+    SessionHistory {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        instance_id: String,
+        #[arg(long)]
+        incarnation: String,
+        #[arg(long)]
+        host: String,
+        #[arg(long, default_value_t = 443)]
+        port: u16,
+        #[arg(long,default_value_t=25,value_parser=clap::value_parser!(u16).range(1..=50))]
+        limit: u16,
+        #[arg(long)]
+        before: Option<i64>,
+    },
     /// Explicitly enable local native probe history (schema v7).
     InitProbeHistory {
         #[arg(long)]

@@ -1,6 +1,6 @@
 use roxiproxy_core::providers::dto::{
     MetadataImportReceipt, MetadataPreview, MetadataReimportPreview, MetadataReimportReceipt,
-    ProbeHistory, ProfileMetadata,
+    ProbeHistory, ProfileMetadata, SessionProbeHistory,
 };
 use serde::Serialize;
 
@@ -12,6 +12,7 @@ pub enum ProfileAdminResponse {
         schema_version: u32,
     },
     ProbeHistory(Box<ProbeHistory>),
+    SessionHistory(Box<SessionProbeHistory>),
     Preview(MetadataPreview),
     Imported(MetadataImportReceipt),
     ReimportPreview(MetadataReimportPreview),

@@ -109,8 +109,8 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
   - RP-04F.01 [DONE: native one-shot probe history]: explicit v7 migration, exact profile/revision/destination, real local refusal capture, bounded retention, pagination, stale/expired/clock guards. 256 Rust tests passed. See NATIVE_PROBE_HISTORY.md.
   - RP-04F.02 [PARTIAL]: summaries, daemon exact-session persistence, other engines, bounded monitoring, cancellation, events and UI.
     - RP-04F.02A/B [DONE: retained-window metrics]: exact profile/revision/destination, full retained sample counts and success rate, consecutive failures with truncation indicator, successful-only latency min/max/mean and nearest-rank P50/P95. No migration. 258 regular Rust tests passed.
-    - RP-04F.02C [OPEN]: daemon exact-session persistence.
-    - RP-04F.02D [OPEN]: bounded concurrent manual profile probe admission.
+    - RP-04F.02C [DONE: opted-in native daemon session history]: explicit v8, separate exact incarnation/target history with listener generation, revision revalidation, bounded retention and actual isolated daemon refusal capture. No live migration or other engines.
+    - RP-04F.02D [DONE: bounded manual native diagnostic concurrency]: four admitted IPC probes per daemon, existing per-session/global budgets preserved, immediate busy refusal, cancellation/re-admission and real five-session test. No automatic batch/group orchestration or cross-process CLI cap. 262 regular Rust tests passed.
     - RP-04F.02E-H [OPEN]: periodic monitoring, group probing, events and UI.
 - Provider registry and adapters: SOCKS5, HTTP(S), SSH, sing-box/Xray-backed VMess/VLESS/Trojan/Shadowsocks; validate capabilities/configs. WireGuard/OpenVPN/L2TP after baseline.
 - Provider discovery, version checks, explicit install, process supervision, local ports, health probes, redacted logs; enforce host key verification for SSH.

@@ -1405,3 +1405,80 @@ fn detached_reference_cli_reports_restored_identity() {
         json!([])
     );
 }
+
+#[test]
+fn session_history_cli_requires_explicit_upgrade_and_exact_scope() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    std::fs::create_dir(&home).unwrap();
+    invoke(&home, &["group", "init", "--consent"], b"", 0);
+    for cmd in ["init", "init-history", "init-policy", "init-detached"] {
+        invoke(&home, &["subscription", cmd, "--consent"], b"", 0);
+    }
+    invoke(
+        &home,
+        &["profile", "init-probe-history", "--consent"],
+        b"",
+        0,
+    );
+    let p = invoke(
+        &home,
+        &["profile", "create", "--consent"],
+        &serde_json::to_vec(&spec()).unwrap(),
+        0,
+    );
+    let pid = p["data"]["id"].as_str().unwrap();
+    let id = "a".repeat(32);
+    let incarnation = "b".repeat(32);
+    let query = [
+        "profile",
+        "session-history",
+        pid,
+        "--revision",
+        "1",
+        "--instance-id",
+        &id,
+        "--incarnation",
+        &incarnation,
+        "--host",
+        "fixture.invalid",
+    ];
+    assert_eq!(
+        invoke(&home, &query, b"", 1)["error"]["code"],
+        "PROVIDER_SCHEMA_UNSUPPORTED"
+    );
+    assert_eq!(
+        invoke(&home, &["profile", "init-session-history"], b"", 1)["error"]["code"],
+        "CONSENT_REQUIRED"
+    );
+    assert_eq!(
+        invoke(
+            &home,
+            &["profile", "init-session-history", "--consent"],
+            b"",
+            0
+        )["data"]["schema_version"],
+        8
+    );
+    assert_eq!(
+        invoke(
+            &home,
+            &["profile", "init-probe-history", "--consent"],
+            b"",
+            0
+        )["data"]["schema_version"],
+        8
+    );
+    let db = home.join(".local/share/roxiproxy/profiles/profiles.sqlite3");
+    let before = std::fs::read(&db).unwrap();
+    let h = invoke(&home, &query, b"", 0);
+    assert_eq!(h["data"]["instance_id"], id);
+    assert_eq!(h["data"]["incarnation"], incarnation);
+    assert_eq!(h["data"]["attempts"], json!([]));
+    assert_eq!(
+        h["data"]["metrics"]["success_rate_percent"],
+        serde_json::Value::Null
+    );
+    assert_eq!(h["data"]["route_authorized"], false);
+    assert_eq!(std::fs::read(&db).unwrap(), before);
+}

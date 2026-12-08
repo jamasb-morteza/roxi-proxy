@@ -9,7 +9,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-pub fn initialize_probe_history(data: &Path, consent: bool) -> Result<(), ProviderError> {
+pub fn initialize_probe_history(data: &Path, consent: bool) -> Result<u32, ProviderError> {
     if !consent {
         return Err(ProviderError::ConsentRequired);
     }

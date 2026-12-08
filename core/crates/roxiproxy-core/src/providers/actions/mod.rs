@@ -73,3 +73,9 @@ pub use probe_history::{initialize_probe_history, probe_history, record_native_p
 mod summarize_probe_history;
 #[cfg(target_os = "linux")]
 pub(crate) use summarize_probe_history::summarize_probe_history;
+#[cfg(target_os = "linux")]
+mod session_probe_history;
+#[cfg(target_os = "linux")]
+pub use session_probe_history::{
+    initialize_session_probe_history, record_session_probe_result, session_probe_history,
+};

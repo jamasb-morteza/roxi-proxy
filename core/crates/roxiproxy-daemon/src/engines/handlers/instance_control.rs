@@ -5,11 +5,13 @@ use roxiproxy_ipc::{
 };
 use std::{future::Future, pin::Pin};
 use tokio::sync::Mutex;
+const MANUAL_DIAGNOSTIC_LIMIT: usize = 4;
 
 pub struct DaemonInstanceControl {
     pub supervisor: Mutex<Supervisor>,
     profile_data: Option<std::path::PathBuf>,
     inventory_limit: std::sync::Arc<tokio::sync::Semaphore>,
+    diagnostic_limit: std::sync::Arc<tokio::sync::Semaphore>,
 }
 impl DaemonInstanceControl {
     pub fn new(supervisor: Supervisor) -> Self {
@@ -17,6 +19,9 @@ impl DaemonInstanceControl {
             supervisor: Mutex::new(supervisor),
             profile_data: None,
             inventory_limit: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
+            diagnostic_limit: std::sync::Arc::new(tokio::sync::Semaphore::new(
+                MANUAL_DIAGNOSTIC_LIMIT,
+            )),
         }
     }
 }
@@ -26,6 +31,9 @@ impl DaemonInstanceControl {
             supervisor: Mutex::new(supervisor),
             profile_data: Some(data),
             inventory_limit: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
+            diagnostic_limit: std::sync::Arc::new(tokio::sync::Semaphore::new(
+                MANUAL_DIAGNOSTIC_LIMIT,
+            )),
         }
     }
 }
@@ -110,6 +118,7 @@ impl InstanceControl for DaemonInstanceControl {
                 .acquire_owned()
                 .await
                 .map_err(|_| RemoteErrorCode::DiagnosticProfileUnavailable)?;
+            let history_data = data.clone();
             let current = tokio::task::spawn_blocking(move || {
                 let _permit = permit;
                 check_profile_revision(&data, &binding)
@@ -128,7 +137,17 @@ impl InstanceControl for DaemonInstanceControl {
                     .map_err(|_| RemoteErrorCode::DiagnosticNotReady)?;
                 return Err(RemoteErrorCode::DiagnosticProfileUnavailable);
             }
-            crate::engines::actions::probe_native_diagnostic(&supervisor, identity)
+            let admission = self
+                .diagnostic_limit
+                .clone()
+                .try_acquire_owned()
+                .map_err(|_| RemoteErrorCode::DiagnosticBusy)?;
+            crate::engines::actions::probe_native_diagnostic(
+                &supervisor,
+                identity,
+                history_data,
+                admission,
+            )
         })
     }
     fn stop_native_diagnostic<'a>(

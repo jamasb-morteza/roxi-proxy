@@ -21,3 +21,5 @@ pub use native_diagnostics::{
 mod check_profile_revision;
 pub use check_profile_revision::check_profile_revision;
 pub(crate) use native_diagnostics::exact_session;
+mod persist_listener_observation;
+pub(crate) use persist_listener_observation::persist_listener_observation;

@@ -25,3 +25,5 @@ mod subscription_refresh;
 pub(crate) use subscription_refresh::{RefreshItem, RefreshSnapshot};
 mod refresh_policy;
 pub use refresh_policy::RefreshPolicy;
+mod session_probe_scope;
+pub use session_probe_scope::SessionProbeScope;

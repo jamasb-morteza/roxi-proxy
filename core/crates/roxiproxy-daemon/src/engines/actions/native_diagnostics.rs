@@ -144,9 +144,11 @@ pub(crate) fn exact_session(
 pub fn probe_native_diagnostic(
     supervisor: &Supervisor,
     identity: &ConnectionIdentity,
+    data: std::path::PathBuf,
+    admission: tokio::sync::OwnedSemaphorePermit,
 ) -> Result<(), RemoteErrorCode> {
     exact_session(supervisor, identity)?
-        .schedule_listener_probe(true)
+        .schedule_listener_probe(true, data, admission)
         .map_err(map_error)
 }
 pub fn stop_native_diagnostic(

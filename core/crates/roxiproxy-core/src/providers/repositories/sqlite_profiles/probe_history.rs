@@ -69,7 +69,7 @@ pub(super) fn verify_probe_schema(conn: &Connection) -> Result<(), ProviderError
     Ok(())
 }
 fn require(conn: &Connection) -> Result<(), ProviderError> {
-    if schema_version(conn)? != 7 {
+    if !matches!(schema_version(conn)?, 7 | 8) {
         return Err(ProviderError::Schema);
     }
     verify_probe_schema(conn)
@@ -132,7 +132,7 @@ fn freshness(
     )
 }
 impl SqliteProfiles {
-    pub fn initialize_probe_history(&mut self) -> Result<(), ProviderError> {
+    pub fn initialize_probe_history(&mut self) -> Result<u32, ProviderError> {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -140,14 +140,16 @@ impl SqliteProfiles {
         super::detached_references::verify_detached_schema(&tx)?;
         match schema_version(&tx)? {
             6 => tx.execute_batch(SCHEMA).map_err(storage)?,
-            7 => {}
+            7 | 8 => {}
             _ => return Err(ProviderError::Schema),
         }
         verify_probe_schema(&tx)?;
-        tx.commit().map_err(storage)
+        let version = schema_version(&tx)? as u32;
+        tx.commit().map_err(storage)?;
+        Ok(version)
     }
     pub fn probe_history_enabled(&self) -> Result<bool, ProviderError> {
-        if schema_version(&self.conn)? == 7 {
+        if matches!(schema_version(&self.conn)?, 7 | 8) {
             verify_probe_schema(&self.conn)?;
             Ok(true)
         } else {

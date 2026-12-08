@@ -7,12 +7,13 @@ use roxiproxy_core::{
     providers::{
         actions::{
             apply_metadata_reimport, apply_profile_metadata, create_profile, delete_profile,
-            initialize_probe_history, preview_metadata_reimport, preview_profile_metadata,
-            probe_history, show_profile, update_profile,
+            initialize_probe_history, initialize_session_probe_history, preview_metadata_reimport,
+            preview_profile_metadata, probe_history, session_probe_history, show_profile,
+            update_profile,
         },
         dto::MAX_PREVIEW_BYTES,
         errors::ProviderError,
-        models::{Destination, ProfileId, ProfileSpec},
+        models::{Destination, ProfileId, ProfileSpec, SessionProbeScope},
     },
 };
 use std::io::{self, Read};
@@ -55,10 +56,34 @@ pub fn run(
     let data = paths.data_dir();
     use ProfileAdminCommand::*;
     Ok(match command {
-        InitProbeHistory { consent } => {
-            initialize_probe_history(data, consent)?;
-            ProfileAdminResponse::Initialized { schema_version: 7 }
+        InitSessionHistory { consent } => {
+            initialize_session_probe_history(data, consent)?;
+            ProfileAdminResponse::Initialized { schema_version: 8 }
         }
+        SessionHistory {
+            id,
+            revision,
+            instance_id,
+            incarnation,
+            host,
+            port,
+            limit,
+            before,
+        } => ProfileAdminResponse::SessionHistory(Box::new(session_probe_history(
+            data,
+            &SessionProbeScope::new(
+                ProfileId::parse(&id)?,
+                revision,
+                &instance_id,
+                &incarnation,
+                Destination::new(&host, port)?,
+            )?,
+            limit,
+            before,
+        )?)),
+        InitProbeHistory { consent } => ProfileAdminResponse::Initialized {
+            schema_version: initialize_probe_history(data, consent)?,
+        },
         ProbeHistory {
             id,
             revision,

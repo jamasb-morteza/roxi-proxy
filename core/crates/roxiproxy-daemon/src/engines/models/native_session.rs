@@ -333,12 +333,17 @@ impl NativeSession {
         self.check_listener(access)?;
         let lease = self.acquire()?;
         let guard = self.begin_listener_probe(access)?;
-        self.perform_listener_probe(access, deadline, lease, guard)
+        self.perform_listener_probe(access, deadline, lease, guard, None)
             .await
     }
     /// Admit before returning an acknowledgment. The bounded task is owned by
     /// the session's cancellation token and leases, not by the IPC client.
-    pub(crate) fn schedule_listener_probe(&self, consent: bool) -> Result<(), SupervisorError> {
+    pub(crate) fn schedule_listener_probe(
+        &self,
+        consent: bool,
+        data: std::path::PathBuf,
+        admission: OwnedSemaphorePermit,
+    ) -> Result<(), SupervisorError> {
         if !consent {
             return Err(SupervisorError::ConsentRequired);
         }
@@ -351,8 +356,9 @@ impl NativeSession {
         let guard = self.begin_listener_probe(&access)?;
         let session = self.clone();
         tokio::spawn(async move {
+            let _admission = admission;
             let _ = session
-                .perform_listener_probe(&access, Duration::from_secs(5), lease, guard)
+                .perform_listener_probe(&access, Duration::from_secs(5), lease, guard, Some(data))
                 .await;
         });
         Ok(())
@@ -363,6 +369,7 @@ impl NativeSession {
         deadline: Duration,
         mut lease: ProbeLease,
         guard: ListenerProbeGuard,
+        history_data: Option<std::path::PathBuf>,
     ) -> Result<NativeListenerProbe, SupervisorError> {
         use roxiproxy_core::providers::models::{
             EngineId, ProfileSpec, Protocol, Security, Transport,
@@ -381,6 +388,7 @@ impl NativeSession {
                 security: Security::None,
             },
         };
+        let started = Instant::now();
         let observation = run_cancelled(
             &mut lease.cancelled,
             probe_native_with_connector(
@@ -393,6 +401,35 @@ impl NativeSession {
             ),
         )
         .await?;
+        self.check_listener(access)?;
+        let elapsed = started.elapsed();
+        let observation = if let Some(data) = history_data {
+            let captured = lease
+                .captured
+                .as_ref()
+                .ok_or(SupervisorError::NativeSessionStopped)?
+                .profile
+                .clone();
+            let scope = roxiproxy_core::providers::models::SessionProbeScope::new(
+                captured.id.clone(),
+                captured.revision,
+                self.identity().id.as_str(),
+                self.identity().incarnation.as_str(),
+                access.destination.clone(),
+            )
+            .map_err(SupervisorError::NativeProbe)?;
+            crate::engines::actions::persist_listener_observation(
+                data,
+                captured,
+                scope,
+                access.generation.as_str().into(),
+                elapsed,
+                observation,
+            )
+            .await
+        } else {
+            observation
+        };
         self.check_listener(access)?;
         guard.finish(&observation)?;
         let observation = observation.map_err(SupervisorError::NativeProbe)?;

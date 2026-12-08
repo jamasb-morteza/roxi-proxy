@@ -41,3 +41,5 @@ mod probe_history;
 pub use probe_history::{ProbeAttempt, ProbeFreshness, ProbeHistory};
 mod probe_metrics;
 pub use probe_metrics::{LatencyMetrics, ProbeMetrics};
+mod session_probe_history;
+pub use session_probe_history::{SessionProbeAttempt, SessionProbeHistory};

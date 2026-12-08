@@ -920,3 +920,228 @@ async fn stale_native_diagnostic_revision_is_revoked_before_probe_admission() {
     daemon.signal("-TERM");
     assert!(daemon.wait().success());
 }
+
+#[tokio::test]
+async fn opted_in_daemon_history_and_bounded_concurrent_manual_probes() {
+    use roxiproxy_core::providers::{
+        contracts::ProfileRepository,
+        models::{
+            Destination, EngineId, ProfileSpec, Protocol, Security, SessionProbeScope, Transport,
+        },
+        repositories::SqliteProfiles,
+    };
+    use roxiproxy_ipc::{
+        adapters::{
+            list_native_diagnostics, probe_native_diagnostic, start_native_diagnostic,
+            stop_native_diagnostic,
+        },
+        dto::{DiagnosticHealth, DiagnosticTarget, RemoteErrorCode, StartNativeDiagnostic},
+    };
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+        time::{sleep, timeout},
+    };
+    let f = Fixture::new();
+    let data = f.home.join(".local/share/roxiproxy");
+    let mut repo = SqliteProfiles::open(&data).unwrap();
+    repo.initialize_groups().unwrap();
+    repo.initialize_subscriptions().unwrap();
+    repo.initialize_subscription_history().unwrap();
+    repo.initialize_refresh_policy().unwrap();
+    repo.initialize_detached_references().unwrap();
+    repo.initialize_probe_history().unwrap();
+    repo.initialize_session_probe_history().unwrap();
+    assert_eq!(repo.initialize_probe_history().unwrap(), 8);
+    let mut listeners = Vec::new();
+    let mut profiles = Vec::new();
+    for n in 0..5 {
+        let upstream = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        profiles.push(
+            repo.create(
+                &ProfileSpec {
+                    label: format!("QA {n}"),
+                    engine: EngineId::Native,
+                    protocol: Protocol::Http,
+                    host: "127.0.0.1".into(),
+                    port: upstream.local_addr().unwrap().port(),
+                    transport: Transport::Tcp,
+                    security: Security::None,
+                },
+                None,
+            )
+            .unwrap(),
+        );
+        listeners.push(upstream);
+    }
+    drop(repo);
+    let mut daemon = f.spawn();
+    daemon.ready(&f.socket()).await;
+    let target = DiagnosticTarget {
+        host: "fixture.invalid".into(),
+        port: 443,
+    };
+    let mut sessions = Vec::new();
+    for (n, p) in profiles.iter().enumerate() {
+        let req = StartNativeDiagnostic {
+            instance_id: format!("{:032x}", n + 1),
+            profile_id: p.id.as_str().into(),
+            revision: p.revision,
+            target: target.clone(),
+        };
+        sessions.push(
+            start_native_diagnostic(&f.socket(), WAIT, &req, true)
+                .await
+                .unwrap(),
+        );
+    }
+    let scope = |n: usize| {
+        SessionProbeScope::new(
+            profiles[n].id.clone(),
+            1,
+            &sessions[n].identity.instance_id,
+            &sessions[n].identity.incarnation,
+            Destination::new(&target.host, target.port).unwrap(),
+        )
+        .unwrap()
+    };
+    let history = |n: usize| {
+        SqliteProfiles::open_existing(&data)
+            .unwrap()
+            .session_probe_history(&scope(n), 10, None)
+            .unwrap()
+    };
+    let mut stalled = Vec::new();
+    for n in 0..4 {
+        probe_native_diagnostic(&f.socket(), WAIT, &sessions[n].identity, true)
+            .await
+            .unwrap();
+        let (mut stream, _) = timeout(WAIT, listeners[n].accept()).await.unwrap().unwrap();
+        let mut header = Vec::new();
+        timeout(WAIT, async {
+            while !header.ends_with(b"\r\n\r\n") {
+                assert!(header.len() < 8192);
+                header.push(stream.read_u8().await.unwrap());
+            }
+        })
+        .await
+        .unwrap();
+        assert!(header.starts_with(b"CONNECT fixture.invalid:443 HTTP/1.1\r\n"));
+        stalled.push(stream);
+    }
+    assert!(matches!(
+        probe_native_diagnostic(&f.socket(), WAIT, &sessions[4].identity, true).await,
+        Err(IpcError::Remote(RemoteErrorCode::DiagnosticBusy))
+    ));
+    assert!(
+        timeout(Duration::from_millis(100), listeners[4].accept())
+            .await
+            .is_err()
+    );
+    assert!(history(4).attempts.is_empty());
+    // Cancel one admitted session. No completed observation is invented.
+    stop_native_diagnostic(&f.socket(), WAIT, &sessions[0].identity, true)
+        .await
+        .unwrap();
+    let until = Instant::now() + WAIT;
+    while list_native_diagnostics(&f.socket(), WAIT)
+        .await
+        .unwrap()
+        .iter()
+        .any(|r| r.identity == sessions[0].identity)
+    {
+        assert!(Instant::now() < until);
+        sleep(Duration::from_millis(10)).await;
+    }
+    assert!(history(0).attempts.is_empty());
+    // Completing a real observed failure records it in the daemon scope.
+    stalled[1]
+        .write_all(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n")
+        .await
+        .unwrap();
+    let until = Instant::now() + WAIT;
+    loop {
+        let h = history(1);
+        if let Some(row) = h.attempts.first() {
+            assert_eq!(h.attempts.len(), 1);
+            assert_eq!(row.listener_generation.len(), 32);
+            assert_eq!(row.observation.protocol, "http");
+            assert_eq!(
+                row.observation.error_code.as_deref(),
+                Some("PROXY_REJECTED")
+            );
+            assert_eq!(row.observation.status, None);
+            assert_eq!(row.observation.latency_ms, None);
+            assert_eq!(h.metrics.failures, 1);
+            assert!(!h.route_authorized);
+            let one_shot = SqliteProfiles::open_existing(&data)
+                .unwrap()
+                .probe_history(&profiles[1].id, 1, &scope(1).destination, 10, None)
+                .unwrap();
+            assert!(one_shot.attempts.is_empty());
+            let mut other = scope(1);
+            other.incarnation =
+                roxiproxy_core::providers::models::ProfileId::parse(&"f".repeat(32)).unwrap();
+            assert!(
+                SqliteProfiles::open_existing(&data)
+                    .unwrap()
+                    .session_probe_history(&other, 10, None)
+                    .unwrap()
+                    .attempts
+                    .is_empty()
+            );
+            break;
+        }
+        assert!(Instant::now() < until);
+        sleep(Duration::from_millis(10)).await;
+    }
+    // A released admission allows another explicitly requested profile.
+    let until = Instant::now() + WAIT;
+    loop {
+        match probe_native_diagnostic(&f.socket(), WAIT, &sessions[4].identity, true).await {
+            Ok(()) => break,
+            Err(IpcError::Remote(RemoteErrorCode::DiagnosticBusy)) => {
+                assert!(Instant::now() < until);
+                sleep(Duration::from_millis(10)).await;
+            }
+            other => panic!("unexpected admission: {other:?}"),
+        }
+    }
+    let (mut stream, _) = timeout(WAIT, listeners[4].accept()).await.unwrap().unwrap();
+    let mut header = Vec::new();
+    timeout(WAIT, async {
+        while !header.ends_with(b"\r\n\r\n") {
+            assert!(header.len() < 8192);
+            header.push(stream.read_u8().await.unwrap());
+        }
+    })
+    .await
+    .unwrap();
+    stream
+        .write_all(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n")
+        .await
+        .unwrap();
+    let until = Instant::now() + WAIT;
+    loop {
+        let h = history(4);
+        if !h.attempts.is_empty() {
+            assert_eq!(h.metrics.failures, 1);
+            let rows = list_native_diagnostics(&f.socket(), WAIT).await.unwrap();
+            if rows
+                .iter()
+                .any(|r| r.identity == sessions[4].identity && r.health == DiagnosticHealth::Failed)
+            {
+                break;
+            }
+        }
+        assert!(Instant::now() < until);
+        sleep(Duration::from_millis(10)).await;
+    }
+    for session in &sessions[1..] {
+        stop_native_diagnostic(&f.socket(), WAIT, &session.identity, true)
+            .await
+            .unwrap();
+    }
+    daemon.signal("-TERM");
+    assert!(daemon.wait().success());
+}
