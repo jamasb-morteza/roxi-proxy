@@ -943,3 +943,91 @@ fn subscription_refresh_cli_checks_review_and_preserves_detached_profiles() {
         json!([])
     );
 }
+
+#[test]
+fn subscription_history_cli_is_explicit_and_reports_actual_attempts() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    std::fs::create_dir(&home).unwrap();
+    invoke(&home, &["group", "init", "--consent"], b"", 0);
+    invoke(&home, &["subscription", "init", "--consent"], b"", 0);
+    let s = invoke(
+        &home,
+        &[
+            "subscription",
+            "create",
+            "--label",
+            "QA source",
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    let sid = s["data"]["id"].as_str().unwrap();
+    assert_eq!(
+        invoke(&home, &["subscription", "history", sid], b"", 1)["error"]["code"],
+        "PROVIDER_SCHEMA_UNSUPPORTED"
+    );
+    assert_eq!(
+        invoke(&home, &["subscription", "init-history"], b"", 1)["error"]["code"],
+        "CONSENT_REQUIRED"
+    );
+    assert_eq!(
+        invoke(
+            &home,
+            &["subscription", "init-history", "--consent"],
+            b"",
+            0
+        )["data"]["schema_version"],
+        4
+    );
+    assert_eq!(
+        invoke(&home, &["subscription", "init", "--consent"], b"", 0)["data"]["schema_version"],
+        4
+    );
+    let raw=serde_json::to_vec(&json!({"schema_version":1,"subscription_id":sid,"expected_revision":1,"items":[{"source_key":"a","expected_profile_revision":null,"spec":spec()}]})).unwrap();
+    let p = invoke(&home, &["subscription", "preview-refresh"], &raw, 0);
+    let token = p["data"]["review_token"].as_str().unwrap();
+    invoke(
+        &home,
+        &[
+            "subscription",
+            "apply-refresh",
+            "--review-token",
+            token,
+            "--consent",
+        ],
+        &raw,
+        0,
+    );
+    invoke(
+        &home,
+        &[
+            "subscription",
+            "apply-refresh",
+            "--review-token",
+            token,
+            "--consent",
+        ],
+        &raw,
+        1,
+    );
+    let h = invoke(
+        &home,
+        &["subscription", "history", sid, "--limit", "1"],
+        b"",
+        0,
+    );
+    assert_eq!(h["data"]["attempts"][0]["error_code"], "PROFILE_CONFLICT");
+    let before = h["data"]["next_before"].as_i64().unwrap().to_string();
+    let older = invoke(
+        &home,
+        &["subscription", "history", sid, "--before", &before],
+        b"",
+        0,
+    );
+    assert_eq!(older["data"]["attempts"][0]["added"], 1);
+    assert_eq!(older["data"]["attempts"][0]["committed_revision"], 2);
+    assert!(older["data"]["last_success_at_ms"].as_i64().unwrap() > 0);
+    assert!(older["data"]["last_failure_at_ms"].as_i64().unwrap() > 0);
+}

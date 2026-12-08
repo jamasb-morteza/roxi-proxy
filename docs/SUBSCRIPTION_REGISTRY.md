@@ -106,3 +106,48 @@ and actual CLI review/consent/exact-input/deletion-preservation checks.
 Full locked offline workspace: 239 passed, zero failed, 11 default-ignored.
 Strict Clippy, formatting and git diff check passed. No live database,
 network or installed plugin changed.
+
+## RP-04E.03A — durable local refresh attempt history
+
+Explicit consented migration from schema v3 to v4 enables history.
+Existing v1-v3 stores continue to operate with their previous behavior;
+reads never migrate. Group and subscription initialization report the
+actual current version, never downgrade v4. Previous v3-only binaries
+cannot read v4. No automatic live migration or backup/restore rollout.
+
+    roxiproxy subscription init-history --consent --json
+    roxiproxy subscription history SUBSCRIPTION_ID --limit 25 --json
+    roxiproxy subscription history SUBSCRIPTION_ID --before SEQUENCE --json
+
+A successful local reviewed apply, including no-op apply, records the
+requested and committed source revisions, UTC epoch milliseconds at
+the end of processing (immediately before commit), monotonic processing
+duration in milliseconds and added/updated/unchanged/detached counts.
+Success history and profile/reference changes commit atomically.
+History write failure rolls back the entire refresh. No-op history
+writes do not change profile or source revisions. Preview remains
+read-only. A consented, parsed request that reaches the existing writable
+repository and fails apply may record the stable error code after rollback
+in a separate transaction. Failure recording is best effort: unavailable
+storage, deleted source, process termination, or failed history insertion
+can prevent it; the original operation error is returned. Malformed input,
+unconsented requests and preview failures are not recorded.
+
+Only counts, revisions, timestamps and stable error codes are stored,
+not raw input, credentials or endpoint data. History is source-scoped,
+ordered by database sequence (not wall clock), cursor-paginated up to 50
+rows, and bounded to the newest 64 plus the latest of each outcome when
+older (at most 66 rows per source). Last success/failure timestamps
+refer to the latest retained attempt of each kind; neither means
+runtime connectivity. Source deletion cascades history; profiles remain.
+A no-op can be explicitly repeated with the same review because the
+review token covers metadata, not history.
+
+Five new tests verified explicit migration/rollback, read-only paginated
+history, stale failure recording, retention, no-op revision preservation,
+injected success-history failure rolling back data, cascading history
+deletion and actual CLI history. Full locked offline Rust workspace:
+244 passed, zero failed, 11 default-ignored. Strict Clippy, formatting
+and diff checks passed. No live database, installed plugin or network
+changes. Remote retrieval, automatic retry/scheduling, historical key
+reattachment, QML/IPC and full lifecycle acceptance remain open.

@@ -43,6 +43,7 @@ impl SqliteProfiles {
     pub(crate) fn apply_subscription_snapshot(
         &mut self,
         id: &SubscriptionId,
+        started: std::time::Instant,
         plan: impl FnOnce(&RefreshSnapshot) -> Result<Vec<RefreshItem>, ProviderError>,
     ) -> Result<(u64, Vec<RefreshRow>), ProviderError> {
         let tx = self
@@ -138,6 +139,13 @@ impl SqliteProfiles {
             .map_err(storage)?;
             revision += 1;
         }
+        super::subscription_history::record(
+            &tx,
+            id,
+            current.source.revision,
+            started,
+            Ok((revision, &rows)),
+        )?;
         tx.commit().map_err(storage)?;
         Ok((revision, rows))
     }

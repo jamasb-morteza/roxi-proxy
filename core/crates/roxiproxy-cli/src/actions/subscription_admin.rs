@@ -7,8 +7,9 @@ use roxiproxy_core::{
     providers::{
         actions::{
             apply_subscription_refresh, create_subscription, delete_subscription,
-            initialize_subscriptions, list_subscriptions, preview_subscription_refresh,
-            rename_subscription, replace_subscription_references, show_subscription,
+            initialize_subscription_history, initialize_subscriptions, list_subscriptions,
+            preview_subscription_refresh, rename_subscription, replace_subscription_references,
+            show_subscription, subscription_history,
         },
         dto::MAX_PREVIEW_BYTES,
         errors::ProviderError,
@@ -36,6 +37,16 @@ pub fn run(
     let data = paths.data_dir();
     use SubscriptionAdminCommand::*;
     Ok(match command {
+        InitHistory { consent } => {
+            initialize_subscription_history(data, consent)?;
+            SubscriptionAdminResponse::Initialized { schema_version: 4 }
+        }
+        History { id, limit, before } => SubscriptionAdminResponse::History(subscription_history(
+            data,
+            &SubscriptionId::parse(&id)?,
+            limit,
+            before,
+        )?),
         PreviewRefresh => SubscriptionAdminResponse::RefreshPreview(preview_subscription_refresh(
             data,
             &read_snapshot()?,
@@ -54,10 +65,9 @@ pub fn run(
                 consent,
             )?)
         }
-        Init { consent } => {
-            initialize_subscriptions(data, consent)?;
-            SubscriptionAdminResponse::Initialized { schema_version: 3 }
-        }
+        Init { consent } => SubscriptionAdminResponse::Initialized {
+            schema_version: initialize_subscriptions(data, consent)?,
+        },
         Create { label, consent } => {
             SubscriptionAdminResponse::Subscription(create_subscription(data, &label, consent)?)
         }

@@ -42,3 +42,7 @@ pub use manage_subscriptions::{
 mod refresh_subscription;
 #[cfg(target_os = "linux")]
 pub use refresh_subscription::{apply_subscription_refresh, preview_subscription_refresh};
+#[cfg(target_os = "linux")]
+mod subscription_history;
+#[cfg(target_os = "linux")]
+pub use subscription_history::{initialize_subscription_history, subscription_history};

@@ -268,6 +268,19 @@ pub enum GroupAdminCommand {
 #[cfg(target_os = "linux")]
 #[derive(Debug, Subcommand)]
 pub enum SubscriptionAdminCommand {
+    /// Explicitly enable durable refresh history (upgrade existing v3 to v4).
+    InitHistory {
+        #[arg(long)]
+        consent: bool,
+    },
+    /// Read bounded refresh attempt history without migrating storage.
+    History {
+        id: String,
+        #[arg(long,default_value_t=25,value_parser=clap::value_parser!(u16).range(1..=50))]
+        limit: u16,
+        #[arg(long)]
+        before: Option<u64>,
+    },
     /// Review a complete local metadata snapshot without writing.
     PreviewRefresh,
     /// Apply a reviewed snapshot transactionally; detach removed items only.

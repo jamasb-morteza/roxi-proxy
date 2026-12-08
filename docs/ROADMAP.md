@@ -96,7 +96,10 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 - RP-04E [PARTIAL]: subscription lifecycle and preservation of references.
   - RP-04E.01 [DONE: manual metadata source registry]: explicit SQLite v2-to-v3 migration, source CRUD and stable item-to-profile references, revision fencing, rollback, profile deletion protection and preserved references through metadata reimport. Local CLI only; 234 regular Rust tests passed. See SUBSCRIPTION_REGISTRY.md.
   - RP-04E.02 [DONE: reviewed local metadata snapshots]: bounded preview/apply, source and profile revisions, added/updated/unchanged/detached entries, stable IDs for retained keys, shared dependency guards, preserved group memberships and atomic rollback. 239 regular Rust tests passed. Historical reattachment, external fetch and automatic synchronization remain open. See SUBSCRIPTION_REGISTRY.md.
-  - RP-04E.03 [OPEN]: supported source retrieval, refresh history and scheduling, UI/IPC, isolated acceptance.
+  - RP-04E.03 [PARTIAL]: supported source retrieval, refresh history and scheduling, UI/IPC, isolated acceptance.
+    - RP-04E.03A [DONE: local refresh history]: explicit v3-to-v4 migration, atomic success record, best-effort failure record, bounded retention, last outcome timestamps and CLI pagination. 244 regular Rust tests passed. No live migration. See SUBSCRIPTION_REGISTRY.md.
+    - RP-04E.03B [OPEN]: local history UI and subscription inventory.
+    - RP-04E.03C [OPEN]: supported retrieval, retry/scheduling, historical reattachment, IPC and integrated acceptance.
 - RP-04F: exact-route probes, persisted history, freshness and bounded monitoring.
 - Provider registry and adapters: SOCKS5, HTTP(S), SSH, sing-box/Xray-backed VMess/VLESS/Trojan/Shadowsocks; validate capabilities/configs. WireGuard/OpenVPN/L2TP after baseline.
 - Provider discovery, version checks, explicit install, process supervision, local ports, health probes, redacted logs; enforce host key verification for SSH.

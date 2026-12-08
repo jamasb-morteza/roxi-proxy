@@ -171,13 +171,23 @@ pub fn apply_subscription_refresh(
         return Err(ProviderError::InvalidField("review_token"));
     }
     let (id, input) = parse(raw)?;
-    let (revision, rows) = SqliteProfiles::open_existing_writable(data)?
-        .apply_subscription_snapshot(&id, |snapshot| {
-            if token(raw, snapshot)? != expected {
-                return Err(ProviderError::Conflict);
-            }
-            Ok(plan(&input, snapshot)?.0)
-        })?;
+    let started = std::time::Instant::now();
+    let mut repo = SqliteProfiles::open_existing_writable(data)?;
+    let result = repo.apply_subscription_snapshot(&id, started, |snapshot| {
+        if token(raw, snapshot)? != expected {
+            return Err(ProviderError::Conflict);
+        }
+        Ok(plan(&input, snapshot)?.0)
+    });
+    let (revision, rows) = match result {
+        Ok(receipt) => receipt,
+        Err(error) => {
+            // The refresh transaction has already rolled back. History is
+            // best-effort on failure: an unavailable DB cannot log itself.
+            let _ = repo.record_subscription_failure(&id, input.expected_revision, started, &error);
+            return Err(error);
+        }
+    };
     Ok(SubscriptionRefreshReceipt {
         subscription_id: id.as_str().into(),
         revision,

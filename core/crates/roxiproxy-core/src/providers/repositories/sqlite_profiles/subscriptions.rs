@@ -83,14 +83,14 @@ pub(super) fn verify_subscription_schema(conn: &Connection) -> Result<(), Provid
     Ok(())
 }
 pub(super) fn require_subscriptions(conn: &Connection) -> Result<(), ProviderError> {
-    if schema_version(conn)? != 3 {
+    if !matches!(schema_version(conn)?, 3 | 4) {
         return Err(ProviderError::Schema);
     }
     verify_subscription_schema(conn)
 }
 impl SqliteProfiles {
     /// Explicit upgrade from an existing v2 store only.
-    pub fn initialize_subscriptions(&mut self) -> Result<(), ProviderError> {
+    pub fn initialize_subscriptions(&mut self) -> Result<u32, ProviderError> {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -98,11 +98,13 @@ impl SqliteProfiles {
         super::groups::verify_group_schema(&tx)?;
         match schema_version(&tx)? {
             2 => tx.execute_batch(SUBSCRIPTION_SCHEMA).map_err(storage)?,
-            3 => {}
+            3 | 4 => {}
             _ => return Err(ProviderError::Schema),
         }
         verify_subscription_schema(&tx)?;
-        tx.commit().map_err(storage)
+        let version = schema_version(&tx)? as u32;
+        tx.commit().map_err(storage)?;
+        Ok(version)
     }
 }
 pub(super) fn load(conn: &Connection, id: &SubscriptionId) -> Result<Subscription, ProviderError> {

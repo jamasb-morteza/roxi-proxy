@@ -227,3 +227,173 @@ fn simultaneous_refresh_commits_once() {
     );
     assert_eq!(repo.list(100, None).unwrap().len(), 1);
 }
+
+#[test]
+fn refresh_history_is_opt_in_atomic_and_read_only_paginated() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path();
+    let mut repo = store(data);
+    let s = repo.create_subscription("QA").unwrap();
+    assert!(matches!(
+        repo.subscription_history(&s.id, 10, None),
+        Err(ProviderError::Schema)
+    ));
+    repo.initialize_subscription_history().unwrap();
+    assert_eq!(repo.initialize_subscriptions().unwrap(), 4);
+    assert_eq!(repo.initialize_groups().unwrap(), 4);
+    repo.initialize_subscription_history().unwrap();
+    let raw = batch(s.id.as_str(), 1, vec![item("a", None, spec("A"))]);
+    let preview = preview_subscription_refresh(data, &raw).unwrap();
+    assert!(
+        repo.subscription_history(&s.id, 10, None)
+            .unwrap()
+            .attempts
+            .is_empty()
+    );
+    assert!(matches!(
+        apply_subscription_refresh(data, &raw, &preview.review_token, false),
+        Err(ProviderError::ConsentRequired)
+    ));
+    assert!(
+        repo.subscription_history(&s.id, 10, None)
+            .unwrap()
+            .attempts
+            .is_empty()
+    );
+    apply_subscription_refresh(data, &raw, &preview.review_token, true).unwrap();
+    assert!(matches!(
+        apply_subscription_refresh(data, &raw, &preview.review_token, true),
+        Err(ProviderError::Conflict)
+    ));
+    let db = data.join("profiles/profiles.sqlite3");
+    let before = std::fs::read(&db).unwrap();
+    let reader = SqliteProfiles::open_existing(data).unwrap();
+    let h = reader.subscription_history(&s.id, 1, None).unwrap();
+    assert_eq!(h.attempts.len(), 1);
+    assert_eq!(
+        h.attempts[0].error_code.as_deref(),
+        Some("PROFILE_CONFLICT")
+    );
+    assert_eq!(h.attempts[0].committed_revision, None);
+    assert_eq!(h.last_failure_at_ms, Some(h.attempts[0].completed_at_ms));
+    let older = reader
+        .subscription_history(&s.id, 1, h.next_before.map(|x| x as u64))
+        .unwrap();
+    assert_eq!(older.attempts[0].added, 1);
+    assert_eq!(older.attempts[0].committed_revision, Some(2));
+    assert_eq!(
+        older.last_success_at_ms,
+        Some(older.attempts[0].completed_at_ms)
+    );
+    assert!(older.next_before.is_none());
+    assert_eq!(std::fs::read(&db).unwrap(), before);
+    repo.delete_subscription(&s.id, 2).unwrap();
+    assert_eq!(
+        rusqlite::Connection::open(db)
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM subscription_refresh_history",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+        0
+    );
+}
+
+#[test]
+fn history_failure_rolls_back_successful_refresh_mutations() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path();
+    let mut repo = store(data);
+    repo.initialize_subscription_history().unwrap();
+    let s = repo.create_subscription("QA").unwrap();
+    let raw = batch(s.id.as_str(), 1, vec![item("a", None, spec("A"))]);
+    let preview = preview_subscription_refresh(data, &raw).unwrap();
+    let conn = rusqlite::Connection::open(data.join("profiles/profiles.sqlite3")).unwrap();
+    conn.execute_batch("CREATE TRIGGER qa_abort_success_history BEFORE INSERT ON subscription_refresh_history WHEN NEW.error_code IS NULL BEGIN SELECT RAISE(ABORT,'fixture failure'); END;").unwrap();
+    assert!(matches!(
+        apply_subscription_refresh(data, &raw, &preview.review_token, true),
+        Err(ProviderError::Storage)
+    ));
+    assert_eq!(repo.get_subscription(&s.id).unwrap(), s);
+    assert!(repo.list(100, None).unwrap().is_empty());
+    let h = repo.subscription_history(&s.id, 10, None).unwrap();
+    assert_eq!(h.attempts.len(), 1);
+    assert_eq!(
+        h.attempts[0].error_code.as_deref(),
+        Some("PROVIDER_STORAGE_ERROR")
+    );
+    assert!(h.last_success_at_ms.is_none());
+    conn.execute_batch("DROP TRIGGER qa_abort_success_history;")
+        .unwrap();
+    apply_subscription_refresh(data, &raw, &preview.review_token, true).unwrap();
+    assert_eq!(
+        repo.subscription_history(&s.id, 10, None)
+            .unwrap()
+            .attempts
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn history_retention_preserves_last_failure_across_successes() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path();
+    let mut repo = store(data);
+    repo.initialize_subscription_history().unwrap();
+    let s = repo.create_subscription("QA").unwrap();
+    let raw = batch(s.id.as_str(), 1, vec![]);
+    let preview = preview_subscription_refresh(data, &raw).unwrap();
+    assert!(matches!(
+        apply_subscription_refresh(data, &raw, &"0".repeat(64), true),
+        Err(ProviderError::Conflict)
+    ));
+    let first = repo
+        .subscription_history(&s.id, 10, None)
+        .unwrap()
+        .last_failure_at_ms
+        .unwrap();
+    for _ in 0..65 {
+        assert_eq!(
+            apply_subscription_refresh(data, &raw, &preview.review_token, true)
+                .unwrap()
+                .revision,
+            1
+        );
+    }
+    let h = repo.subscription_history(&s.id, 50, None).unwrap();
+    let older = repo
+        .subscription_history(&s.id, 50, h.next_before.map(|x| x as u64))
+        .unwrap();
+    assert_eq!(h.attempts.len() + older.attempts.len(), 65);
+    assert_eq!(h.last_failure_at_ms, Some(first));
+    assert!(h.last_success_at_ms.is_some());
+    assert_eq!(
+        older.attempts.last().unwrap().error_code.as_deref(),
+        Some("PROFILE_CONFLICT")
+    );
+    assert_eq!(repo.get_subscription(&s.id).unwrap(), s);
+}
+
+#[test]
+fn history_migration_collision_preserves_v3() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path();
+    let mut repo = store(data);
+    let conn = rusqlite::Connection::open(data.join("profiles/profiles.sqlite3")).unwrap();
+    conn.execute_batch("CREATE TABLE subscription_refresh_history(marker TEXT); INSERT INTO subscription_refresh_history VALUES('keep');").unwrap();
+    assert!(repo.initialize_subscription_history().is_err());
+    assert_eq!(
+        conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        3
+    );
+    assert_eq!(
+        conn.query_row("SELECT marker FROM subscription_refresh_history", [], |r| r
+            .get::<_, String>(0))
+            .unwrap(),
+        "keep"
+    );
+}

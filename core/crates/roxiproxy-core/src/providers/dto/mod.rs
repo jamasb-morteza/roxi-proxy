@@ -29,3 +29,5 @@ pub use subscription_refresh::{
     RefreshRow, RefreshState, SubscriptionRefreshEntry, SubscriptionRefreshInput,
     SubscriptionRefreshPreview, SubscriptionRefreshReceipt,
 };
+mod subscription_history;
+pub use subscription_history::{RefreshAttempt, SubscriptionHistory};

@@ -14,7 +14,7 @@ fn require_consent(consent: bool) -> Result<(), ProviderError> {
         Err(ProviderError::ConsentRequired)
     }
 }
-pub fn initialize_subscriptions(data: &Path, consent: bool) -> Result<(), ProviderError> {
+pub fn initialize_subscriptions(data: &Path, consent: bool) -> Result<u32, ProviderError> {
     require_consent(consent)?;
     SqliteProfiles::open_existing_writable(data)?.initialize_subscriptions()
 }
