@@ -39,6 +39,10 @@ ColumnLayout {
         id:subscriptionInventory
         allowed:root.showProfiles&&root.bridge.report.state==="ready"&&!root.bridge.busy
     }
+    NativeHandlers.MonitoringBridge {
+        id:monitoring
+        allowed:root.showProfiles&&root.bridge.report.state==="ready"&&!root.bridge.busy
+    }
     function description(state) {
         switch (state) {
         case "unchecked": return qsTr("Core status has not been checked.")
@@ -182,6 +186,12 @@ ColumnLayout {
         visible:root.showProfiles
         bridge:diagnostics
         profileBridge:profileInventory
+    }
+    Monitoring {
+        Layout.fillWidth:true
+        visible:root.showProfiles
+        bridge:monitoring
+        groupBridge:groupInventory
     }
     GroupInventory {
         Layout.fillWidth:true

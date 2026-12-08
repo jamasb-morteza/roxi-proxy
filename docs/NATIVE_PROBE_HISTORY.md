@@ -189,3 +189,42 @@ No live database or installed plugin changed. Real repeated 30-second
 intervals were not timed in the process integration test; recurrence
 boundaries were tested with the pure monotonic schedule. No external
 network acceptance.
+
+## RP-04F.02H — source Omarchy monitoring and quality metrics panel
+
+A separate collapsed Core section reads the versioned daemon status
+through fixed local CLI argv. It exposes prepared session health,
+opt-in interval controls, explicit enable/disable consent, group
+selection from loaded inventory, per-member admission results and
+the latest ten of the bounded sampled health events. Read/operation
+requests serialize; old observations clear before mutation or refresh;
+a mutation acknowledgment requires a separate status read to verify
+the actual state. The panel does not automatically enable monitoring.
+
+An explicit Read quality metrics action reads the existing v8
+session-history command for the exact selected session and destination,
+with a bounded ten-row page and aggregate retained-window metrics.
+It displays attempts, success rate, consecutive failures with possible
+truncation, min/max/avg/P50/P95 successful-only latency and a stale
+revision warning. Empty metrics display as unavailable rather than a
+fabricated zero. Older schemas give an explicit initialization-required
+message; no migration is performed by UI reads. The DTO validates
+scope, response shape, sequence, counts, outcome and latency bounds,
+and admission receipts. No automatic polling or live push stream.
+
+Actual isolated offscreen Quickshell + CLI + daemon acceptance used
+a loopback upstream returning two real refusals: initial disabled
+state, consent and interval guards, enable, sampled failure, exact
+session historical metrics, disable, group partial admission receipt,
+wrong identity/member/history rejection and access withdrawal. A first
+run identified a QML optional-chain bug on a non-group receipt; fixed
+and rerun successfully. Initial v2 run also confirmed no database
+writes (before metrics integration); final v8 run confirmed two
+persisted failures and unchanged bytes on history read. Fifteen prior
+diagnostic/subscription/group/profile/import/reimport QML scenarios
+passed (16 total). Handler qmllint, view syntax, workspace build,
+plugin validation and diff check passed. No actual desktop click
+acceptance, active plugin rollout, real user storage migration or
+external route test. RP-04F remains partial for other engines, full
+group orchestration, restart-persistent scheduling and lossless/push
+events.
