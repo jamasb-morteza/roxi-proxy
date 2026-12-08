@@ -98,3 +98,20 @@ runtime-specific adapters that make no transparent-routing claim.
   observation, one separately consented scoped TCP admission and revocation.
 - No public IPC/CLI endpoint owner, app credential handoff, external app spawn,
   process containment or production application routing is implemented.
+
+## RP-05C.02B.01 — typed capability contract (implemented)
+
+Application inventory items and launch plans now expose an additive
+`route_capabilities` DTO (schema version 1). It distinguishes unverified
+coverage from unsupported enforcement, reports HTTP/SOCKS5, DNS, IPv4/IPv6,
+TCP/UDP/QUIC, child processes, LAN/loopback, bypass prevention, fail-closed
+and credential handoff. Runtime compatibility candidates are hints only.
+All ten runtime categories report application_proxy_supported=false;
+no launch authorization or credential exposure is introduced.
+
+Offline locked workspace tests: 275 passed, 0 failed, 11 ignored.
+Workspace formatting and Clippy with warnings denied passed.
+Host feasibility: user network namespace creation and a delegated systemd
+user scope were observed on Linux 7.3.6 with cgroup v2. This does not certify
+any traffic coverage. Next: RP-05C.02B.02 isolated process attribution and
+route marking proof; packet capture and lifecycle acceptance remain open.

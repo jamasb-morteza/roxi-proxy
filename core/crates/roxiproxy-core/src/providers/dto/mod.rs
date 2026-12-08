@@ -54,3 +54,8 @@ pub use application_preflight::{
     ApplicationPreflightApp, ApplicationPreflightApps, ApplicationPreflightInput,
     ApplicationPreflightReview,
 };
+
+mod application_route_capabilities;
+pub use application_route_capabilities::{
+    ApplicationRouteCapabilities, CompatibilityCandidate, RouteCoverage,
+};

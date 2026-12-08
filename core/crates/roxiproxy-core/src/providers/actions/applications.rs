@@ -5,8 +5,8 @@ use crate::{
         contracts::ProfileRepository,
         dto::{
             ApplicationGroupInfo, ApplicationInventory, ApplicationItem, ApplicationMutation,
-            ApplicationPolicyInfo, ApplicationProfileInfo, DiscoveredApplication,
-            EffectiveApplicationPolicy, RuntimeDetection,
+            ApplicationPolicyInfo, ApplicationProfileInfo, ApplicationRouteCapabilities,
+            DiscoveredApplication, EffectiveApplicationPolicy, RuntimeDetection,
         },
         errors::ProviderError,
         models::{ApplicationGroupId, ApplicationId, ApplicationMode, ApplicationPolicy, Profile},
@@ -200,6 +200,7 @@ pub fn list_applications(paths: &AppPaths) -> Result<ApplicationInventory, Provi
                     })
             });
         items.push(ApplicationItem {
+            route_capabilities: ApplicationRouteCapabilities::unavailable(app.runtime.runtime),
             application: app,
             saved: saved_app.is_some(),
             revision: saved_app.map(|a| a.revision),
@@ -469,6 +470,7 @@ pub fn plan_application_launch(
         }
     };
     Ok(crate::providers::dto::ApplicationLaunchPlan {
+        route_capabilities: app.route_capabilities,
         application_id: id.as_str().into(),
         policy: app.effective_policy,
         state: "blocked",

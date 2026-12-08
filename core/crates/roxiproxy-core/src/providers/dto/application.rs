@@ -1,3 +1,4 @@
+use super::ApplicationRouteCapabilities;
 use crate::providers::models::{
     ApplicationCompatibility, ApplicationMode, ApplicationRuntime, RuntimeConfidence,
 };
@@ -35,6 +36,7 @@ pub struct EffectiveApplicationPolicy {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ApplicationItem {
+    pub route_capabilities: ApplicationRouteCapabilities,
     pub application: DiscoveredApplication,
     pub saved: bool,
     pub revision: Option<u64>,
@@ -94,6 +96,7 @@ pub struct ApplicationMutation {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ApplicationLaunchPlan {
+    pub route_capabilities: ApplicationRouteCapabilities,
     pub application_id: String,
     pub policy: Option<EffectiveApplicationPolicy>,
     pub state: &'static str,

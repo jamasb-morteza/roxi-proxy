@@ -1661,6 +1661,21 @@ fn application_catalog_policy_precedence_and_launch_plan_are_metadata_only() {
     let plan = invoke(&home, &["application", "plan-launch", app], b"", 0);
     assert_eq!(plan["data"]["policy"]["source"], "application");
     assert_eq!(plan["data"]["policy"]["profile_id"], pid);
+    assert_eq!(plan["data"]["route_capabilities"]["schema_version"], 1);
+    assert_eq!(
+        plan["data"]["route_capabilities"]["application_proxy_supported"],
+        false
+    );
+    assert_eq!(plan["data"]["route_capabilities"]["dns"], "unverified");
+    assert_eq!(
+        plan["data"]["route_capabilities"]["fail_closed"],
+        "unsupported"
+    );
+    assert_eq!(
+        plan["data"]["route_capabilities"]["credential_handoff"],
+        "unsupported"
+    );
+
     assert_eq!(
         plan["data"]["reason"],
         "APPLICATION_LAUNCH_ADAPTER_UNAVAILABLE"
