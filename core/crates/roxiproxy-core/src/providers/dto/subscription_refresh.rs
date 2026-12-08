@@ -20,6 +20,7 @@ pub struct SubscriptionRefreshEntry {
 #[serde(rename_all = "snake_case")]
 pub enum RefreshState {
     Added,
+    Reattached,
     Updated,
     Unchanged,
     Detached,

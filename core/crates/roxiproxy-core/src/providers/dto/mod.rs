@@ -35,3 +35,5 @@ mod refresh_schedule;
 pub use refresh_schedule::{RefreshSchedule, RefreshScheduleState};
 mod saved_refresh_policy;
 pub use saved_refresh_policy::SavedRefreshPolicy;
+mod detached_references;
+pub use detached_references::{DetachedReference, DetachedReferences};

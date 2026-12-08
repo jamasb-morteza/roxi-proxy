@@ -83,7 +83,7 @@ pub(super) fn verify_subscription_schema(conn: &Connection) -> Result<(), Provid
     Ok(())
 }
 pub(super) fn require_subscriptions(conn: &Connection) -> Result<(), ProviderError> {
-    if !matches!(schema_version(conn)?, 3..=5) {
+    if !matches!(schema_version(conn)?, 3..=6) {
         return Err(ProviderError::Schema);
     }
     verify_subscription_schema(conn)
@@ -98,7 +98,7 @@ impl SqliteProfiles {
         super::groups::verify_group_schema(&tx)?;
         match schema_version(&tx)? {
             2 => tx.execute_batch(SUBSCRIPTION_SCHEMA).map_err(storage)?,
-            3..=5 => {}
+            3..=6 => {}
             _ => return Err(ProviderError::Schema),
         }
         verify_subscription_schema(&tx)?;
@@ -285,6 +285,7 @@ impl SubscriptionRepository for SqliteProfiles {
         if ordered == old.references {
             return Ok(old);
         }
+        super::detached_references::clear(&tx, id)?;
         tx.execute(
             "DELETE FROM subscription_references WHERE subscription_id=?1",
             [id.as_str()],

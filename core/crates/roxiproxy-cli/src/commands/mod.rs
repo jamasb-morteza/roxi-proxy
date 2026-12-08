@@ -268,6 +268,19 @@ pub enum GroupAdminCommand {
 #[cfg(target_os = "linux")]
 #[derive(Debug, Subcommand)]
 pub enum SubscriptionAdminCommand {
+    /// Enable preservation of detached item identities (schema v6).
+    InitDetached {
+        #[arg(long)]
+        consent: bool,
+    },
+    /// List detached references that can be reviewed for restoration.
+    Detached {
+        id: String,
+        #[arg(long,default_value_t=25,value_parser=clap::value_parser!(u16).range(1..=50))]
+        limit: u16,
+        #[arg(long)]
+        after: Option<String>,
+    },
     /// Explicitly enable saved review policies (schema v5).
     InitPolicy {
         #[arg(long)]

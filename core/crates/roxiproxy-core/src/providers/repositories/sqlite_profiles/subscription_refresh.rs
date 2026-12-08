@@ -17,6 +17,7 @@ fn read_snapshot(conn: &Connection, id: &SubscriptionId) -> Result<RefreshSnapsh
     require_subscriptions(conn)?;
     let source = load(conn, id)?;
     let profiles = snapshot(conn)?;
+    let detached = super::detached_references::read(conn, id)?;
     let mut shared = HashSet::new();
     for reference in &source.references {
         let exists:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM subscription_references WHERE profile_id=?1 AND subscription_id<>?2)",params![reference.profile_id.as_str(),id.as_str()],|r|r.get(0)).map_err(storage)?;
@@ -27,6 +28,7 @@ fn read_snapshot(conn: &Connection, id: &SubscriptionId) -> Result<RefreshSnapsh
     Ok(RefreshSnapshot {
         source,
         profiles,
+        detached,
         shared,
     })
 }
@@ -63,7 +65,15 @@ impl SqliteProfiles {
         for item in items {
             let (pid, revision, state) = if let Some(old) = item.existing {
                 if old.spec == item.spec {
-                    (old.id, old.revision, RefreshState::Unchanged)
+                    (
+                        old.id,
+                        old.revision,
+                        if item.reattached {
+                            RefreshState::Reattached
+                        } else {
+                            RefreshState::Unchanged
+                        },
+                    )
                 } else {
                     if current.shared.contains(&old.id)
                         || old.has_credential && !old.spec.same_endpoint(&item.spec)
@@ -115,6 +125,7 @@ impl SqliteProfiles {
             }
         }
         refs.sort_by(|a, b| a.source_key.cmp(&b.source_key));
+        super::detached_references::reconcile(&tx, id, &current.source.references, &refs)?;
         let changed = refs != current.source.references
             || rows.iter().any(|r| r.state == RefreshState::Updated);
         let mut revision = current.source.revision;

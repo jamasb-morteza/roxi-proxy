@@ -244,3 +244,33 @@ URL persistence in this step. Actual isolated CLI test covers migration,
 consent, revision conflict, persistence across CLI processes, due/waiting,
 disabled gate, read-only assessment and deletion. Full Rust workspace:
 250 passed, zero failed, 11 default-ignored. Clippy, format, diff passed.
+
+## RP-04E.03C.03A — historical reference reattachment
+
+Explicit v5-to-v6 migration preserves up to 1024 detached source-key
+to profile-ID relationships per subscription. Earlier detached records
+cannot be reconstructed retroactively. A reviewed snapshot that omits
+a key archives its relationship in the same transaction. The detached
+listing returns current profile revisions. A returning key must identify
+the exact current profile revision and identical structural metadata;
+otherwise preview fails. Reattachment retains the ID, metadata,
+revision and group membership and returns the explicit reattached
+state. It is counted as an added reference in the existing history
+aggregate, not as a new profile. No credential processing or mutation.
+The review checksum includes archived relationships. Explicit profile
+deletion cascades its detached identity; a deleted profile is never
+resurrected. Subscription deletion cascades the archive. A changed
+manual full reference replacement clears the source's detached archive
+to respect the explicit reassignment. Capacity exhaustion rejects the
+whole transaction rather than silently dropping historical identities.
+
+    roxiproxy subscription init-detached --consent --json
+    roxiproxy subscription detached SUBSCRIPTION_ID --limit 25 --json
+
+Schema v1-v5 remain readable, no automatic live migration. Older
+binaries without v6 support cannot read upgraded storage. Three new
+tests verified exact historical reattachment, revision/spec rejection,
+stable group relationships, explicit profile deletion, stale review
+rejection and real CLI listing/apply. Workspace: 253 passed, zero
+failed, 11 default-ignored. Clippy, format, diff passed. Mutation UI,
+IPC, remote retrieval and automatic scheduling remain open.

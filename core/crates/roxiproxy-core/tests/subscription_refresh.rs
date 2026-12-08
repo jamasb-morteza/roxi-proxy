@@ -397,3 +397,115 @@ fn history_migration_collision_preserves_v3() {
         "keep"
     );
 }
+
+#[test]
+fn historical_reference_reattaches_exact_existing_profile_without_mutation() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path();
+    let mut repo = store(data);
+    repo.initialize_subscription_history().unwrap();
+    repo.initialize_refresh_policy().unwrap();
+    repo.initialize_detached_references().unwrap();
+    assert_eq!(repo.initialize_refresh_policy().unwrap(), 6);
+    let p = repo.create(&spec("QA"), None).unwrap();
+    let g = repo.create_group("Group").unwrap();
+    let g = repo
+        .replace_members(&g.id, 1, std::slice::from_ref(&p.id))
+        .unwrap();
+    let s = repo.create_subscription("Source").unwrap();
+    let s = repo
+        .replace_subscription_references(
+            &s.id,
+            1,
+            &[SubscriptionReference {
+                source_key: "a".into(),
+                profile_id: p.id.clone(),
+            }],
+        )
+        .unwrap();
+    let raw = batch(s.id.as_str(), 2, vec![]);
+    let preview = preview_subscription_refresh(data, &raw).unwrap();
+    apply_subscription_refresh(data, &raw, &preview.review_token, true).unwrap();
+    let detached = repo.detached_references(&s.id, 10, None).unwrap();
+    assert_eq!(detached.references[0].profile_id, p.id.as_str());
+    assert_eq!(detached.references[0].profile_revision, 1);
+    let wrong = batch(s.id.as_str(), 3, vec![item("a", None, spec("QA"))]);
+    assert!(matches!(
+        preview_subscription_refresh(data, &wrong),
+        Err(ProviderError::Conflict)
+    ));
+    let changed = batch(
+        s.id.as_str(),
+        3,
+        vec![item("a", Some(1), spec("Different"))],
+    );
+    assert!(matches!(
+        preview_subscription_refresh(data, &changed),
+        Err(ProviderError::InvalidField(
+            "reattach_requires_exact_metadata"
+        ))
+    ));
+    let raw = batch(s.id.as_str(), 3, vec![item("a", Some(1), spec("QA"))]);
+    let preview = preview_subscription_refresh(data, &raw).unwrap();
+    assert_eq!(preview.rows[0].state, RefreshState::Reattached);
+    let receipt = apply_subscription_refresh(data, &raw, &preview.review_token, true).unwrap();
+    assert_eq!(receipt.rows[0].state, RefreshState::Reattached);
+    assert_eq!(receipt.rows[0].profile_id.as_deref(), Some(p.id.as_str()));
+    assert_eq!(receipt.revision, 4);
+    assert_eq!(repo.get(&p.id).unwrap(), p);
+    assert_eq!(repo.get_group(&g.id).unwrap(), g);
+    assert_eq!(repo.list(100, None).unwrap().len(), 1);
+    assert!(
+        repo.detached_references(&s.id, 10, None)
+            .unwrap()
+            .references
+            .is_empty()
+    );
+    assert_eq!(
+        repo.subscription_history(&s.id, 10, None).unwrap().attempts[0].added,
+        1
+    );
+}
+
+#[test]
+fn explicitly_deleted_profile_does_not_resurrect_historical_identity() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path();
+    let mut repo = store(data);
+    repo.initialize_subscription_history().unwrap();
+    repo.initialize_refresh_policy().unwrap();
+    repo.initialize_detached_references().unwrap();
+    let p = repo.create(&spec("QA"), None).unwrap();
+    let s = repo.create_subscription("Source").unwrap();
+    let s = repo
+        .replace_subscription_references(
+            &s.id,
+            1,
+            &[SubscriptionReference {
+                source_key: "a".into(),
+                profile_id: p.id.clone(),
+            }],
+        )
+        .unwrap();
+    let raw = batch(s.id.as_str(), 2, vec![]);
+    let preview = preview_subscription_refresh(data, &raw).unwrap();
+    apply_subscription_refresh(data, &raw, &preview.review_token, true).unwrap();
+    let raw = batch(s.id.as_str(), 3, vec![item("a", Some(1), spec("QA"))]);
+    let reviewed = preview_subscription_refresh(data, &raw).unwrap();
+    repo.delete(&p.id, 1).unwrap();
+    assert!(
+        repo.detached_references(&s.id, 10, None)
+            .unwrap()
+            .references
+            .is_empty()
+    );
+    assert!(matches!(
+        apply_subscription_refresh(data, &raw, &reviewed.review_token, true),
+        Err(ProviderError::Conflict)
+    ));
+    let raw = batch(s.id.as_str(), 3, vec![item("a", None, spec("QA"))]);
+    let preview = preview_subscription_refresh(data, &raw).unwrap();
+    assert_eq!(preview.rows[0].state, RefreshState::Added);
+    let receipt = apply_subscription_refresh(data, &raw, &preview.review_token, true).unwrap();
+    assert_ne!(receipt.rows[0].profile_id.as_deref(), Some(p.id.as_str()));
+}

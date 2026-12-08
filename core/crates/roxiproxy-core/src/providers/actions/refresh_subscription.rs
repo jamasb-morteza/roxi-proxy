@@ -63,6 +63,12 @@ fn token(raw: &[u8], snapshot: &RefreshSnapshot) -> Result<String, ProviderError
     ))
     .map_err(|_| ProviderError::Storage)?;
     digest.update(&source);
+    let detached: Vec<_> = snapshot
+        .detached
+        .iter()
+        .map(|r| (&r.source_key, r.profile_id.as_str()))
+        .collect();
+    digest.update(&serde_json::to_vec(&detached).map_err(|_| ProviderError::Storage)?);
     Ok(hex::encode(digest.finish().as_ref()))
 }
 fn plan(
@@ -84,16 +90,41 @@ fn plan(
     let mut seen = HashSet::new();
     for item in &input.items {
         seen.insert(&item.source_key);
+        let archived = snapshot
+            .detached
+            .iter()
+            .find(|r| r.source_key == item.source_key);
+        let reattached = !refs.contains_key(&item.source_key) && archived.is_some();
         let old = refs
             .get(&item.source_key)
-            .map(|id| existing.get(*id).copied().ok_or(ProviderError::Storage))
+            .copied()
+            .or_else(|| archived.map(|r| &r.profile_id))
+            .map(|id| existing.get(id).copied().ok_or(ProviderError::Storage))
             .transpose()?;
+        if reattached {
+            let p = old.ok_or(ProviderError::Storage)?;
+            if p.spec != item.spec
+                || snapshot
+                    .source
+                    .references
+                    .iter()
+                    .any(|r| r.profile_id == p.id)
+            {
+                return Err(ProviderError::InvalidField(
+                    "reattach_requires_exact_metadata",
+                ));
+            }
+        }
         if old.map(|p| p.revision) != item.expected_profile_revision {
             return Err(ProviderError::Conflict);
         }
         let state = if let Some(p) = old {
             if p.spec == item.spec {
-                RefreshState::Unchanged
+                if reattached {
+                    RefreshState::Reattached
+                } else {
+                    RefreshState::Unchanged
+                }
             } else {
                 if snapshot.shared.contains(&p.id)
                     || p.has_credential && !p.spec.same_endpoint(&item.spec)
@@ -117,6 +148,7 @@ fn plan(
         items.push(RefreshItem {
             source_key: item.source_key.clone(),
             existing: old.cloned(),
+            reattached,
             spec: item.spec.clone(),
         });
     }

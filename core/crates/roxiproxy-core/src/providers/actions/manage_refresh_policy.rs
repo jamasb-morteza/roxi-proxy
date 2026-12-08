@@ -7,7 +7,7 @@ use crate::providers::{
 };
 use std::path::Path;
 
-pub fn initialize_refresh_policy(data: &Path, consent: bool) -> Result<(), ProviderError> {
+pub fn initialize_refresh_policy(data: &Path, consent: bool) -> Result<u32, ProviderError> {
     if !consent {
         return Err(ProviderError::ConsentRequired);
     }

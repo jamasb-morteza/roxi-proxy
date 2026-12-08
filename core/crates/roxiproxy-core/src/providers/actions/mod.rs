@@ -61,3 +61,7 @@ pub use manage_refresh_policy::{
     assess_saved_refresh_policy, initialize_refresh_policy, saved_refresh_policy,
     set_refresh_policy,
 };
+#[cfg(target_os = "linux")]
+mod detached_references;
+#[cfg(target_os = "linux")]
+pub use detached_references::{detached_references, initialize_detached_references};

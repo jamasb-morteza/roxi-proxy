@@ -8,10 +8,11 @@ use roxiproxy_core::{
         actions::{
             apply_subscription_file, apply_subscription_refresh, assess_refresh_schedule,
             assess_saved_refresh_policy, create_subscription, delete_subscription,
-            initialize_refresh_policy, initialize_subscription_history, initialize_subscriptions,
-            list_subscriptions, preview_subscription_file, preview_subscription_refresh,
-            rename_subscription, replace_subscription_references, saved_refresh_policy,
-            set_refresh_policy, show_subscription, subscription_history,
+            detached_references, initialize_detached_references, initialize_refresh_policy,
+            initialize_subscription_history, initialize_subscriptions, list_subscriptions,
+            preview_subscription_file, preview_subscription_refresh, rename_subscription,
+            replace_subscription_references, saved_refresh_policy, set_refresh_policy,
+            show_subscription, subscription_history,
         },
         dto::MAX_PREVIEW_BYTES,
         errors::ProviderError,
@@ -39,10 +40,19 @@ pub fn run(
     let data = paths.data_dir();
     use SubscriptionAdminCommand::*;
     Ok(match command {
-        InitPolicy { consent } => {
-            initialize_refresh_policy(data, consent)?;
-            SubscriptionAdminResponse::Initialized { schema_version: 5 }
+        InitDetached { consent } => {
+            initialize_detached_references(data, consent)?;
+            SubscriptionAdminResponse::Initialized { schema_version: 6 }
         }
+        Detached { id, limit, after } => SubscriptionAdminResponse::Detached(detached_references(
+            data,
+            &SubscriptionId::parse(&id)?,
+            limit,
+            after.as_deref(),
+        )?),
+        InitPolicy { consent } => SubscriptionAdminResponse::Initialized {
+            schema_version: initialize_refresh_policy(data, consent)?,
+        },
         ShowPolicy { id } => SubscriptionAdminResponse::Policy(saved_refresh_policy(
             data,
             &SubscriptionId::parse(&id)?,

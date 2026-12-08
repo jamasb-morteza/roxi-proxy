@@ -1313,3 +1313,95 @@ fn refresh_policy_persists_with_explicit_revision_and_no_implicit_worker() {
     );
     invoke(&home, &["subscription", "show-policy", sid], b"", 1);
 }
+
+#[test]
+fn detached_reference_cli_reports_restored_identity() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    std::fs::create_dir(&home).unwrap();
+    invoke(&home, &["group", "init", "--consent"], b"", 0);
+    for cmd in ["init", "init-history", "init-policy"] {
+        invoke(&home, &["subscription", cmd, "--consent"], b"", 0);
+    }
+    let s = invoke(
+        &home,
+        &[
+            "subscription",
+            "create",
+            "--label",
+            "QA source",
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    let sid = s["data"]["id"].as_str().unwrap();
+    invoke(&home, &["subscription", "init-detached"], b"", 1);
+    assert_eq!(
+        invoke(
+            &home,
+            &["subscription", "init-detached", "--consent"],
+            b"",
+            0
+        )["data"]["schema_version"],
+        6
+    );
+    let raw=serde_json::to_vec(&json!({"schema_version":1,"subscription_id":sid,"expected_revision":1,"items":[{"source_key":"a","expected_profile_revision":null,"spec":spec()}]})).unwrap();
+    let preview = invoke(&home, &["subscription", "preview-refresh"], &raw, 0);
+    let receipt = invoke(
+        &home,
+        &[
+            "subscription",
+            "apply-refresh",
+            "--review-token",
+            preview["data"]["review_token"].as_str().unwrap(),
+            "--consent",
+        ],
+        &raw,
+        0,
+    );
+    let pid = receipt["data"]["rows"][0]["profile_id"].as_str().unwrap();
+    let raw = serde_json::to_vec(
+        &json!({"schema_version":1,"subscription_id":sid,"expected_revision":2,"items":[]}),
+    )
+    .unwrap();
+    let preview = invoke(&home, &["subscription", "preview-refresh"], &raw, 0);
+    invoke(
+        &home,
+        &[
+            "subscription",
+            "apply-refresh",
+            "--review-token",
+            preview["data"]["review_token"].as_str().unwrap(),
+            "--consent",
+        ],
+        &raw,
+        0,
+    );
+    let result = invoke(&home, &["subscription", "detached", sid], b"", 0);
+    assert_eq!(
+        result["data"]["references"],
+        json!([{"source_key":"a","profile_id":pid,"profile_revision":1}])
+    );
+    let raw=serde_json::to_vec(&json!({"schema_version":1,"subscription_id":sid,"expected_revision":3,"items":[{"source_key":"a","expected_profile_revision":1,"spec":spec()}]})).unwrap();
+    let preview = invoke(&home, &["subscription", "preview-refresh"], &raw, 0);
+    assert_eq!(preview["data"]["rows"][0]["state"], "reattached");
+    let receipt = invoke(
+        &home,
+        &[
+            "subscription",
+            "apply-refresh",
+            "--review-token",
+            preview["data"]["review_token"].as_str().unwrap(),
+            "--consent",
+        ],
+        &raw,
+        0,
+    );
+    assert_eq!(receipt["data"]["rows"][0]["profile_id"], pid);
+    assert_eq!(receipt["data"]["rows"][0]["profile_revision"], 1);
+    assert_eq!(
+        invoke(&home, &["subscription", "detached", sid], b"", 0)["data"]["references"],
+        json!([])
+    );
+}

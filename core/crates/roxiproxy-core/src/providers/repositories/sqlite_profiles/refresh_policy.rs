@@ -56,7 +56,7 @@ pub(super) fn verify_policy_schema(conn: &Connection) -> Result<(), ProviderErro
     Ok(())
 }
 fn require(conn: &Connection) -> Result<(), ProviderError> {
-    if schema_version(conn)? != 5 {
+    if !matches!(schema_version(conn)?, 5 | 6) {
         return Err(ProviderError::Schema);
     }
     verify_policy_schema(conn)
@@ -85,7 +85,7 @@ fn read(conn: &Connection, id: &SubscriptionId) -> Result<SavedRefreshPolicy, Pr
     Ok(p)
 }
 impl SqliteProfiles {
-    pub fn initialize_refresh_policy(&mut self) -> Result<(), ProviderError> {
+    pub fn initialize_refresh_policy(&mut self) -> Result<u32, ProviderError> {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -93,11 +93,13 @@ impl SqliteProfiles {
         super::subscription_history::verify_history_schema(&tx)?;
         match schema_version(&tx)? {
             4 => tx.execute_batch(SCHEMA).map_err(storage)?,
-            5 => {}
+            5 | 6 => {}
             _ => return Err(ProviderError::Schema),
         }
         verify_policy_schema(&tx)?;
-        tx.commit().map_err(storage)
+        let version = schema_version(&tx)? as u32;
+        tx.commit().map_err(storage)?;
+        Ok(version)
     }
     pub fn saved_refresh_policy(
         &self,
