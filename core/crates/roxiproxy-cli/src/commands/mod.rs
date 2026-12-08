@@ -268,6 +268,33 @@ pub enum GroupAdminCommand {
 #[cfg(target_os = "linux")]
 #[derive(Debug, Subcommand)]
 pub enum SubscriptionAdminCommand {
+    /// Explicitly enable saved review policies (schema v5).
+    InitPolicy {
+        #[arg(long)]
+        consent: bool,
+    },
+    ShowPolicy {
+        id: String,
+    },
+    SetPolicy {
+        id: String,
+        #[arg(long)]
+        revision: i64,
+        #[arg(long)]
+        enabled: bool,
+        #[arg(long)]
+        interval_seconds: u64,
+        #[arg(long)]
+        retry_base_seconds: u64,
+        #[arg(long)]
+        retry_limit: u8,
+        #[arg(long)]
+        consent: bool,
+    },
+    /// Assess an enabled saved policy without starting a worker.
+    AssessPolicy {
+        id: String,
+    },
     /// Explicitly enable durable refresh history (upgrade existing v3 to v4).
     InitHistory {
         #[arg(long)]

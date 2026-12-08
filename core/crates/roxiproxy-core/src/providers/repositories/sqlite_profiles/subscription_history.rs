@@ -71,7 +71,7 @@ pub(super) fn verify_history_schema(conn: &Connection) -> Result<(), ProviderErr
     Ok(())
 }
 fn require_history(conn: &Connection) -> Result<(), ProviderError> {
-    if schema_version(conn)? != 4 {
+    if !matches!(schema_version(conn)?, 4..=5) {
         return Err(ProviderError::Schema);
     }
     verify_history_schema(conn)
@@ -84,7 +84,7 @@ pub(super) fn record(
     result: Result<(u64, &[RefreshRow]), &ProviderError>,
 ) -> Result<(), ProviderError> {
     // Old stores remain usable until the user explicitly enables history.
-    if schema_version(conn)? != 4 {
+    if !matches!(schema_version(conn)?, 4..=5) {
         return Ok(());
     }
     require_history(conn)?;
@@ -122,7 +122,7 @@ pub(super) fn record(
     Ok(())
 }
 impl SqliteProfiles {
-    pub fn initialize_subscription_history(&mut self) -> Result<(), ProviderError> {
+    pub fn initialize_subscription_history(&mut self) -> Result<u32, ProviderError> {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -130,11 +130,13 @@ impl SqliteProfiles {
         require_subscriptions(&tx)?;
         match schema_version(&tx)? {
             3 => tx.execute_batch(HISTORY_SCHEMA).map_err(storage)?,
-            4 => {}
+            4 | 5 => {}
             _ => return Err(ProviderError::Schema),
         }
         verify_history_schema(&tx)?;
-        tx.commit().map_err(storage)
+        let version = schema_version(&tx)? as u32;
+        tx.commit().map_err(storage)?;
+        Ok(version)
     }
     pub(crate) fn record_subscription_failure(
         &mut self,
@@ -147,7 +149,7 @@ impl SqliteProfiles {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
-        if schema_version(&tx)? != 4 {
+        if !matches!(schema_version(&tx)?, 4..=5) {
             return Ok(());
         }
         // Never create history for an absent or deleted source.

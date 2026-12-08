@@ -1176,3 +1176,140 @@ fn selected_local_source_is_reread_and_schedule_is_read_only() {
     assert_eq!(waiting["data"]["consecutive_failures"], 0);
     assert_eq!(std::fs::read(&db).unwrap(), before);
 }
+
+#[test]
+fn refresh_policy_persists_with_explicit_revision_and_no_implicit_worker() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    std::fs::create_dir(&home).unwrap();
+    invoke(&home, &["group", "init", "--consent"], b"", 0);
+    invoke(&home, &["subscription", "init", "--consent"], b"", 0);
+    invoke(
+        &home,
+        &["subscription", "init-history", "--consent"],
+        b"",
+        0,
+    );
+    let s = invoke(
+        &home,
+        &[
+            "subscription",
+            "create",
+            "--label",
+            "QA source",
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    let sid = s["data"]["id"].as_str().unwrap();
+    invoke(&home, &["subscription", "show-policy", sid], b"", 1);
+    invoke(&home, &["subscription", "init-policy"], b"", 1);
+    assert_eq!(
+        invoke(&home, &["subscription", "init-policy", "--consent"], b"", 0)["data"]["schema_version"],
+        5
+    );
+    for cmd in ["init", "init-history"] {
+        assert_eq!(
+            invoke(&home, &["subscription", cmd, "--consent"], b"", 0)["data"]["schema_version"],
+            5
+        );
+    }
+    let initial = invoke(&home, &["subscription", "show-policy", sid], b"", 0);
+    assert_eq!(initial["data"]["enabled"], false);
+    assert_eq!(initial["data"]["revision"], 0);
+    invoke(&home, &["subscription", "assess-policy", sid], b"", 1);
+    let args = [
+        "subscription",
+        "set-policy",
+        sid,
+        "--revision",
+        "0",
+        "--enabled",
+        "--interval-seconds",
+        "120",
+        "--retry-base-seconds",
+        "5",
+        "--retry-limit",
+        "2",
+    ];
+    invoke(&home, &args, b"", 1);
+    let mut consented = args.to_vec();
+    consented.push("--consent");
+    let policy = invoke(&home, &consented, b"", 0);
+    assert_eq!(policy["data"]["revision"], 1);
+    assert_eq!(policy["data"]["interval_seconds"], 120);
+    assert_eq!(policy["data"]["enabled"], true);
+    assert_eq!(
+        invoke(&home, &consented, b"", 1)["error"]["code"],
+        "PROFILE_CONFLICT"
+    );
+    let db = home.join(".local/share/roxiproxy/profiles/profiles.sqlite3");
+    let before = std::fs::read(&db).unwrap();
+    assert_eq!(
+        invoke(&home, &["subscription", "show-policy", sid], b"", 0),
+        policy
+    );
+    let due = invoke(&home, &["subscription", "assess-policy", sid], b"", 0);
+    assert_eq!(due["data"]["state"], "due");
+    assert_eq!(due["data"]["background_worker_active"], false);
+    assert_eq!(due["data"]["automatic_apply_authorized"], false);
+    assert_eq!(std::fs::read(&db).unwrap(), before);
+    let raw = serde_json::to_vec(
+        &json!({"schema_version":1,"subscription_id":sid,"expected_revision":1,"items":[]}),
+    )
+    .unwrap();
+    let preview = invoke(&home, &["subscription", "preview-refresh"], &raw, 0);
+    invoke(
+        &home,
+        &[
+            "subscription",
+            "apply-refresh",
+            "--review-token",
+            preview["data"]["review_token"].as_str().unwrap(),
+            "--consent",
+        ],
+        &raw,
+        0,
+    );
+    assert_eq!(
+        invoke(&home, &["subscription", "assess-policy", sid], b"", 0)["data"]["state"],
+        "waiting"
+    );
+    let off = invoke(
+        &home,
+        &[
+            "subscription",
+            "set-policy",
+            sid,
+            "--revision",
+            "1",
+            "--interval-seconds",
+            "120",
+            "--retry-base-seconds",
+            "5",
+            "--retry-limit",
+            "2",
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    assert_eq!(off["data"]["enabled"], false);
+    assert_eq!(off["data"]["revision"], 2);
+    invoke(&home, &["subscription", "assess-policy", sid], b"", 1);
+    invoke(
+        &home,
+        &[
+            "subscription",
+            "delete",
+            sid,
+            "--revision",
+            "1",
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    invoke(&home, &["subscription", "show-policy", sid], b"", 1);
+}

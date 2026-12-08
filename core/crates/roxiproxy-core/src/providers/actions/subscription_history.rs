@@ -4,7 +4,7 @@ use crate::providers::{
 };
 use std::path::Path;
 
-pub fn initialize_subscription_history(data: &Path, consent: bool) -> Result<(), ProviderError> {
+pub fn initialize_subscription_history(data: &Path, consent: bool) -> Result<u32, ProviderError> {
     if !consent {
         return Err(ProviderError::ConsentRequired);
     }

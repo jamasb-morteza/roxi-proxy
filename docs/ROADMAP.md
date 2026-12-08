@@ -101,7 +101,8 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
     - RP-04E.03B [DONE: source read-only history UI and inventory]: bounded local CLI pagination, source selection, last outcome timestamps and counts, old-schema refusal and response validation. Two actual isolated CLI/QML scenarios plus ten regressions passed. No live rollout or mutation UI.
     - RP-04E.03C [PARTIAL]: supported retrieval, retry/scheduling, historical reattachment, IPC and integrated acceptance.
       - RP-04E.03C.01 [DONE: selected local metadata file and advisory review schedule]: bounded local file retrieval, exact reread/consent, history-based due/retry/backoff/review-required decisions. 249 regular Rust tests passed. No remote fetch or active worker. See SUBSCRIPTION_REGISTRY.md.
-      - RP-04E.03C.02 [OPEN]: supported remote source retrieval, durable schedules and execution lifecycle.
+      - RP-04E.03C.02 [PARTIAL]: supported remote source retrieval, durable schedules and execution lifecycle.
+        - RP-04E.03C.02A [DONE: persistent review policy]: explicit v5 migration, consent and independent revision, default disabled, durable interval/retry settings, actual CLI assessment. 250 regular Rust tests passed. No worker or remote retrieval.
       - RP-04E.03C.03 [OPEN]: historical reattachment, subscription mutation UI and IPC acceptance.
 - RP-04F: exact-route probes, persisted history, freshness and bounded monitoring.
 - Provider registry and adapters: SOCKS5, HTTP(S), SSH, sing-box/Xray-backed VMess/VLESS/Trojan/Shadowsocks; validate capabilities/configs. WireGuard/OpenVPN/L2TP after baseline.

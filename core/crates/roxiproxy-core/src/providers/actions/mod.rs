@@ -54,3 +54,10 @@ pub use refresh_subscription_file::{apply_subscription_file, preview_subscriptio
 mod assess_refresh_schedule;
 #[cfg(target_os = "linux")]
 pub use assess_refresh_schedule::{assess_refresh_history, assess_refresh_schedule};
+#[cfg(target_os = "linux")]
+mod manage_refresh_policy;
+#[cfg(target_os = "linux")]
+pub use manage_refresh_policy::{
+    assess_saved_refresh_policy, initialize_refresh_policy, saved_refresh_policy,
+    set_refresh_policy,
+};

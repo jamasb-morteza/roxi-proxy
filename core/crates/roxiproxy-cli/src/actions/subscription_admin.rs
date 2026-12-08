@@ -7,10 +7,11 @@ use roxiproxy_core::{
     providers::{
         actions::{
             apply_subscription_file, apply_subscription_refresh, assess_refresh_schedule,
-            create_subscription, delete_subscription, initialize_subscription_history,
-            initialize_subscriptions, list_subscriptions, preview_subscription_file,
-            preview_subscription_refresh, rename_subscription, replace_subscription_references,
-            show_subscription, subscription_history,
+            assess_saved_refresh_policy, create_subscription, delete_subscription,
+            initialize_refresh_policy, initialize_subscription_history, initialize_subscriptions,
+            list_subscriptions, preview_subscription_file, preview_subscription_refresh,
+            rename_subscription, replace_subscription_references, saved_refresh_policy,
+            set_refresh_policy, show_subscription, subscription_history,
         },
         dto::MAX_PREVIEW_BYTES,
         errors::ProviderError,
@@ -38,10 +39,37 @@ pub fn run(
     let data = paths.data_dir();
     use SubscriptionAdminCommand::*;
     Ok(match command {
-        InitHistory { consent } => {
-            initialize_subscription_history(data, consent)?;
-            SubscriptionAdminResponse::Initialized { schema_version: 4 }
+        InitPolicy { consent } => {
+            initialize_refresh_policy(data, consent)?;
+            SubscriptionAdminResponse::Initialized { schema_version: 5 }
         }
+        ShowPolicy { id } => SubscriptionAdminResponse::Policy(saved_refresh_policy(
+            data,
+            &SubscriptionId::parse(&id)?,
+        )?),
+        SetPolicy {
+            id,
+            revision,
+            enabled,
+            interval_seconds,
+            retry_base_seconds,
+            retry_limit,
+            consent,
+        } => SubscriptionAdminResponse::Policy(set_refresh_policy(
+            data,
+            &SubscriptionId::parse(&id)?,
+            revision,
+            enabled,
+            RefreshPolicy::new(interval_seconds, retry_base_seconds, retry_limit)?,
+            consent,
+        )?),
+        AssessPolicy { id } => SubscriptionAdminResponse::Schedule(assess_saved_refresh_policy(
+            data,
+            &SubscriptionId::parse(&id)?,
+        )?),
+        InitHistory { consent } => SubscriptionAdminResponse::Initialized {
+            schema_version: initialize_subscription_history(data, consent)?,
+        },
         History { id, limit, before } => SubscriptionAdminResponse::History(subscription_history(
             data,
             &SubscriptionId::parse(&id)?,

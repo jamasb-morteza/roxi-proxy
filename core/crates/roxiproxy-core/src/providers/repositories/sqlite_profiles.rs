@@ -1,6 +1,7 @@
 mod groups;
 mod metadata_import;
 mod metadata_snapshot;
+mod refresh_policy;
 mod subscription_history;
 mod subscription_refresh;
 mod subscriptions;
@@ -78,7 +79,7 @@ impl SqliteProfiles {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .map_err(storage)?;
-        if application != APP_ID || !matches!(version, 1..=4) {
+        if application != APP_ID || !matches!(version, 1..=5) {
             return Err(ProviderError::Schema);
         }
         for name in ["profiles", "vault_meta"] {
@@ -100,8 +101,11 @@ impl SqliteProfiles {
         if version >= 3 {
             subscriptions::verify_subscription_schema(&conn)?;
         }
-        if version == 4 {
+        if version >= 4 {
             subscription_history::verify_history_schema(&conn)?;
+        }
+        if version >= 5 {
+            refresh_policy::verify_policy_schema(&conn)?;
         }
         Ok(Self { conn, dir })
     }
@@ -160,7 +164,7 @@ impl SqliteProfiles {
                 return Err(ProviderError::Schema);
             }
             tx.execute_batch(SCHEMA).map_err(storage)?;
-        } else if application != APP_ID || !matches!(version, 1..=4) {
+        } else if application != APP_ID || !matches!(version, 1..=5) {
             return Err(ProviderError::Schema);
         }
         // Verify schema is usable without interpreting arbitrary SQL or views.
@@ -185,8 +189,11 @@ impl SqliteProfiles {
         if version >= 3 {
             subscriptions::verify_subscription_schema(&tx)?;
         }
-        if version == 4 {
+        if version >= 4 {
             subscription_history::verify_history_schema(&tx)?;
+        }
+        if version >= 5 {
+            refresh_policy::verify_policy_schema(&tx)?;
         }
         tx.commit().map_err(storage)?;
         sync_dir(&dir)?;

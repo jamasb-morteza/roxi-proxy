@@ -1,6 +1,6 @@
 use roxiproxy_core::providers::dto::{
-    RefreshSchedule, SubscriptionHistory, SubscriptionMetadata, SubscriptionPage,
-    SubscriptionRefreshPreview, SubscriptionRefreshReceipt,
+    RefreshSchedule, SavedRefreshPolicy, SubscriptionHistory, SubscriptionMetadata,
+    SubscriptionPage, SubscriptionRefreshPreview, SubscriptionRefreshReceipt,
 };
 use serde::Serialize;
 
@@ -14,6 +14,7 @@ pub enum SubscriptionAdminResponse {
     Page(SubscriptionPage),
     History(SubscriptionHistory),
     Schedule(RefreshSchedule),
+    Policy(SavedRefreshPolicy),
     RefreshPreview(SubscriptionRefreshPreview),
     Refreshed(SubscriptionRefreshReceipt),
     Deleted {

@@ -220,3 +220,27 @@ states and read-only assessment. Full locked offline Rust workspace:
 and diff checks passed. No live database, network or installed plugin
 changes. Remote retrieval, persisted schedules, automatic execution,
 historical reattachment, mutation UI and IPC remain open.
+
+## RP-04E.03C.02A — persistent opt-in review policy
+
+Explicit v4-to-v5 migration adds one durable review policy per source,
+default disabled, with independent revision, interval, retry base and
+retry limit. Set requires exact policy revision and consent; absent
+settings are revision zero, unchanged settings are no-ops. Read does
+not initialize or migrate; deleting a source removes its policy.
+Existing schema v1-v4 behavior remains supported. Older binaries
+without v5 support cannot read the upgraded store.
+
+    roxiproxy subscription init-policy --consent --json
+    roxiproxy subscription show-policy SUBSCRIPTION_ID --json
+    roxiproxy subscription set-policy SUBSCRIPTION_ID --revision 0 --enabled --interval-seconds 120 --retry-base-seconds 5 --retry-limit 2 --consent --json
+    roxiproxy subscription assess-policy SUBSCRIPTION_ID --json
+
+Omit --enabled on an explicit SetPolicy operation to disable it.
+Assessment requires an enabled saved policy and reuses actual recorded
+history. It is advisory (point-in-time policy/history reads), not a
+worker, authorization or executed retry. No remote retrieval or source
+URL persistence in this step. Actual isolated CLI test covers migration,
+consent, revision conflict, persistence across CLI processes, due/waiting,
+disabled gate, read-only assessment and deletion. Full Rust workspace:
+250 passed, zero failed, 11 default-ignored. Clippy, format, diff passed.
