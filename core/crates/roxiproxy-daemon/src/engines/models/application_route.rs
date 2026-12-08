@@ -13,6 +13,10 @@ use std::{
 };
 use tokio::task::JoinHandle;
 
+/// Polling is a bounded best-effort guard for this internal scoped listener,
+/// not an atomic network-policy transaction.
+pub(crate) const REVIEW_RECHECK_INTERVAL: Duration = Duration::from_millis(250);
+
 /// A non-cloneable in-process owner of one reviewed, destination-scoped
 /// listener. It never exports endpoint access, process argv or credentials.
 pub struct ApplicationRoute {
@@ -22,7 +26,7 @@ pub struct ApplicationRoute {
     pub(crate) session: NativeSession,
     pub(crate) access: Option<Arc<NativeListenerAccess>>,
     pub(crate) expires: Instant,
-    expiry_task: Option<JoinHandle<()>>,
+    lifecycle_task: Option<JoinHandle<()>>,
     pub(crate) checked: bool,
 }
 impl ApplicationRoute {
@@ -51,8 +55,39 @@ impl ApplicationRoute {
         session.claim_application_owner()?;
         let expires = Instant::now() + ttl;
         let owned = session.clone();
-        let expiry_task = tokio::spawn(async move {
-            tokio::time::sleep_until(tokio::time::Instant::from_std(expires)).await;
+        let watched_paths = paths.clone();
+        let watched_input = input.clone();
+        let watched_review = review.clone();
+        let lifecycle_task = tokio::spawn(async move {
+            loop {
+                let deadline = tokio::time::Instant::from_std(expires);
+                tokio::select! {
+                    biased;
+                    _ = tokio::time::sleep_until(deadline) => break,
+                    _ = tokio::time::sleep(REVIEW_RECHECK_INTERVAL) => {}
+                }
+                if owned.snapshot().state == super::NativeSessionState::Draining {
+                    break;
+                }
+                let paths = watched_paths.clone();
+                let input = watched_input.clone();
+                let review = watched_review.clone();
+                // SQLite and filesystem reads must not block the daemon reactor.
+                let validation = tokio::task::spawn_blocking(move || {
+                    roxiproxy_core::providers::actions::preview_application_preflight(
+                        &paths, &input,
+                    )
+                    .is_ok_and(|current| current == review)
+                });
+                let valid = tokio::select! {
+                    biased;
+                    _ = tokio::time::sleep_until(deadline) => false,
+                    result = validation => matches!(result, Ok(true)),
+                };
+                if !valid {
+                    break;
+                }
+            }
             owned.stop();
         });
         Ok(Self {
@@ -62,7 +97,7 @@ impl ApplicationRoute {
             session,
             access: None,
             expires,
-            expiry_task: Some(expiry_task),
+            lifecycle_task: Some(lifecycle_task),
             checked: false,
         })
     }
@@ -73,7 +108,7 @@ impl ApplicationRoute {
         self.checked = false;
         self.session.stop();
         self.access.take();
-        if let Some(task) = self.expiry_task.take() {
+        if let Some(task) = self.lifecycle_task.take() {
             task.abort();
         }
     }

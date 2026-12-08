@@ -763,14 +763,27 @@ async fn application_route_exact_listener_tls_observation_then_scoped_tunnel() {
         open_application_route(&mut route, true).await,
         Err(SupervisorError::NotReady)
     ));
-    // A changed reviewed policy/launcher revokes the exact live relay.
-    std::fs::write(
-        &fixture.desktop,
-        b"[Desktop Entry]\nType=Application\nName=Changed\nExec=/usr/bin/true\n",
-    )
+    // Change the stored application revision while the real relay is open.
+    // No caller reconciliation is needed to revoke the live relay.
+    {
+        let mut store =
+            roxiproxy_core::providers::repositories::SqliteProfiles::open(fixture.paths.data_dir())
+                .unwrap();
+        let app =
+            roxiproxy_core::providers::models::ApplicationId::parse(&fixture.input.application_id)
+                .unwrap();
+        store
+            .rename_application(&app, 2, "Changed while connected")
+            .unwrap();
+    }
+    timeout(WAIT, async {
+        while route.session.snapshot().listener_observed {
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
     .unwrap();
     assert!(reconcile_application_route(&mut route).is_err());
-    assert!(!route.session.snapshot().listener_observed);
     let closed = timeout(WAIT, stream.read(&mut echo)).await.unwrap();
     assert!(closed.is_err() || matches!(closed, Ok(0)));
     timeout(WAIT, target_task).await.unwrap().unwrap();
@@ -829,4 +842,89 @@ async fn application_route_expiry_and_drop_revoke_listener() {
             .await
             .is_err()
     );
+}
+
+#[tokio::test]
+async fn application_route_watch_revokes_profile_group_and_missing_review() {
+    use crate::engines::actions::prepare_application_route;
+    use roxiproxy_core::providers::{
+        contracts::{CredentialChange, ProfileRepository},
+        models::{ApplicationCompatibility, ApplicationId, ApplicationMode, ApplicationPolicy},
+        repositories::SqliteProfiles,
+    };
+    for change in ["profile", "group", "desktop", "supervisor"] {
+        let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let fixture = AppRouteFixture::new(proxy.local_addr().unwrap(), 443);
+        let app = ApplicationId::parse(&fixture.input.application_id).unwrap();
+        let group = if change == "group" {
+            let mut store = SqliteProfiles::open(fixture.paths.data_dir()).unwrap();
+            let group = store.create_application_group("QA group").unwrap();
+            store
+                .assign_application_group(&app, 2, Some(&group.id))
+                .unwrap();
+            Some(group.id)
+        } else {
+            None
+        };
+        let mut supervisor = Some(fixture.supervisor());
+        let route = prepare_application_route(
+            supervisor.as_mut().unwrap(),
+            &fixture.paths,
+            InstanceId::parse(&"a".repeat(32)).unwrap(),
+            fixture.input.clone(),
+            &fixture.review().review_token,
+            true,
+        )
+        .await
+        .unwrap();
+        assert!(route.session.snapshot().listener_observed);
+        match change {
+            "profile" => {
+                let mut store = SqliteProfiles::open(fixture.paths.data_dir()).unwrap();
+                let mut spec = fixture.profile.spec.clone();
+                spec.label = "New profile revision".into();
+                store
+                    .update(
+                        &fixture.profile.id,
+                        fixture.profile.revision,
+                        &spec,
+                        CredentialChange::Keep,
+                    )
+                    .unwrap();
+            }
+            "group" => {
+                let mut store = SqliteProfiles::open(fixture.paths.data_dir()).unwrap();
+                store
+                    .set_application_group_policy(
+                        &group.unwrap(),
+                        2,
+                        &ApplicationPolicy {
+                            profile_id: None,
+                            profile_revision: None,
+                            mode: ApplicationMode::Direct,
+                            compatibility: ApplicationCompatibility::Auto,
+                        },
+                    )
+                    .unwrap();
+            }
+            "desktop" => std::fs::remove_file(&fixture.desktop).unwrap(),
+            "supervisor" => drop(supervisor.take()),
+            _ => unreachable!(),
+        }
+        timeout(WAIT, async {
+            while !route.session.drained() {
+                sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("failed to revoke {change}"));
+        assert!(!route.session.snapshot().listener_observed);
+        assert!(route.current_access().is_err());
+        assert!(!fixture.sentinel.exists());
+        assert!(
+            timeout(Duration::from_millis(30), proxy.accept())
+                .await
+                .is_err()
+        );
+    }
 }

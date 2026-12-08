@@ -183,3 +183,54 @@ bypass, resolver attribution and other protocols remain unverified.
 The production capability matrix remains unchanged. Next:
 RP-05C.02B.04 lifecycle/revision fencing and routing ADR, before RP-06B
 privileged helper integration. Minimum supported platform is not established.
+
+## RP-05C.02B.04 — internal lifecycle watcher and routing ADR
+
+The existing destination-scoped Native listener now owns an independent
+review watcher. It checks the full reviewed context after each 250 ms
+delay, using spawn_blocking for SQLite/filesystem work. A changed or
+unreadable review, stopped session, or original 60-second deadline stops
+the exact captured session. The deadline remains independent of a pending
+validation. Existing relay cancellation applies to already-open tunnels.
+This is polling, not a transactional policy update: observation latency
+includes scheduling and storage latency. A blocked validation cannot
+extend the original lease. No public credential or execution grant exists.
+
+Four targeted acceptance tests passed, including automatic revocation of
+a real open TLS-observed scoped relay after an application revision change,
+profile revision changes, group policy changes, missing desktop entry,
+supervisor drop, expiry, refusal and incarnation isolation. Supervisor
+drop is an orderly owner-loss test, not a SIGKILL/restart experiment.
+
+### ADR — selected Linux routing candidate
+
+Decision: use cgroup v2 socket attribution plus nftables classification,
+dual-stack policy routing and final-egress filtering as the candidate
+for RP-06B. Use an isolated namespace for acceptance; evaluate namespace
+containment for adversarial applications. Do not treat proxy environment
+variables or Chromium flags as a security boundary. The existing
+destination-scoped Native listener must not be widened into an app proxy.
+
+Evidence: .02 and .03 demonstrate inherited socket attribution, distinct
+veth paths, IPv4/IPv6 TCP/UDP selection and no additional direct-egress
+requests in tested revocation and selected-peer-loss scenarios.
+
+Platform admission must be capability-based: unified cgroup v2 with
+delegation, nftables socket cgroupv2 matching and route/output plus
+postrouting hooks, IPv4 and IPv6 fwmark policy rules and unreachable
+routes, owned network resources, and process identity validation.
+QA additionally needs user/network namespaces, veth, nsenter and tcpdump.
+Observed host: Linux 7.3.6-15-omarchy, nftables 1.1.7, iproute2 7.3.0,
+systemd 262. These are tested versions, not established historical minimum
+versions. Reject unsupported capabilities; do not silently downgrade.
+
+RP-06B design requirements: a narrow authenticated helper, generation
+and ownership fencing, transactional block-before-route setup and
+block-before-revoke teardown, independent owner-loss detection, durable
+ownership records and restart reconciliation. Never delete unrelated
+routes or rules. Retain blocking enforcement until contained processes
+exit or a separately authorized direct policy takes effect. Test actual
+helper and daemon death, restart, live connection invalidation, existing
+socket migration, PID reuse, resolver attribution and same-UID bypass
+before production enablement. The prototype is not a production kill
+switch. No production capability flag changes in this milestone.
