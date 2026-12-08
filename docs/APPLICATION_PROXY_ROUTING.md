@@ -146,3 +146,40 @@ and Clippy with warnings denied passed. Next RP-05C.02B.03: isolated
 policy-routing and leak-prevention proof, including separate egress,
 TCP/UDP/DNS/IPv6 checks, revision invalidation and helper termination.
 Platform minimums and mechanism selection remain pending ADR.
+
+## RP-05C.02B.03 — isolated policy routing proof
+
+Reproduce with the same delegated user scope and namespace prerequisites
+as .02, plus veth, nsenter, sysctl and dual-stack policy routing:
+
+```sh
+export ROXI_QA_PARENT_NET=$(readlink /proc/self/ns/net)
+export ROXI_QA_PARENT_USER=$(readlink /proc/self/ns/user)
+systemd-run --user --scope -p Delegate=yes unshare -Urn python3 core/scripts/qa_application_policy_routing.py
+```
+
+The fixture creates two disposable veth peers with identical synthetic
+destination addresses. cgroup socket classification sets mark 42, IPv4
+and IPv6 policy rules select table 142, and unreachable default routes
+prevent fall-through. An OUTPUT guard rejects missing marks and supports
+explicit revocation. A POSTROUTING guard validates the final egress for
+marked packets (OUTPUT oif checks observed the pre-reroute interface).
+Reverse-path filtering is relaxed only within the disposable namespace.
+No changes to host routing, sysctls or installed applications.
+
+Actual execution on Omarchy completed with exit code zero:
+- 10 selected-path TCP/UDP probes and 20 direct control probes passed.
+- 10 probes after explicit revocation and 10 after selected peer
+  termination were blocked; direct control remained reachable.
+- Packet capture: selected interface 6 UDP requests and 4 TCP SYNs;
+  direct interface 12 UDP requests and 8 TCP SYNs, exactly the controls.
+- Owned cgroup removed and peer processes terminated.
+
+This is a transport-level proof with synthetic local peers, not a real
+proxy engine, DNS resolution or QUIC session. Revocation is simulated by
+a firewall rule; actual policy-revision integration, daemon/helper crash
+recovery, existing connections, socket migration, malicious same-UID
+bypass, resolver attribution and other protocols remain unverified.
+The production capability matrix remains unchanged. Next:
+RP-05C.02B.04 lifecycle/revision fencing and routing ADR, before RP-06B
+privileged helper integration. Minimum supported platform is not established.
