@@ -151,3 +151,29 @@ deletion and actual CLI history. Full locked offline Rust workspace:
 and diff checks passed. No live database, installed plugin or network
 changes. Remote retrieval, automatic retry/scheduling, historical key
 reattachment, QML/IPC and full lifecycle acceptance remain open.
+
+## RP-04E.03B — read-only subscription and history UI
+
+CoreStatus source now exposes a collapsed Saved subscriptions & history
+section. Explicit refresh reads five sources per page through fixed local
+CLI arguments; the selected source's history reads ten attempts per page.
+Shows labels, reference counts, revisions, last success/failure timestamps
+(local display time), duration, outcome counts and stable error codes.
+No automatic migration, source mutation, background refresh or runtime
+connectivity claim. The DTO rejects malformed IDs, unordered/repeated
+references, wrong source identities, invalid history outcomes and cursors.
+The handler serializes read requests, bounds response decoding, clears
+observations when access is withdrawn and distinguishes old schema from
+empty history. No IPC changes or deployment to the active plugin.
+
+Two actual isolated Quickshell/CLI scenarios passed: v3 history refusal
+without migration and v4 history with 12 recorded attempts across two
+pages, last outcome timestamps, wrong-source refusal and access
+withdrawal. Both checked unchanged SQLite bytes after reads. Ten prior
+group/profile/import/reimport QML scenarios passed. Initial test syntax
+used unsupported object spread in QML; replaced with a plain cloned
+object before rerunning successfully. Workspace build, handler qmllint,
+view syntax, manifest validation and diff check passed. The previous
+244-test Rust regression is unchanged; no Rust changes in this step.
+Physical desktop-click acceptance, subscription mutations/refresh UI,
+remote retrieval, scheduling and historical reattachment remain open.

@@ -35,6 +35,10 @@ ColumnLayout {
         mode:"reimport"
         allowed:root.showProfiles&&root.bridge.report.state==="ready"&&!root.bridge.busy
     }
+    NativeHandlers.SubscriptionInventoryBridge {
+        id:subscriptionInventory
+        allowed:root.showProfiles&&root.bridge.report.state==="ready"&&!root.bridge.busy
+    }
     function description(state) {
         switch (state) {
         case "unchecked": return qsTr("Core status has not been checked.")
@@ -194,6 +198,11 @@ ColumnLayout {
         Layout.fillWidth:true
         visible:root.showProfiles
         bridge:metadataReimport
+    }
+    SubscriptionInventory {
+        Layout.fillWidth:true
+        visible:root.showProfiles
+        bridge:subscriptionInventory
     }
     ProfileInventory {
         Layout.fillWidth:true
