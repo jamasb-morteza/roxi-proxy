@@ -177,3 +177,46 @@ view syntax, manifest validation and diff check passed. The previous
 244-test Rust regression is unchanged; no Rust changes in this step.
 Physical desktop-click acceptance, subscription mutations/refresh UI,
 remote retrieval, scheduling and historical reattachment remain open.
+
+## RP-04E.03C.01 — selected local source retrieval and review scheduling policy
+
+A user-selected local regular metadata file can now be supplied directly
+to the existing preview/apply commands, instead of stdin. File opening
+uses NOFOLLOW on the final component, NONBLOCK and CLOEXEC; it refuses
+nonregular files, foreign owners, group/world-writable files and input
+over 65536 bytes. No network request, persistent source path, URL
+interpretation or credential ingestion. Parent paths are resolved by
+the OS; this is a selected-file reader, not a filesystem sandbox.
+The exact bytes are reread on apply and the existing checksum/revision
+fence and explicit consent still apply. The original stdin interface
+remains supported.
+
+    roxiproxy subscription preview-refresh --file snapshot.json --json
+    roxiproxy subscription apply-refresh --file snapshot.json --review-token REVIEW_TOKEN --consent --json
+    roxiproxy subscription refresh-schedule SUBSCRIPTION_ID --interval-seconds 3600 --retry-base-seconds 30 --retry-limit 3 --json
+
+Refresh schedule is a read-only assessment of the existing v4 history.
+The interval is bounded to 60–604800 seconds, retry base to 5–3600
+seconds (not exceeding the interval), and retries to 0–5. Default
+assessment parameters are 3600 seconds, 30 seconds and three retries.
+No history means review is due now; success means the next review is
+due after the configured interval. Only the known local storage-busy
+error is retryable, with exponential delay capped at the interval.
+Nontransient errors in the retained failure streak require manual review;
+exhausted retries and a clock behind the latest recorded completion
+produce explicit non-runnable states. The latest 50 attempts are examined;
+a failure streak exceeding this bound necessarily exceeds the retry
+limit. These decisions are advisory, not a persistent policy or a live
+worker, and no retry is actually executed. Both automatic_apply_authorized
+and background_worker_active are always false. A fresh review and
+explicit consent are still required before applying changes.
+
+Four pure policy tests plus one actual CLI integration test verified
+interval and clock boundaries, retry timing/limit, permanent-error
+review gates, selected-file reread, symlink/directory/permission/size
+refusal, exact-byte stale review, consent, real history-based schedule
+states and read-only assessment. Full locked offline Rust workspace:
+249 passed, zero failed, 11 default-ignored. Strict Clippy, formatting
+and diff checks passed. No live database, network or installed plugin
+changes. Remote retrieval, persisted schedules, automatic execution,
+historical reattachment, mutation UI and IPC remain open.

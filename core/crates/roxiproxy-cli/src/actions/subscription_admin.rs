@@ -6,16 +6,17 @@ use roxiproxy_core::{
     paths::AppPaths,
     providers::{
         actions::{
-            apply_subscription_refresh, create_subscription, delete_subscription,
-            initialize_subscription_history, initialize_subscriptions, list_subscriptions,
+            apply_subscription_file, apply_subscription_refresh, assess_refresh_schedule,
+            create_subscription, delete_subscription, initialize_subscription_history,
+            initialize_subscriptions, list_subscriptions, preview_subscription_file,
             preview_subscription_refresh, rename_subscription, replace_subscription_references,
             show_subscription, subscription_history,
         },
         dto::MAX_PREVIEW_BYTES,
         errors::ProviderError,
         models::{
-            MAX_SUBSCRIPTION_REFERENCES, ProfileId, SubscriptionId, SubscriptionReference,
-            validate_source_key,
+            MAX_SUBSCRIPTION_REFERENCES, ProfileId, RefreshPolicy, SubscriptionId,
+            SubscriptionReference, validate_source_key,
         },
     },
 };
@@ -47,23 +48,34 @@ pub fn run(
             limit,
             before,
         )?),
-        PreviewRefresh => SubscriptionAdminResponse::RefreshPreview(preview_subscription_refresh(
+        RefreshSchedule {
+            id,
+            interval_seconds,
+            retry_base_seconds,
+            retry_limit,
+        } => SubscriptionAdminResponse::Schedule(assess_refresh_schedule(
             data,
-            &read_snapshot()?,
+            &SubscriptionId::parse(&id)?,
+            RefreshPolicy::new(interval_seconds, retry_base_seconds, retry_limit)?,
         )?),
+        PreviewRefresh { file } => SubscriptionAdminResponse::RefreshPreview(match file {
+            Some(path) => preview_subscription_file(data, &path)?,
+            None => preview_subscription_refresh(data, &read_snapshot()?)?,
+        }),
         ApplyRefresh {
+            file,
             review_token,
             consent,
         } => {
             if !consent {
                 return Err(ProviderError::ConsentRequired.into());
             }
-            SubscriptionAdminResponse::Refreshed(apply_subscription_refresh(
-                data,
-                &read_snapshot()?,
-                &review_token,
-                consent,
-            )?)
+            SubscriptionAdminResponse::Refreshed(match file {
+                Some(path) => apply_subscription_file(data, &path, &review_token, consent)?,
+                None => {
+                    apply_subscription_refresh(data, &read_snapshot()?, &review_token, consent)?
+                }
+            })
         }
         Init { consent } => SubscriptionAdminResponse::Initialized {
             schema_version: initialize_subscriptions(data, consent)?,

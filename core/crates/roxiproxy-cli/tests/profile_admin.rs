@@ -1031,3 +1031,148 @@ fn subscription_history_cli_is_explicit_and_reports_actual_attempts() {
     assert!(older["data"]["last_success_at_ms"].as_i64().unwrap() > 0);
     assert!(older["data"]["last_failure_at_ms"].as_i64().unwrap() > 0);
 }
+
+#[test]
+fn selected_local_source_is_reread_and_schedule_is_read_only() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    std::fs::create_dir(&home).unwrap();
+    invoke(&home, &["group", "init", "--consent"], b"", 0);
+    invoke(&home, &["subscription", "init", "--consent"], b"", 0);
+    invoke(
+        &home,
+        &["subscription", "init-history", "--consent"],
+        b"",
+        0,
+    );
+    let s = invoke(
+        &home,
+        &[
+            "subscription",
+            "create",
+            "--label",
+            "QA source",
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    let sid = s["data"]["id"].as_str().unwrap();
+    let raw=serde_json::to_vec(&json!({"schema_version":1,"subscription_id":sid,"expected_revision":1,"items":[{"source_key":"a","expected_profile_revision":null,"spec":spec()}]})).unwrap();
+    let file = root.path().join("metadata.json");
+    std::fs::write(&file, &raw).unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let path = file.to_str().unwrap();
+    let db = home.join(".local/share/roxiproxy/profiles/profiles.sqlite3");
+    let before = std::fs::read(&db).unwrap();
+    let due = invoke(&home, &["subscription", "refresh-schedule", sid], b"", 0);
+    assert_eq!(due["data"]["state"], "due");
+    assert_eq!(due["data"]["background_worker_active"], false);
+    assert_eq!(due["data"]["automatic_apply_authorized"], false);
+    let preview = invoke(
+        &home,
+        &["subscription", "preview-refresh", "--file", path],
+        b"",
+        0,
+    );
+    assert_eq!(
+        preview,
+        invoke(&home, &["subscription", "preview-refresh"], &raw, 0)
+    );
+    let token = preview["data"]["review_token"].as_str().unwrap();
+    let link = root.path().join("link.json");
+    symlink(&file, &link).unwrap();
+    for invalid in [link.as_path(), root.path()] {
+        assert_eq!(
+            invoke(
+                &home,
+                &[
+                    "subscription",
+                    "preview-refresh",
+                    "--file",
+                    invalid.to_str().unwrap()
+                ],
+                b"",
+                1
+            )["error"]["code"],
+            "INVALID_PROFILE"
+        );
+    }
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o666)).unwrap();
+    invoke(
+        &home,
+        &["subscription", "preview-refresh", "--file", path],
+        b"",
+        1,
+    );
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    std::fs::write(&file, vec![b' '; 65537]).unwrap();
+    invoke(
+        &home,
+        &["subscription", "preview-refresh", "--file", path],
+        b"",
+        1,
+    );
+    assert_eq!(std::fs::read(&db).unwrap(), before);
+    std::fs::write(&file, &raw).unwrap();
+    invoke(
+        &home,
+        &[
+            "subscription",
+            "apply-refresh",
+            "--file",
+            path,
+            "--review-token",
+            token,
+        ],
+        b"",
+        1,
+    );
+    let mut changed = raw.clone();
+    changed.push(b' ');
+    std::fs::write(&file, &changed).unwrap();
+    assert_eq!(
+        invoke(
+            &home,
+            &[
+                "subscription",
+                "apply-refresh",
+                "--file",
+                path,
+                "--review-token",
+                token,
+                "--consent"
+            ],
+            b"",
+            1
+        )["error"]["code"],
+        "PROFILE_CONFLICT"
+    );
+    let before = std::fs::read(&db).unwrap();
+    let review = invoke(&home, &["subscription", "refresh-schedule", sid], b"", 0);
+    assert_eq!(review["data"]["state"], "review_required");
+    assert_eq!(review["data"]["next_review_at_ms"], serde_json::Value::Null);
+    assert_eq!(std::fs::read(&db).unwrap(), before);
+    std::fs::write(&file, &raw).unwrap();
+    let receipt = invoke(
+        &home,
+        &[
+            "subscription",
+            "apply-refresh",
+            "--file",
+            path,
+            "--review-token",
+            token,
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    assert_eq!(receipt["data"]["revision"], 2);
+    let before = std::fs::read(&db).unwrap();
+    let waiting = invoke(&home, &["subscription", "refresh-schedule", sid], b"", 0);
+    assert_eq!(waiting["data"]["state"], "waiting");
+    assert_eq!(waiting["data"]["consecutive_failures"], 0);
+    assert_eq!(std::fs::read(&db).unwrap(), before);
+}

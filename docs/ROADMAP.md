@@ -99,7 +99,10 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
   - RP-04E.03 [PARTIAL]: supported source retrieval, refresh history and scheduling, UI/IPC, isolated acceptance.
     - RP-04E.03A [DONE: local refresh history]: explicit v3-to-v4 migration, atomic success record, best-effort failure record, bounded retention, last outcome timestamps and CLI pagination. 244 regular Rust tests passed. No live migration. See SUBSCRIPTION_REGISTRY.md.
     - RP-04E.03B [DONE: source read-only history UI and inventory]: bounded local CLI pagination, source selection, last outcome timestamps and counts, old-schema refusal and response validation. Two actual isolated CLI/QML scenarios plus ten regressions passed. No live rollout or mutation UI.
-    - RP-04E.03C [OPEN]: supported retrieval, retry/scheduling, historical reattachment, IPC and integrated acceptance.
+    - RP-04E.03C [PARTIAL]: supported retrieval, retry/scheduling, historical reattachment, IPC and integrated acceptance.
+      - RP-04E.03C.01 [DONE: selected local metadata file and advisory review schedule]: bounded local file retrieval, exact reread/consent, history-based due/retry/backoff/review-required decisions. 249 regular Rust tests passed. No remote fetch or active worker. See SUBSCRIPTION_REGISTRY.md.
+      - RP-04E.03C.02 [OPEN]: supported remote source retrieval, durable schedules and execution lifecycle.
+      - RP-04E.03C.03 [OPEN]: historical reattachment, subscription mutation UI and IPC acceptance.
 - RP-04F: exact-route probes, persisted history, freshness and bounded monitoring.
 - Provider registry and adapters: SOCKS5, HTTP(S), SSH, sing-box/Xray-backed VMess/VLESS/Trojan/Shadowsocks; validate capabilities/configs. WireGuard/OpenVPN/L2TP after baseline.
 - Provider discovery, version checks, explicit install, process supervision, local ports, health probes, redacted logs; enforce host key verification for SSH.

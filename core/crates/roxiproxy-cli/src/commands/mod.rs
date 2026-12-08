@@ -282,9 +282,26 @@ pub enum SubscriptionAdminCommand {
         before: Option<u64>,
     },
     /// Review a complete local metadata snapshot without writing.
-    PreviewRefresh,
+    PreviewRefresh {
+        /// Read this explicit local metadata file instead of stdin.
+        #[arg(long)]
+        file: Option<std::path::PathBuf>,
+    },
+    /// Assess when a new local refresh review is due. Does not start a worker.
+    RefreshSchedule {
+        id: String,
+        #[arg(long, default_value_t = 3600)]
+        interval_seconds: u64,
+        #[arg(long, default_value_t = 30)]
+        retry_base_seconds: u64,
+        #[arg(long, default_value_t = 3)]
+        retry_limit: u8,
+    },
     /// Apply a reviewed snapshot transactionally; detach removed items only.
     ApplyRefresh {
+        /// Reread this explicit local metadata file and verify the review token.
+        #[arg(long)]
+        file: Option<std::path::PathBuf>,
         #[arg(long)]
         review_token: String,
         #[arg(long)]

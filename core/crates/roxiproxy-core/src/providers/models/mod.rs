@@ -23,3 +23,5 @@ pub use subscription::{
 mod subscription_refresh;
 #[cfg(target_os = "linux")]
 pub(crate) use subscription_refresh::{RefreshItem, RefreshSnapshot};
+mod refresh_policy;
+pub use refresh_policy::RefreshPolicy;

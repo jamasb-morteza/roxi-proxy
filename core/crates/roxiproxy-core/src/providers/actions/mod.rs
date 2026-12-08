@@ -46,3 +46,11 @@ pub use refresh_subscription::{apply_subscription_refresh, preview_subscription_
 mod subscription_history;
 #[cfg(target_os = "linux")]
 pub use subscription_history::{initialize_subscription_history, subscription_history};
+#[cfg(target_os = "linux")]
+mod refresh_subscription_file;
+#[cfg(target_os = "linux")]
+pub use refresh_subscription_file::{apply_subscription_file, preview_subscription_file};
+#[cfg(target_os = "linux")]
+mod assess_refresh_schedule;
+#[cfg(target_os = "linux")]
+pub use assess_refresh_schedule::{assess_refresh_history, assess_refresh_schedule};
