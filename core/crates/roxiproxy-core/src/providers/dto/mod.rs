@@ -39,3 +39,5 @@ mod detached_references;
 pub use detached_references::{DetachedReference, DetachedReferences};
 mod probe_history;
 pub use probe_history::{ProbeAttempt, ProbeFreshness, ProbeHistory};
+mod probe_metrics;
+pub use probe_metrics::{LatencyMetrics, ProbeMetrics};

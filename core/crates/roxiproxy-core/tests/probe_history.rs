@@ -119,6 +119,11 @@ fn recorded_observations_are_scoped_retained_and_revision_fenced() {
         .unwrap();
     assert_eq!(h.attempts.len() + older.attempts.len(), 64);
     assert_eq!(h.latest, older.latest);
+    assert_eq!(h.metrics, older.metrics);
+    assert_eq!(h.metrics.samples, 64);
+    assert_eq!(h.metrics.consecutive_failures, 64);
+    assert_eq!(h.metrics.success_rate_percent, Some(0.0));
+    assert!(h.metrics.failure_streak_may_be_longer);
     let mut edited = spec();
     edited.label = "Edited".into();
     let p = repo

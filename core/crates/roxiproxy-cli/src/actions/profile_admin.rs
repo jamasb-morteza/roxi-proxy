@@ -66,14 +66,14 @@ pub fn run(
             port,
             limit,
             before,
-        } => ProfileAdminResponse::ProbeHistory(probe_history(
+        } => ProfileAdminResponse::ProbeHistory(Box::new(probe_history(
             data,
             &ProfileId::parse(&id)?,
             revision,
             &Destination::new(&host, port)?,
             limit,
             before,
-        )?),
+        )?)),
         PreviewImport => {
             ProfileAdminResponse::Preview(preview_profile_metadata(data, &read_batch()?)?)
         }

@@ -69,3 +69,7 @@ pub use detached_references::{detached_references, initialize_detached_reference
 mod probe_history;
 #[cfg(target_os = "linux")]
 pub use probe_history::{initialize_probe_history, probe_history, record_native_probe_result};
+#[cfg(target_os = "linux")]
+mod summarize_probe_history;
+#[cfg(target_os = "linux")]
+pub(crate) use summarize_probe_history::summarize_probe_history;

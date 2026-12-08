@@ -107,7 +107,11 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
         - RP-04E.03C.03A [DONE: exact historical reattachment]: explicit v6 migration, bounded detached identities, reviewed exact revision/spec reattachment, stable profile/group identity, deletion guards and actual CLI. 253 regular Rust tests passed. No live migration or UI/IPC.
 - RP-04F [PARTIAL]: exact-route probes, persisted history, freshness and bounded monitoring.
   - RP-04F.01 [DONE: native one-shot probe history]: explicit v7 migration, exact profile/revision/destination, real local refusal capture, bounded retention, pagination, stale/expired/clock guards. 256 Rust tests passed. See NATIVE_PROBE_HISTORY.md.
-  - RP-04F.02 [OPEN]: summaries, daemon exact-session persistence, other engines, bounded monitoring, cancellation, events and UI.
+  - RP-04F.02 [PARTIAL]: summaries, daemon exact-session persistence, other engines, bounded monitoring, cancellation, events and UI.
+    - RP-04F.02A/B [DONE: retained-window metrics]: exact profile/revision/destination, full retained sample counts and success rate, consecutive failures with truncation indicator, successful-only latency min/max/mean and nearest-rank P50/P95. No migration. 258 regular Rust tests passed.
+    - RP-04F.02C [OPEN]: daemon exact-session persistence.
+    - RP-04F.02D [OPEN]: bounded concurrent manual profile probe admission.
+    - RP-04F.02E-H [OPEN]: periodic monitoring, group probing, events and UI.
 - Provider registry and adapters: SOCKS5, HTTP(S), SSH, sing-box/Xray-backed VMess/VLESS/Trojan/Shadowsocks; validate capabilities/configs. WireGuard/OpenVPN/L2TP after baseline.
 - Provider discovery, version checks, explicit install, process supervision, local ports, health probes, redacted logs; enforce host key verification for SSH.
 - Migrate profile import/share links, Throne/v2rayN import, subscriptions, deduplication, refresh, health history.

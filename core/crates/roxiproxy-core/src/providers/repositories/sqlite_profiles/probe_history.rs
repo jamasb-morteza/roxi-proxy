@@ -223,17 +223,20 @@ impl SqliteProfiles {
         require(&tx)?;
         let current = get(&tx, id)?;
         let target = destination.authority();
-        let latest=tx.query_row("SELECT sequence,protocol,completed_at_ms,duration_ms,status,latency_ms,error_code FROM native_probe_history WHERE profile_id=?1 AND revision=?2 AND destination=?3 ORDER BY sequence DESC LIMIT 1",params![id.as_str(),revision as i64,target],decode).optional().map_err(storage)?;
-        let mut attempts = {
-            let mut stmt=tx.prepare("SELECT sequence,protocol,completed_at_ms,duration_ms,status,latency_ms,error_code FROM native_probe_history WHERE profile_id=?1 AND revision=?2 AND destination=?3 AND (?4 IS NULL OR sequence<?4) ORDER BY sequence DESC LIMIT ?5").map_err(storage)?;
-            stmt.query_map(
-                params![id.as_str(), revision as i64, target, before, limit + 1],
-                decode,
-            )
-            .map_err(storage)?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(storage)?
+        let all = {
+            let mut stmt=tx.prepare("SELECT sequence,protocol,completed_at_ms,duration_ms,status,latency_ms,error_code FROM native_probe_history WHERE profile_id=?1 AND revision=?2 AND destination=?3 ORDER BY sequence DESC LIMIT 65").map_err(storage)?;
+            stmt.query_map(params![id.as_str(), revision as i64, target], decode)
+                .map_err(storage)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(storage)?
         };
+        let metrics = crate::providers::actions::summarize_probe_history(&all)?;
+        let latest = all.first().cloned();
+        let mut attempts: Vec<_> = all
+            .into_iter()
+            .filter(|r| before.is_none_or(|cursor| r.sequence < cursor))
+            .take(usize::from(limit) + 1)
+            .collect();
         let more = attempts.len() > usize::from(limit);
         attempts.truncate(usize::from(limit));
         let next_before = if more {
@@ -255,6 +258,7 @@ impl SqliteProfiles {
             freshness,
             age_ms,
             route_authorized: false,
+            metrics,
         })
     }
 }

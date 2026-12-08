@@ -47,3 +47,20 @@ format and diff checks passed. No live migration or plugin rollout.
 Remaining: daemon exact-session persistence, other engines' route
 verification, aggregation, bounded opt-in monitoring, cancellation,
 events and UI acceptance.
+
+## RP-04F.02A/B — scoped retained-window quality metrics
+
+The existing probe-history response includes metrics from the full
+bounded retained snapshot for exactly the requested profile, revision
+and destination, independent of page/cursor. Counts and success rate
+use all recorded attempts (including non-2xx and transport errors).
+No observations means an undefined (null) rate, not 0%. Consecutive
+failures are counted from the newest attempt; if all retained attempts
+failed the streak may be longer than the retained history.
+Latency samples include only successful 2xx observations. Min/max,
+arithmetic mean and nearest-rank P50/P95 are returned; with no samples
+all latency statistics are null. Historical statistics are not current
+health or permission to route. No schema migration for this addition.
+Two pure metrics tests and extended repository pagination/retention
+assertions passed. Full locked offline workspace: 258 passed, zero
+failed, 11 default-ignored. Clippy, format, diff check passed.

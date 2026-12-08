@@ -32,4 +32,5 @@ pub struct ProbeHistory {
     pub freshness: ProbeFreshness,
     pub age_ms: Option<i64>,
     pub route_authorized: bool,
+    pub metrics: super::ProbeMetrics,
 }

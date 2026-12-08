@@ -11,7 +11,7 @@ pub enum ProfileAdminResponse {
     Initialized {
         schema_version: u32,
     },
-    ProbeHistory(ProbeHistory),
+    ProbeHistory(Box<ProbeHistory>),
     Preview(MetadataPreview),
     Imported(MetadataImportReceipt),
     ReimportPreview(MetadataReimportPreview),
