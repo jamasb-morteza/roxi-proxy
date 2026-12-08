@@ -6,6 +6,7 @@ members = [
     "crates/roxiproxy-daemon",
     "crates/roxiproxy-release",
     "crates/roxiproxy-installer",
+    "crates/roxiproxy-network-helper",
 ]
 resolver = "3"
 

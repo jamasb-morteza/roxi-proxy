@@ -234,3 +234,31 @@ helper and daemon death, restart, live connection invalidation, existing
 socket migration, PID reuse, resolver attribution and same-UID bypass
 before production enablement. The prototype is not a production kill
 switch. No production capability flag changes in this milestone.
+
+## RP-06B.01 — network helper transport foundation
+
+A separate Rust workspace crate, roxiproxy-network-helper, implements
+a fixture-only Unix socket server. It refuses root execution, requires
+an absolute socket path in a canonical same-UID mode-0700 directory,
+uses mode-0600 sockets, and refuses existing paths instead of unlinking
+stale endpoints. Cleanup checks socket device/inode and UID. This is
+not a hostile same-UID filesystem containment boundary.
+
+The separate helper protocol v1 has bounded 64 KiB length-prefixed
+JSON frames, strict known-field parsing, a two-second per-frame deadline
+and at most 16 concurrent connection tasks. Kernel peer UID and PID
+are checked before reading. Status explicitly reports routing and
+mutation disabled; Apply/Revoke always refuse regardless of consent.
+The IPC client requires the expected server PID and same UID and
+accepts only a disabled status response. It is a reusable client,
+not wired into the running daemon. PID checks alone do not fence
+PID reuse, and same-UID checks do not authorize privileged operations.
+
+Six integration tests cover actual Unix socket exchanges, UID mismatch,
+invalid IDs and protocol versions, malformed/unknown/oversized/truncated
+frames, timeout, unsafe endpoints, replacement preservation and a real
+helper subprocess with PID verification and crash-left socket refusal.
+No system service, polkit rule, root authorization, kernel mutation or
+network rollout is included. Next RP-06B.02: production owner/admission
+contract and isolated transactional resource lifecycle, followed by
+kernel backend and durable recovery tests. No dependency upgrades.

@@ -132,9 +132,11 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 - Preserve existing user-visible behavior; detect unsupported per-app proxy modes, no claim of transparent routing in basic mode.
 - Acceptance: launch and restore on isolated test fixtures, no real user desktop entries overwritten during testing.
 
-## RP-06 — per-app/per-group network routing and safety [P0, TODO]
+## RP-06 — per-app/per-group network routing and safety [P0, PARTIAL]
 - RP-06A [PARTIAL: candidate ADR and isolated proof in RP-05C.02B]: capability-based platform admission and production containment validation remain open.
-- RP-06B: narrow privileged helper, owner authorization and transactional route lifecycle.
+- RP-06B [PARTIAL]: narrow privileged helper, owner authorization and transactional route lifecycle.
+  - RP-06B.01 [DONE: unprivileged fixture transport foundation]: separate Rust binary, versioned bounded IPC, kernel peer UID/PID checks, read-only expected-PID client, strict DTO rejection, private socket and disabled mutation methods. Six socket contract tests pass, including real subprocess and stale endpoint refusal. No privileged execution, daemon integration or production routing enabled.
+  - RP-06B.02 [NEXT]: authenticated production owner/admission contract and transactional route resource lifecycle in isolated fixtures. Privileged service installation, kernel backend, durable crash reconciliation and containment remain gated.
 - RP-06C: per-app/group/whole-device routing with IPv4/IPv6/TCP/UDP/DNS capability checks.
 - RP-06D: kill switches, leak prevention and failure/crash recovery.
 - RP-06E: advanced deterministic route rules, conflict tests and Iran/local bypass.

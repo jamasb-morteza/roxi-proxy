@@ -26,3 +26,8 @@ pub use native_diagnostic_client::{
 };
 mod monitor_client;
 pub use monitor_client::{monitor_status, probe_group, set_monitor};
+
+#[cfg(target_os = "linux")]
+mod network_helper_client;
+#[cfg(target_os = "linux")]
+pub use network_helper_client::network_helper_status;

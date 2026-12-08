@@ -21,3 +21,9 @@ pub use monitor::{
     GroupProbeReport, GroupProbeRow, HealthEvent, MAX_MONITOR_INTERVAL, MIN_MONITOR_INTERVAL,
     MonitorPolicy, MonitorStatus, valid_monitor_interval,
 };
+
+mod network_helper;
+pub use network_helper::{
+    NETWORK_HELPER_VERSION, NetworkHelperMethod, NetworkHelperReply, NetworkHelperRequest,
+    NetworkHelperResponse,
+};
