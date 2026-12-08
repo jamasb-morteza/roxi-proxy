@@ -82,7 +82,7 @@ pub(super) fn verify_group_schema(conn: &Connection) -> Result<(), ProviderError
     Ok(())
 }
 fn require_groups(conn: &Connection) -> Result<(), ProviderError> {
-    if !matches!(schema_version(conn)?, 2..=8) {
+    if !matches!(schema_version(conn)?, 2..=9) {
         return Err(ProviderError::Schema);
     }
     verify_group_schema(conn)
@@ -97,7 +97,7 @@ impl SqliteProfiles {
             .map_err(storage)?;
         match schema_version(&tx)? {
             1 => tx.execute_batch(GROUP_SCHEMA).map_err(storage)?,
-            2..=8 => {}
+            2..=9 => {}
             _ => return Err(ProviderError::Schema),
         }
         verify_group_schema(&tx)?;

@@ -71,7 +71,7 @@ pub(super) fn verify_history_schema(conn: &Connection) -> Result<(), ProviderErr
     Ok(())
 }
 fn require_history(conn: &Connection) -> Result<(), ProviderError> {
-    if !matches!(schema_version(conn)?, 4..=8) {
+    if !matches!(schema_version(conn)?, 4..=9) {
         return Err(ProviderError::Schema);
     }
     verify_history_schema(conn)
@@ -84,7 +84,7 @@ pub(super) fn record(
     result: Result<(u64, &[RefreshRow]), &ProviderError>,
 ) -> Result<(), ProviderError> {
     // Old stores remain usable until the user explicitly enables history.
-    if !matches!(schema_version(conn)?, 4..=8) {
+    if !matches!(schema_version(conn)?, 4..=9) {
         return Ok(());
     }
     require_history(conn)?;
@@ -130,7 +130,7 @@ impl SqliteProfiles {
         require_subscriptions(&tx)?;
         match schema_version(&tx)? {
             3 => tx.execute_batch(HISTORY_SCHEMA).map_err(storage)?,
-            4..=8 => {}
+            4..=9 => {}
             _ => return Err(ProviderError::Schema),
         }
         verify_history_schema(&tx)?;
@@ -149,7 +149,7 @@ impl SqliteProfiles {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
-        if !matches!(schema_version(&tx)?, 4..=8) {
+        if !matches!(schema_version(&tx)?, 4..=9) {
             return Ok(());
         }
         // Never create history for an absent or deleted source.

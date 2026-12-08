@@ -37,3 +37,8 @@ pub use group_admin::GroupAdminResponse;
 mod subscription_admin;
 #[cfg(target_os = "linux")]
 pub use subscription_admin::SubscriptionAdminResponse;
+
+#[cfg(target_os = "linux")]
+mod application_admin;
+#[cfg(target_os = "linux")]
+pub use application_admin::ApplicationAdminResponse;

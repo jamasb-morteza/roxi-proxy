@@ -56,10 +56,9 @@ pub fn run(
     let data = paths.data_dir();
     use ProfileAdminCommand::*;
     Ok(match command {
-        InitSessionHistory { consent } => {
-            initialize_session_probe_history(data, consent)?;
-            ProfileAdminResponse::Initialized { schema_version: 8 }
-        }
+        InitSessionHistory { consent } => ProfileAdminResponse::Initialized {
+            schema_version: initialize_session_probe_history(data, consent)?,
+        },
         SessionHistory {
             id,
             revision,

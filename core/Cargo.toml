@@ -28,6 +28,7 @@ ring = "0.17"
 zeroize = "1"
 rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
 hex = "0.4"
+shlex = "2.0"
 semver = "1"
 ureq = { version = "3.5", default-features = false, features = ["rustls"] }
 url = "2"

@@ -1,3 +1,4 @@
+mod applications;
 mod detached_references;
 mod groups;
 mod metadata_import;
@@ -82,7 +83,7 @@ impl SqliteProfiles {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .map_err(storage)?;
-        if application != APP_ID || !matches!(version, 1..=8) {
+        if application != APP_ID || !matches!(version, 1..=9) {
             return Err(ProviderError::Schema);
         }
         for name in ["profiles", "vault_meta"] {
@@ -118,6 +119,9 @@ impl SqliteProfiles {
         }
         if version >= 8 {
             session_probe_history::verify_session_probe_schema(&conn)?;
+        }
+        if version >= 9 {
+            applications::verify(&conn)?;
         }
         Ok(Self { conn, dir })
     }
@@ -176,7 +180,7 @@ impl SqliteProfiles {
                 return Err(ProviderError::Schema);
             }
             tx.execute_batch(SCHEMA).map_err(storage)?;
-        } else if application != APP_ID || !matches!(version, 1..=8) {
+        } else if application != APP_ID || !matches!(version, 1..=9) {
             return Err(ProviderError::Schema);
         }
         // Verify schema is usable without interpreting arbitrary SQL or views.
@@ -215,6 +219,9 @@ impl SqliteProfiles {
         }
         if version >= 8 {
             session_probe_history::verify_session_probe_schema(&tx)?;
+        }
+        if version >= 9 {
+            applications::verify(&tx)?;
         }
         tx.commit().map_err(storage)?;
         sync_dir(&dir)?;
@@ -444,6 +451,14 @@ impl ProfileRepository for SqliteProfiles {
                 return Err(ProviderError::InvalidField(
                     "profile_has_subscription_reference",
                 ));
+            }
+        }
+        if version >= 9 {
+            let referenced:bool=tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM applications WHERE profile_id=?1) OR EXISTS(SELECT 1 FROM application_group_policies WHERE profile_id=?1)",
+                [id.as_str()],|r|r.get(0)).map_err(storage)?;
+            if referenced {
+                return Err(ProviderError::InvalidField("profile_has_application_rules"));
             }
         }
         tx.execute("DELETE FROM profiles WHERE id=?1", [id.as_str()])

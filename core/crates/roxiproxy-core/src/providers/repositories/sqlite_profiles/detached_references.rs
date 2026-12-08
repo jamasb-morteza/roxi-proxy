@@ -150,7 +150,7 @@ impl SqliteProfiles {
         super::refresh_policy::verify_policy_schema(&tx)?;
         match schema_version(&tx)? {
             5 => tx.execute_batch(SCHEMA).map_err(storage)?,
-            6..=8 => {}
+            6..=9 => {}
             _ => return Err(ProviderError::Schema),
         }
         verify_detached_schema(&tx)?;
@@ -171,7 +171,7 @@ impl SqliteProfiles {
             validate_source_key(key)?;
         }
         let tx = self.conn.unchecked_transaction().map_err(storage)?;
-        if !matches!(schema_version(&tx)?, 6..=8) {
+        if !matches!(schema_version(&tx)?, 6..=9) {
             return Err(ProviderError::Schema);
         }
         load(&tx, id)?;

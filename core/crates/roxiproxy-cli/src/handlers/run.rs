@@ -111,6 +111,10 @@ pub fn run() -> ExitCode {
             emit(actions::profile_admin::run(&paths, command), cli.json)
         }
         #[cfg(target_os = "linux")]
+        Command::Application { command } => {
+            emit(actions::application_admin::run(&paths, command), cli.json)
+        }
+        #[cfg(target_os = "linux")]
         Command::Group { command } => emit(actions::group_admin::run(&paths, command), cli.json),
         #[cfg(target_os = "linux")]
         Command::Subscription { command } => {

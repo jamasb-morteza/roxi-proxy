@@ -1,3 +1,4 @@
+pub mod applications;
 mod credential_vault;
 mod private_files;
 pub(crate) use credential_vault::{decrypt, encrypt, load_key};

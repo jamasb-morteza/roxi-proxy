@@ -43,3 +43,9 @@ mod probe_metrics;
 pub use probe_metrics::{LatencyMetrics, ProbeMetrics};
 mod session_probe_history;
 pub use session_probe_history::{SessionProbeAttempt, SessionProbeHistory};
+mod application;
+pub use application::{
+    ApplicationGroupInfo, ApplicationGroupPage, ApplicationInventory, ApplicationItem,
+    ApplicationLaunchPlan, ApplicationMutation, ApplicationPolicyInfo, ApplicationProfileInfo,
+    DiscoveredApplication, EffectiveApplicationPolicy, RuntimeDetection,
+};

@@ -1,3 +1,5 @@
+mod applications;
+pub use applications::*;
 mod provider_registry;
 pub use provider_registry::{engine_registry, find_provider, provider_registry};
 #[cfg(target_os = "linux")]

@@ -541,6 +541,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "shlex",
  "tempfile",
  "thiserror",
  "tokio",

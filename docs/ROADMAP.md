@@ -120,11 +120,12 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 - Migrate profile import/share links, Throne/v2rayN import, subscriptions, deduplication, refresh, health history.
 - Acceptance: real provider integration tests and sanitized fixtures; no Python runtime dependency after parity.
 
-## RP-05 — applications and routing parity [P0, TODO]
-- RP-05A: application discovery and static runtime detection with confidence/evidence.
-- RP-05B: launch modes, automatic compatibility and group precedence.
-- RP-05C: launch guard and recovery alternatives; fail closed by default.
-- RP-05D: managed launchers, backup/restore, wrappers and process-tree tracking.
+## RP-05 — applications and routing parity [P0, PARTIAL]
+- RP-05A [PARTIAL: Rust read-only discovery]: bounded desktop/user executable discovery, static runtime evidence and same-UID process observations. Symlinked entries, complete platform parity and verified process identity remain open.
+- RP-05B [PARTIAL: persistent metadata]: explicit schema v9, consented application/group CRUD and revision-bound policy, group precedence and deletion guards. Actual routing modes, active Always Use and UI remain open.
+- RP-05C [PARTIAL: read-only launch plan]: stale profile and missing policy/executable/adapter reasons, no execution authorization or direct fallback. Application-facing route admission, prelaunch probe and recovery UI remain open.
+- RP-05D [OPEN]: managed launchers, backup/restore, wrappers and process-tree tracking. Unverified draft archived outside the repository; no launcher writes enabled.
+- Evidence: APPLICATION_MANAGEMENT.md; 269 regular Rust tests passed, zero failed, 11 default-ignored. No live migration or deployment.
 - Desktop entry discovery and icons, groups, rule precedence, launch environment, Electron arguments, persistent desktop overrides and restoration.
 - Preserve existing user-visible behavior; detect unsupported per-app proxy modes, no claim of transparent routing in basic mode.
 - Acceptance: launch and restore on isolated test fixtures, no real user desktop entries overwritten during testing.

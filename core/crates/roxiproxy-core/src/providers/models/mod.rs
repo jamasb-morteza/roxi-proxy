@@ -27,3 +27,9 @@ mod refresh_policy;
 pub use refresh_policy::RefreshPolicy;
 mod session_probe_scope;
 pub use session_probe_scope::SessionProbeScope;
+mod application;
+pub use application::{
+    ApplicationCompatibility, ApplicationGroup, ApplicationGroupId, ApplicationId, ApplicationMode,
+    ApplicationPolicy, ApplicationRuntime, MAX_APPLICATION_GROUP_LABEL, MAX_APPLICATION_GROUPS,
+    MAX_APPLICATIONS, RuntimeConfidence, SavedApplication, SavedApplicationGroupPolicy,
+};

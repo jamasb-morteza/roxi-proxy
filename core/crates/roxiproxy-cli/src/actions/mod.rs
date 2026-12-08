@@ -50,3 +50,6 @@ pub mod profile_admin;
 pub mod profiles;
 #[cfg(target_os = "linux")]
 pub mod subscription_admin;
+
+#[cfg(target_os = "linux")]
+pub mod application_admin;

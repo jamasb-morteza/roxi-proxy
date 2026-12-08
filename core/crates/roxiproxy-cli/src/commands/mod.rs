@@ -64,6 +64,12 @@ pub enum Command {
         #[command(subcommand)]
         command: ProfileAdminCommand,
     },
+    /// Discover desktop applications and manage explicit per-app proxy policies.
+    #[cfg(target_os = "linux")]
+    Application {
+        #[command(subcommand)]
+        command: ApplicationAdminCommand,
+    },
     /// Local profile group metadata administration.
     #[cfg(target_os = "linux")]
     Group {
@@ -458,4 +464,115 @@ pub enum SubscriptionAdminCommand {
         #[arg(long)]
         consent: bool,
     },
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Subcommand)]
+pub enum ApplicationAdminCommand {
+    /// Explicitly migrate the existing profile store from schema v8 to v9.
+    Init {
+        #[arg(long)]
+        consent: bool,
+    },
+    /// Read-only desktop/runtime/process discovery and saved app policy inventory.
+    List,
+    /// Add one discovered application to the managed catalog.
+    Add {
+        id: String,
+        #[arg(long)]
+        consent: bool,
+    },
+    Rename {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        label: String,
+        #[arg(long)]
+        consent: bool,
+    },
+    Remove {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        consent: bool,
+    },
+    GroupCreate {
+        #[arg(long)]
+        label: String,
+        #[arg(long)]
+        consent: bool,
+    },
+    GroupRename {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        label: String,
+        #[arg(long)]
+        consent: bool,
+    },
+    GroupDelete {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        consent: bool,
+    },
+    GroupAssign {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        group: Option<String>,
+        #[arg(long)]
+        consent: bool,
+    },
+    SetRule {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long, default_value = "application_proxy")]
+        mode: String,
+        #[arg(long)]
+        profile_id: Option<String>,
+        #[arg(long)]
+        profile_revision: Option<u64>,
+        #[arg(long, default_value = "auto")]
+        compatibility: String,
+        #[arg(long)]
+        consent: bool,
+    },
+    ClearRule {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        consent: bool,
+    },
+    SetGroupRule {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long, default_value = "application_proxy")]
+        mode: String,
+        #[arg(long)]
+        profile_id: Option<String>,
+        #[arg(long)]
+        profile_revision: Option<u64>,
+        #[arg(long, default_value = "auto")]
+        compatibility: String,
+        #[arg(long)]
+        consent: bool,
+    },
+    ClearGroupRule {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        consent: bool,
+    },
+    /// Inspect effective policy and launch prerequisites without executing anything.
+    PlanLaunch { id: String },
 }

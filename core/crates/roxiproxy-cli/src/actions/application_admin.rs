@@ -1,0 +1,160 @@
+use crate::{
+    commands::ApplicationAdminCommand,
+    dto::{ApplicationAdminResponse, ErrorResponse},
+};
+use roxiproxy_core::{
+    paths::AppPaths,
+    providers::{
+        actions,
+        contracts::ProfileRepository,
+        errors::ProviderError,
+        models::{ApplicationCompatibility, ApplicationMode, ApplicationPolicy, ProfileId},
+        repositories::SqliteProfiles,
+    },
+};
+
+fn policy(
+    paths: &AppPaths,
+    mode: &str,
+    profile_id: Option<String>,
+    profile_revision: Option<u64>,
+    compatibility: &str,
+) -> Result<ApplicationPolicy, ProviderError> {
+    let mode = ApplicationMode::parse(mode)?;
+    let compatibility = ApplicationCompatibility::parse(compatibility)?;
+    match (mode, profile_id) {
+        (ApplicationMode::Direct, None) if profile_revision.is_none() => Ok(ApplicationPolicy {
+            profile_id: None,
+            profile_revision: None,
+            mode,
+            compatibility,
+        }),
+        (ApplicationMode::Direct, _) => Err(ProviderError::InvalidField("application_policy")),
+        (_, Some(id)) => {
+            let id = ProfileId::parse(&id)?;
+            let store = SqliteProfiles::open_existing(paths.data_dir())?;
+            let profile = store.get(&id)?;
+            if profile_revision != Some(profile.revision) {
+                return Err(ProviderError::Conflict);
+            }
+            Ok(ApplicationPolicy {
+                profile_id: Some(id),
+                profile_revision: Some(profile.revision),
+                mode,
+                compatibility,
+            })
+        }
+        _ => Err(ProviderError::InvalidField("application_profile_required")),
+    }
+}
+pub fn run(
+    paths: &AppPaths,
+    command: ApplicationAdminCommand,
+) -> Result<ApplicationAdminResponse, ErrorResponse> {
+    use ApplicationAdminCommand::*;
+    Ok(match command {
+        Init { consent } => ApplicationAdminResponse::Initialized {
+            schema_version: actions::initialize_applications(paths, consent)?,
+        },
+        List => ApplicationAdminResponse::Inventory(Box::new(actions::list_applications(paths)?)),
+        Add { id, consent } => {
+            ApplicationAdminResponse::Mutation(actions::add_application(paths, &id, consent)?)
+        }
+        Rename {
+            id,
+            revision,
+            label,
+            consent,
+        } => ApplicationAdminResponse::Mutation(actions::rename_application(
+            paths, &id, revision, &label, consent,
+        )?),
+        Remove {
+            id,
+            revision,
+            consent,
+        } => ApplicationAdminResponse::Mutation(actions::remove_application(
+            paths, &id, revision, consent,
+        )?),
+        GroupCreate { label, consent } => ApplicationAdminResponse::Group(
+            actions::create_application_group(paths, &label, consent)?,
+        ),
+        GroupRename {
+            id,
+            revision,
+            label,
+            consent,
+        } => ApplicationAdminResponse::Group(actions::rename_application_group(
+            paths, &id, revision, &label, consent,
+        )?),
+        GroupDelete {
+            id,
+            revision,
+            consent,
+        } => ApplicationAdminResponse::Mutation(actions::delete_application_group(
+            paths, &id, revision, consent,
+        )?),
+        GroupAssign {
+            id,
+            revision,
+            group,
+            consent,
+        } => ApplicationAdminResponse::Mutation(actions::assign_application_group(
+            paths,
+            &id,
+            revision,
+            group.as_deref(),
+            consent,
+        )?),
+        SetRule {
+            id,
+            revision,
+            mode,
+            profile_id,
+            profile_revision,
+            compatibility,
+            consent,
+        } => {
+            if !consent {
+                return Err(ProviderError::ConsentRequired.into());
+            }
+            let rule = policy(paths, &mode, profile_id, profile_revision, &compatibility)?;
+            ApplicationAdminResponse::Mutation(actions::set_application_policy(
+                paths, &id, revision, rule, consent,
+            )?)
+        }
+        ClearRule {
+            id,
+            revision,
+            consent,
+        } => ApplicationAdminResponse::Mutation(actions::clear_application_policy(
+            paths, &id, revision, consent,
+        )?),
+        SetGroupRule {
+            id,
+            revision,
+            mode,
+            profile_id,
+            profile_revision,
+            compatibility,
+            consent,
+        } => {
+            if !consent {
+                return Err(ProviderError::ConsentRequired.into());
+            }
+            let rule = policy(paths, &mode, profile_id, profile_revision, &compatibility)?;
+            ApplicationAdminResponse::Mutation(actions::set_application_group_policy(
+                paths, &id, revision, rule, consent,
+            )?)
+        }
+        ClearGroupRule {
+            id,
+            revision,
+            consent,
+        } => ApplicationAdminResponse::Mutation(actions::clear_application_group_policy(
+            paths, &id, revision, consent,
+        )?),
+        PlanLaunch { id } => {
+            ApplicationAdminResponse::Plan(actions::plan_application_launch(paths, &id)?)
+        }
+    })
+}

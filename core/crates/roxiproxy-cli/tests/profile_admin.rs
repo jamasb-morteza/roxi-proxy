@@ -8,7 +8,9 @@ use std::{
 
 fn invoke(home: &Path, args: &[&str], input: &[u8], expected: i32) -> Value {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_roxiproxy"));
-    cmd.env("HOME", home).env_remove("XDG_RUNTIME_DIR");
+    cmd.env("HOME", home)
+        .env_remove("XDG_RUNTIME_DIR")
+        .env("XDG_DATA_DIRS", home.join("empty-system-data"));
     for key in [
         "XDG_DATA_HOME",
         "XDG_CONFIG_HOME",
@@ -1481,4 +1483,242 @@ fn session_history_cli_requires_explicit_upgrade_and_exact_scope() {
     );
     assert_eq!(h["data"]["route_authorized"], false);
     assert_eq!(std::fs::read(&db).unwrap(), before);
+}
+
+#[test]
+fn application_catalog_policy_precedence_and_launch_plan_are_metadata_only() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    std::fs::create_dir(&home).unwrap();
+    let dir = home.join(".local/share/applications");
+    std::fs::create_dir_all(&dir).unwrap();
+    let desktop = dir.join("roxiproxy-qa.desktop");
+    let original = b"[Desktop Entry]\nType=Application\nName=QA application\nExec=/bin/true %U\n";
+    std::fs::write(&desktop, original).unwrap();
+    let app = "desktop:roxiproxy-qa.desktop";
+    let p = invoke(
+        &home,
+        &["profile", "create", "--consent"],
+        &serde_json::to_vec(&spec()).unwrap(),
+        0,
+    );
+    let pid = p["data"]["id"].as_str().unwrap();
+    invoke(&home, &["group", "init", "--consent"], b"", 0);
+    for cmd in ["init", "init-history", "init-policy", "init-detached"] {
+        invoke(&home, &["subscription", cmd, "--consent"], b"", 0);
+    }
+    for cmd in ["init-probe-history", "init-session-history"] {
+        invoke(&home, &["profile", cmd, "--consent"], b"", 0);
+    }
+    invoke(&home, &["application", "init"], b"", 1);
+    assert_eq!(
+        invoke(&home, &["application", "init", "--consent"], b"", 0)["data"]["schema_version"],
+        9
+    );
+    assert_eq!(
+        invoke(
+            &home,
+            &["profile", "init-session-history", "--consent"],
+            b"",
+            0
+        )["data"]["schema_version"],
+        9
+    );
+    assert_eq!(
+        invoke(
+            &home,
+            &["profile", "init-probe-history", "--consent"],
+            b"",
+            0
+        )["data"]["schema_version"],
+        9
+    );
+    invoke(&home, &["application", "add", app], b"", 1);
+    assert_eq!(
+        invoke(&home, &["application", "add", app, "--consent"], b"", 0)["data"]["revision"],
+        1
+    );
+    assert_eq!(
+        invoke(
+            &home,
+            &[
+                "application",
+                "set-rule",
+                app,
+                "--revision",
+                "1",
+                "--profile-id",
+                pid,
+                "--consent"
+            ],
+            b"",
+            1
+        )["error"]["code"],
+        "PROFILE_CONFLICT"
+    );
+    let rule = invoke(
+        &home,
+        &[
+            "application",
+            "set-rule",
+            app,
+            "--revision",
+            "1",
+            "--profile-id",
+            pid,
+            "--profile-revision",
+            "1",
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    assert_eq!(rule["data"]["revision"], 2);
+    assert_eq!(rule["data"]["managed_launcher"], false);
+    let group = invoke(
+        &home,
+        &[
+            "application",
+            "group-create",
+            "--label",
+            "QA group",
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    let gid = group["data"]["id"].as_str().unwrap();
+    let assigned = invoke(
+        &home,
+        &[
+            "application",
+            "group-assign",
+            app,
+            "--revision",
+            "2",
+            "--group",
+            gid,
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    assert_eq!(assigned["data"]["revision"], 3);
+    invoke(
+        &home,
+        &[
+            "application",
+            "set-group-rule",
+            gid,
+            "--revision",
+            "1",
+            "--mode",
+            "direct",
+            "--consent",
+        ],
+        b"",
+        1,
+    );
+    assert_eq!(
+        invoke(
+            &home,
+            &[
+                "application",
+                "set-group-rule",
+                gid,
+                "--revision",
+                "2",
+                "--mode",
+                "direct",
+                "--consent"
+            ],
+            b"",
+            0
+        )["data"]["revision"],
+        3
+    );
+    let plan = invoke(&home, &["application", "plan-launch", app], b"", 0);
+    assert_eq!(plan["data"]["policy"]["source"], "group");
+    assert_eq!(plan["data"]["policy"]["mode"], "direct");
+    assert_eq!(plan["data"]["execution_authorized"], false);
+    assert_eq!(plan["data"]["direct_fallback"], false);
+    assert_eq!(
+        invoke(
+            &home,
+            &[
+                "application",
+                "clear-group-rule",
+                gid,
+                "--revision",
+                "3",
+                "--consent"
+            ],
+            b"",
+            0
+        )["data"]["revision"],
+        4
+    );
+    let plan = invoke(&home, &["application", "plan-launch", app], b"", 0);
+    assert_eq!(plan["data"]["policy"]["source"], "application");
+    assert_eq!(plan["data"]["policy"]["profile_id"], pid);
+    assert_eq!(
+        plan["data"]["reason"],
+        "APPLICATION_LAUNCH_ADAPTER_UNAVAILABLE"
+    );
+    invoke(
+        &home,
+        &["profile", "delete", pid, "--revision", "1", "--consent"],
+        b"",
+        1,
+    );
+    let mut changed = spec();
+    changed["label"] = json!("changed");
+    invoke(
+        &home,
+        &["profile", "update", pid, "--revision", "1", "--consent"],
+        &serde_json::to_vec(&changed).unwrap(),
+        0,
+    );
+    let db = home.join(".local/share/roxiproxy/profiles/profiles.sqlite3");
+    let before = std::fs::read(&db).unwrap();
+    let stale = invoke(&home, &["application", "plan-launch", app], b"", 0);
+    assert_eq!(stale["data"]["reason"], "STALE_PROFILE_REVISION");
+    assert_eq!(std::fs::read(&db).unwrap(), before);
+    invoke(
+        &home,
+        &[
+            "application",
+            "group-delete",
+            gid,
+            "--revision",
+            "4",
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    let inventory = invoke(&home, &["application", "list"], b"", 0);
+    let item = inventory["data"]["applications"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["application"]["id"] == app)
+        .unwrap();
+    assert_eq!(item["revision"], 4);
+    assert_eq!(item["group_id"], Value::Null);
+    assert_eq!(item["effective_policy"]["profile_id"], pid);
+    assert!(item["application"].get("argv").is_none());
+    invoke(
+        &home,
+        &["application", "remove", app, "--revision", "4", "--consent"],
+        b"",
+        0,
+    );
+    invoke(
+        &home,
+        &["profile", "delete", pid, "--revision", "2", "--consent"],
+        b"",
+        0,
+    );
+    assert_eq!(std::fs::read(&desktop).unwrap(), original);
 }
