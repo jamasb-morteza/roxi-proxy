@@ -16,6 +16,17 @@ pub enum Method {
         max_version: u16,
     },
     Ping,
+    MonitorStatus,
+    SetMonitor {
+        identity: super::ConnectionIdentity,
+        interval_seconds: Option<u32>,
+        consent: bool,
+    },
+    ProbeGroup {
+        group_id: String,
+        revision: u64,
+        consent: bool,
+    },
     ListInstances,
     ListConnections,
     ListNativeDiagnostics,

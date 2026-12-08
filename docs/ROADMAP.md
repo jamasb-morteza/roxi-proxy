@@ -111,7 +111,10 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
     - RP-04F.02A/B [DONE: retained-window metrics]: exact profile/revision/destination, full retained sample counts and success rate, consecutive failures with truncation indicator, successful-only latency min/max/mean and nearest-rank P50/P95. No migration. 258 regular Rust tests passed.
     - RP-04F.02C [DONE: opted-in native daemon session history]: explicit v8, separate exact incarnation/target history with listener generation, revision revalidation, bounded retention and actual isolated daemon refusal capture. No live migration or other engines.
     - RP-04F.02D [DONE: bounded manual native diagnostic concurrency]: four admitted IPC probes per daemon, existing per-session/global budgets preserved, immediate busy refusal, cancellation/re-admission and real five-session test. No automatic batch/group orchestration or cross-process CLI cap. 262 regular Rust tests passed.
-    - RP-04F.02E-H [OPEN]: periodic monitoring, group probing, events and UI.
+    - RP-04F.02E [DONE: opt-in native session monitor]: IPC v7, monotonic interval, shared four-probe admission, exact identity and revision guard, disable/session shutdown, memory-only policy; actual first scheduled loopback attempt and pure recurrence tests. No restart persistence.
+    - RP-04F.02F [DONE: prepared native group admission]: exact group revision snapshot, per-member partial admission receipt, missing/ambiguous/busy refusal, shared budgets. No automatic creation, group completion verdict or other engines.
+    - RP-04F.02G [PARTIAL: sampled pollable events]: bounded 64-event journal, epoch and sequence, appearance/phase/removal observations; actual isolated IPC test. Push/lossless event delivery remains open. 265 regular Rust tests passed.
+    - RP-04F.02H [OPEN]: monitoring and scoped quality metrics UI.
 - Provider registry and adapters: SOCKS5, HTTP(S), SSH, sing-box/Xray-backed VMess/VLESS/Trojan/Shadowsocks; validate capabilities/configs. WireGuard/OpenVPN/L2TP after baseline.
 - Provider discovery, version checks, explicit install, process supervision, local ports, health probes, redacted logs; enforce host key verification for SSH.
 - Migrate profile import/share links, Throne/v2rayN import, subscriptions, deduplication, refresh, health history.

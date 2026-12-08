@@ -23,3 +23,5 @@ pub use check_profile_revision::check_profile_revision;
 pub(crate) use native_diagnostics::exact_session;
 mod persist_listener_observation;
 pub(crate) use persist_listener_observation::persist_listener_observation;
+mod manage_monitoring;
+pub(crate) use manage_monitoring::{monitor_status, monitor_tick, probe_group, set_monitor};

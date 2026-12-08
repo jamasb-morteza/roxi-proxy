@@ -9,14 +9,16 @@ const MANUAL_DIAGNOSTIC_LIMIT: usize = 4;
 
 pub struct DaemonInstanceControl {
     pub supervisor: Mutex<Supervisor>,
-    profile_data: Option<std::path::PathBuf>,
-    inventory_limit: std::sync::Arc<tokio::sync::Semaphore>,
+    pub(crate) profile_data: Option<std::path::PathBuf>,
+    pub(crate) inventory_limit: std::sync::Arc<tokio::sync::Semaphore>,
     diagnostic_limit: std::sync::Arc<tokio::sync::Semaphore>,
+    pub(crate) monitoring: Mutex<crate::engines::models::MonitoringState>,
 }
 impl DaemonInstanceControl {
     pub fn new(supervisor: Supervisor) -> Self {
         Self {
             supervisor: Mutex::new(supervisor),
+            monitoring: Mutex::new(crate::engines::models::MonitoringState::new()),
             profile_data: None,
             inventory_limit: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
             diagnostic_limit: std::sync::Arc::new(tokio::sync::Semaphore::new(
@@ -29,6 +31,7 @@ impl DaemonInstanceControl {
     pub fn with_profiles(supervisor: Supervisor, data: std::path::PathBuf) -> Self {
         Self {
             supervisor: Mutex::new(supervisor),
+            monitoring: Mutex::new(crate::engines::models::MonitoringState::new()),
             profile_data: Some(data),
             inventory_limit: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
             diagnostic_limit: std::sync::Arc::new(tokio::sync::Semaphore::new(
@@ -38,6 +41,42 @@ impl DaemonInstanceControl {
     }
 }
 impl InstanceControl for DaemonInstanceControl {
+    fn monitoring_supported(&self) -> bool {
+        self.profile_data.is_some()
+    }
+    fn monitor_status(
+        &self,
+    ) -> Pin<
+        Box<
+            dyn Future<Output = Result<roxiproxy_ipc::dto::MonitorStatus, RemoteErrorCode>>
+                + Send
+                + '_,
+        >,
+    > {
+        Box::pin(crate::engines::actions::monitor_status(self))
+    }
+    fn set_monitor<'a>(
+        &'a self,
+        identity: &'a roxiproxy_ipc::dto::ConnectionIdentity,
+        interval: Option<u32>,
+    ) -> Pin<Box<dyn Future<Output = Result<(), RemoteErrorCode>> + Send + 'a>> {
+        Box::pin(crate::engines::actions::set_monitor(
+            self, identity, interval,
+        ))
+    }
+    fn probe_group<'a>(
+        &'a self,
+        id: &'a str,
+        revision: u64,
+    ) -> Pin<
+        Box<
+            dyn Future<Output = Result<roxiproxy_ipc::dto::GroupProbeReport, RemoteErrorCode>>
+                + Send
+                + 'a,
+        >,
+    > {
+        Box::pin(crate::engines::actions::probe_group(self, id, revision))
+    }
     fn native_diagnostics_supported(&self) -> bool {
         self.profile_data.is_some()
     }

@@ -2,6 +2,31 @@ use crate::dto::{InstanceInfo, ProfilePage, RemoteErrorCode};
 use std::{future::Future, pin::Pin};
 /// The daemon owns the runtime; IPC never accepts executable paths or arguments.
 pub trait InstanceControl: Send + Sync {
+    fn monitoring_supported(&self) -> bool {
+        false
+    }
+    fn monitor_status(
+        &self,
+    ) -> Pin<Box<dyn Future<Output = Result<crate::dto::MonitorStatus, RemoteErrorCode>> + Send + '_>>
+    {
+        Box::pin(async { Err(RemoteErrorCode::InvalidRequest) })
+    }
+    fn set_monitor<'a>(
+        &'a self,
+        _identity: &'a crate::dto::ConnectionIdentity,
+        _interval: Option<u32>,
+    ) -> Pin<Box<dyn Future<Output = Result<(), RemoteErrorCode>> + Send + 'a>> {
+        Box::pin(async { Err(RemoteErrorCode::InvalidRequest) })
+    }
+    fn probe_group<'a>(
+        &'a self,
+        _id: &'a str,
+        _revision: u64,
+    ) -> Pin<
+        Box<dyn Future<Output = Result<crate::dto::GroupProbeReport, RemoteErrorCode>> + Send + 'a>,
+    > {
+        Box::pin(async { Err(RemoteErrorCode::InvalidRequest) })
+    }
     fn native_diagnostics_supported(&self) -> bool {
         false
     }

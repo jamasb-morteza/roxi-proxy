@@ -128,6 +128,28 @@ pub enum ConfigCommand {
 #[cfg(target_os = "linux")]
 #[derive(Debug, Subcommand)]
 pub enum NativeDiagnosticCommand {
+    MonitorStatus,
+    MonitorEnable {
+        #[command(flatten)]
+        identity: DiagnosticIdentityArgs,
+        #[arg(long,default_value_t=60,value_parser=clap::value_parser!(u32).range(30..=3600))]
+        interval_seconds: u32,
+        #[arg(long)]
+        consent: bool,
+    },
+    MonitorDisable {
+        #[command(flatten)]
+        identity: DiagnosticIdentityArgs,
+        #[arg(long)]
+        consent: bool,
+    },
+    ProbeGroup {
+        group_id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        consent: bool,
+    },
     List,
     Start {
         instance_id: String,

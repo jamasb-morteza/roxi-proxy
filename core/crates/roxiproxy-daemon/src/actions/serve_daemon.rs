@@ -26,6 +26,16 @@ pub async fn serve_daemon(
         supervisor,
         paths.data_dir().to_path_buf(),
     ));
+    let mut monitoring = JoinSet::new();
+    let monitor_control = control.clone();
+    monitoring.spawn(async move {
+        let mut timer = tokio::time::interval(Duration::from_millis(250));
+        timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            timer.tick().await;
+            crate::engines::actions::monitor_tick(&monitor_control).await;
+        }
+    });
     let mut interval = tokio::time::interval(Duration::from_millis(100));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut tasks = JoinSet::new();
@@ -59,6 +69,8 @@ pub async fn serve_daemon(
     events.publish(DaemonPhase::Stopping, tasks.len());
     // Stop accepting, remove the owned socket, then drain in-flight sessions.
     drop(socket);
+    monitoring.abort_all();
+    while monitoring.join_next().await.is_some() {}
     control.supervisor.lock().await.begin_shutdown();
     // Bound shutdown and never advertise endpoints after stop was requested.
     let _ = timeout(options.shutdown_grace, async {

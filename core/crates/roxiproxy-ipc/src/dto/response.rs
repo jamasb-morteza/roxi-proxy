@@ -10,6 +10,7 @@ pub enum Capability {
     ProfileInventory,
     ConnectionLifecycle,
     NativeDiagnostics,
+    NativeMonitoring,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,6 +52,16 @@ pub enum Reply {
         capabilities: Vec<Capability>,
     },
     Pong,
+    MonitorStatus {
+        status: super::MonitorStatus,
+    },
+    MonitorSet {
+        identity: super::ConnectionIdentity,
+        interval_seconds: Option<u32>,
+    },
+    GroupProbe {
+        report: super::GroupProbeReport,
+    },
     NativeDiagnostics {
         sessions: Vec<super::NativeDiagnosticInfo>,
     },

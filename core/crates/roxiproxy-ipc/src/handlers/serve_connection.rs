@@ -1,6 +1,6 @@
 use crate::{
     CONNECTION_PROTOCOL_VERSION, EVENT_PROTOCOL_VERSION, INSTANCE_PROTOCOL_VERSION,
-    NATIVE_DIAGNOSTIC_PROTOCOL_VERSION, PROFILE_PROTOCOL_VERSION,
+    MONITOR_PROTOCOL_VERSION, NATIVE_DIAGNOSTIC_PROTOCOL_VERSION, PROFILE_PROTOCOL_VERSION,
     actions::negotiate_version,
     adapters::{read_frame, verify_peer, write_frame},
     dto::{Capability, Method, RemoteErrorCode, Reply, Request, Response},
@@ -47,7 +47,13 @@ async fn serve(
                 min_version,
                 max_version,
             } if request.id != 0 && request.version == 0 => {
-                if control
+                if control.as_ref().is_some_and(|c| c.monitoring_supported())
+                    && min_version != 0
+                    && min_version <= MONITOR_PROTOCOL_VERSION
+                    && max_version >= MONITOR_PROTOCOL_VERSION
+                {
+                    Ok(MONITOR_PROTOCOL_VERSION)
+                } else if control
                     .as_ref()
                     .is_some_and(|c| c.native_diagnostics_supported())
                     && min_version != 0
@@ -105,7 +111,9 @@ async fn serve(
                 return Ok(None);
             }
         };
-        let capabilities = if version == NATIVE_DIAGNOSTIC_PROTOCOL_VERSION {
+        let capabilities = if version == MONITOR_PROTOCOL_VERSION {
+            vec![Capability::Ping, Capability::NativeMonitoring]
+        } else if version == NATIVE_DIAGNOSTIC_PROTOCOL_VERSION {
             vec![Capability::Ping, Capability::NativeDiagnostics]
         } else if version == CONNECTION_PROTOCOL_VERSION {
             vec![Capability::Ping, Capability::ConnectionLifecycle]
@@ -143,6 +151,44 @@ async fn serve(
             }
         } else if next.body == Method::Ping {
             Reply::Pong
+        } else if version == MONITOR_PROTOCOL_VERSION {
+            let control = control.as_ref().expect("v7 requires monitoring controller");
+            match &next.body {
+                Method::MonitorStatus => match control.monitor_status().await {
+                    Ok(status) => Reply::MonitorStatus { status },
+                    Err(code) => Reply::Error { code },
+                },
+                Method::SetMonitor {
+                    identity,
+                    interval_seconds,
+                    consent: true,
+                } if identity.valid() && crate::dto::valid_monitor_interval(*interval_seconds) => {
+                    match control.set_monitor(identity, *interval_seconds).await {
+                        Ok(()) => Reply::MonitorSet {
+                            identity: identity.clone(),
+                            interval_seconds: *interval_seconds,
+                        },
+                        Err(code) => Reply::Error { code },
+                    }
+                }
+                Method::ProbeGroup {
+                    group_id,
+                    revision,
+                    consent: true,
+                } if crate::dto::valid_instance_id(group_id) && *revision > 0 => {
+                    match control.probe_group(group_id, *revision).await {
+                        Ok(report) => Reply::GroupProbe { report },
+                        Err(code) => Reply::Error { code },
+                    }
+                }
+                Method::SetMonitor { consent: false, .. }
+                | Method::ProbeGroup { consent: false, .. } => Reply::Error {
+                    code: RemoteErrorCode::ConsentRequired,
+                },
+                _ => Reply::Error {
+                    code: RemoteErrorCode::InvalidRequest,
+                },
+            }
         } else if version == NATIVE_DIAGNOSTIC_PROTOCOL_VERSION {
             let control = control.as_ref().expect("v6 requires diagnostic controller");
             match &next.body {

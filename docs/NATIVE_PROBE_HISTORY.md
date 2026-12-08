@@ -125,3 +125,67 @@ failed, 11 default-ignored. Clippy, formatting and git diff check passed.
 No live database migration, installed plugin rollout or live traffic
 claims. Periodic monitoring, bulk/group orchestration, health events,
 other engines and UI remain open.
+
+## RP-04F.02E/F/G — opt-in periodic Native monitoring, group admission and sampled events
+
+IPC v7 adds NativeMonitoring capability and three explicit methods:
+MonitorStatus, SetMonitor and ProbeGroup. Existing v1-v6 negotiation,
+method gates and payloads are unchanged. No schema migration for the
+monitor policy or event ring. Existing opted-in v8 history continues
+to capture completed Native daemon probes.
+
+    roxiproxy native-diagnostic monitor-status --json
+    roxiproxy native-diagnostic monitor-enable INSTANCE_ID --incarnation INCARNATION --profile-id PROFILE_ID --revision 1 --interval-seconds 60 --consent --json
+    roxiproxy native-diagnostic monitor-disable INSTANCE_ID --incarnation INCARNATION --profile-id PROFILE_ID --revision 1 --consent --json
+    roxiproxy native-diagnostic probe-group GROUP_ID --revision 2 --consent --json
+
+Policies are memory-only and default off, exact-incarnation bound,
+valid for a prepared Native listener session, interval 30–3600 seconds
+(default CLI 60). Explicit enable schedules the first check immediately,
+then the next interval measured by monotonic time. The daemon owns one
+250ms tick worker, admits at most one due request per tick, earliest
+due first, skips accumulated missed intervals, and uses the existing
+exact revision admission and four-probe global daemon budget shared
+with manual/group probes. Existing per-session/shared operation limits
+and five-second network deadlines remain in force. Busy/unavailable
+admission is reported and the next interval is used rather than a retry
+burst. Policy changes and scheduled admissions are serialized. Disable
+prevents future scheduled admissions after acknowledgment; an already
+admitted probe may finish. Stop/removal drains the session and prunes
+its policy. Replacing an instance ID does not inherit the previous
+incarnation's policy. Worker abort precedes supervisor shutdown.
+No automatic session creation or persisted monitor policies on restart.
+
+Group probe reads an existing group at its exact requested revision
+and uses the point-in-time prepared session inventory. Each member
+with exactly one observed non-draining Native listener can be admitted
+through the existing revision-checked probe path, subject to shared
+budgets. Missing or ambiguous members have explicit errors; busy
+members are not queued. The per-member receipt is admission only,
+not completed results or a group-level health verdict. Group targets
+are those already selected for the prepared sessions, not a new
+destination. Group edits after the initial snapshot and IPC timeout
+can leave partial admissions; no all-or-nothing transaction or retry
+is claimed. No other engine support, group auto-prepare or network
+routing changes.
+
+The monitor maintains a bounded in-memory ring of the latest 64
+sampled health phase changes, including appearance and removal, with
+monotonic sequence and a random daemon epoch for restart detection.
+Snapshots are sampled on ticks and explicit monitor-status reads.
+Fast transitions between samples may be missed; this is a pollable
+event journal, not a lossless audit log or push subscription. The oldest
+retained sequence identifies discarded observations. No route permission
+is inferred from either current snapshot or historical metrics.
+
+Three new Rust tests: monotonic due/disable/skip behavior; bounded ring
+and sequence; actual isolated daemon IPC v7 consent/version gates,
+default-off, first opt-in scheduled loopback probe, disable, failure
+and removal observations, group exact revision and partial membership
+receipt, reused incarnation refusal. Existing v6 and other workspace
+regressions passed. Full locked offline workspace: 265 passed, zero
+failed, 11 default-ignored. Clippy, formatting and diff checks passed.
+No live database or installed plugin changed. Real repeated 30-second
+intervals were not timed in the process integration test; recurrence
+boundaries were tested with the pure monotonic schedule. No external
+network acceptance.

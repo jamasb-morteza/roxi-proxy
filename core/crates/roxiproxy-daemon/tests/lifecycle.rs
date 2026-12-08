@@ -1145,3 +1145,244 @@ async fn opted_in_daemon_history_and_bounded_concurrent_manual_probes() {
     daemon.signal("-TERM");
     assert!(daemon.wait().success());
 }
+
+#[tokio::test]
+async fn opted_in_monitor_group_and_sampled_events_are_exact_and_bounded() {
+    use roxiproxy_core::providers::{
+        contracts::{GroupRepository, ProfileRepository},
+        models::{EngineId, ProfileSpec, Protocol, Security, Transport},
+        repositories::SqliteProfiles,
+    };
+    use roxiproxy_ipc::{
+        adapters::{
+            monitor_status, probe_group, set_monitor, start_native_diagnostic,
+            stop_native_diagnostic,
+        },
+        dto::{DiagnosticHealth, DiagnosticTarget, RemoteErrorCode, Reply, StartNativeDiagnostic},
+    };
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+        time::{sleep, timeout},
+    };
+    let f = Fixture::new();
+    let data = f.home.join(".local/share/roxiproxy");
+    let upstream = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut repo = SqliteProfiles::open(&data).unwrap();
+    repo.initialize_groups().unwrap();
+    let spec = ProfileSpec {
+        label: "QA".into(),
+        engine: EngineId::Native,
+        protocol: Protocol::Http,
+        host: "127.0.0.1".into(),
+        port: upstream.local_addr().unwrap().port(),
+        transport: Transport::Tcp,
+        security: Security::None,
+    };
+    let p = repo.create(&spec, None).unwrap();
+    let absent = repo.create(&spec, None).unwrap();
+    let group = repo.create_group("QA").unwrap();
+    let group = repo
+        .replace_members(&group.id, 1, &[p.id.clone(), absent.id.clone()])
+        .unwrap();
+    drop(repo);
+    let mut daemon = f.spawn();
+    daemon.ready(&f.socket()).await;
+    let request = StartNativeDiagnostic {
+        instance_id: "1".repeat(32),
+        profile_id: p.id.as_str().into(),
+        revision: 1,
+        target: DiagnosticTarget {
+            host: "fixture.invalid".into(),
+            port: 443,
+        },
+    };
+    let first = start_native_diagnostic(&f.socket(), WAIT, &request, true)
+        .await
+        .unwrap();
+    let initial = monitor_status(&f.socket(), WAIT).await.unwrap();
+    assert!(initial.policies.is_empty());
+    assert!(initial.events.iter().any(|e|e.identity==first.identity&&e.current==Some(DiagnosticHealth::Unchecked)));
+    assert!(
+        timeout(Duration::from_millis(300), upstream.accept())
+            .await
+            .is_err()
+    );
+    // Consent must be enforced by server, not just the client.
+    for (version, consent, expected) in [
+        (7, false, RemoteErrorCode::ConsentRequired),
+        (6, true, RemoteErrorCode::InvalidRequest),
+    ] {
+        let mut stream = UnixStream::connect(f.socket()).await.unwrap();
+        write_frame(
+            &mut stream,
+            &Request {
+                id: 1,
+                version: 0,
+                body: Method::Hello {
+                    min_version: version,
+                    max_version: version,
+                },
+            },
+            WAIT,
+        )
+        .await
+        .unwrap();
+        let reply: Response = read_frame(&mut stream, WAIT).await.unwrap();
+        assert!(matches!(reply.body,Reply::Hello{version:v,..} if v==version));
+        write_frame(
+            &mut stream,
+            &Request {
+                id: 2,
+                version,
+                body: Method::SetMonitor {
+                    identity: first.identity.clone(),
+                    interval_seconds: Some(30),
+                    consent,
+                },
+            },
+            WAIT,
+        )
+        .await
+        .unwrap();
+        let reply: Response = read_frame(&mut stream, WAIT).await.unwrap();
+        assert_eq!(reply.body, Reply::Error { code: expected });
+    }
+    assert!(
+        set_monitor(&f.socket(), WAIT, &first.identity, Some(29), true)
+            .await
+            .is_err()
+    );
+    set_monitor(&f.socket(), WAIT, &first.identity, Some(30), true)
+        .await
+        .unwrap();
+    let (mut stream, _) = timeout(WAIT, upstream.accept()).await.unwrap().unwrap();
+    let mut header = Vec::new();
+    timeout(WAIT, async {
+        while !header.ends_with(b"\r\n\r\n") {
+            assert!(header.len() < 8192);
+            header.push(stream.read_u8().await.unwrap());
+        }
+    })
+    .await
+    .unwrap();
+    assert!(header.starts_with(b"CONNECT fixture.invalid:443 HTTP/1.1\r\n"));
+    let checking = monitor_status(&f.socket(), WAIT).await.unwrap();
+    assert_eq!(checking.policies.len(), 1);
+    assert_eq!(checking.policies[0].identity, first.identity);
+    assert!(
+        checking
+            .events
+            .iter()
+            .any(|e| e.current == Some(DiagnosticHealth::Checking))
+    );
+    set_monitor(&f.socket(), WAIT, &first.identity, None, true)
+        .await
+        .unwrap();
+    stream
+        .write_all(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n")
+        .await
+        .unwrap();
+    drop(stream);
+    let until = Instant::now() + WAIT;
+    loop {
+        let status = monitor_status(&f.socket(), WAIT).await.unwrap();
+        assert!(status.policies.is_empty());
+        if status.sessions[0].health == DiagnosticHealth::Failed {
+            assert!(
+                status
+                    .events
+                    .iter()
+                    .any(|e| e.current == Some(DiagnosticHealth::Failed))
+            );
+            assert_eq!(status.epoch, initial.epoch);
+            break;
+        }
+        assert!(Instant::now() < until);
+        sleep(Duration::from_millis(10)).await;
+    }
+    assert!(
+        probe_group(&f.socket(), WAIT, group.id.as_str(), 1, true)
+            .await
+            .is_err()
+    );
+    assert!(
+        probe_group(&f.socket(), WAIT, group.id.as_str(), group.revision, false)
+            .await
+            .is_err()
+    );
+    assert!(
+        timeout(Duration::from_millis(150), upstream.accept())
+            .await
+            .is_err()
+    );
+    let report = probe_group(&f.socket(), WAIT, group.id.as_str(), group.revision, true)
+        .await
+        .unwrap();
+    assert_eq!(report.rows.len(), 2);
+    let a = report
+        .rows
+        .iter()
+        .find(|r| r.profile_id == p.id.as_str())
+        .unwrap();
+    assert_eq!(a.identity.as_ref(), Some(&first.identity));
+    assert_eq!(a.error, None);
+    let missing = report
+        .rows
+        .iter()
+        .find(|r| r.profile_id == absent.id.as_str())
+        .unwrap();
+    assert_eq!(missing.error, Some(RemoteErrorCode::DiagnosticNotReady));
+    assert!(missing.identity.is_none());
+    let (mut group_stream, _) = timeout(WAIT, upstream.accept()).await.unwrap().unwrap();
+    let mut header = Vec::new();
+    timeout(WAIT, async {
+        while !header.ends_with(b"\r\n\r\n") {
+            assert!(header.len() < 8192);
+            header.push(group_stream.read_u8().await.unwrap());
+        }
+    })
+    .await
+    .unwrap();
+    stop_native_diagnostic(&f.socket(), WAIT, &first.identity, true)
+        .await
+        .unwrap();
+    let until = Instant::now() + WAIT;
+    loop {
+        let status = monitor_status(&f.socket(), WAIT).await.unwrap();
+        if status.sessions.is_empty() {
+            assert!(status.policies.is_empty());
+            assert!(
+                status
+                    .events
+                    .iter()
+                    .any(|e| e.identity == first.identity && e.current.is_none())
+            );
+            break;
+        }
+        assert!(Instant::now() < until);
+        sleep(Duration::from_millis(10)).await;
+    }
+    let second = start_native_diagnostic(&f.socket(), WAIT, &request, true)
+        .await
+        .unwrap();
+    assert_ne!(second.identity.incarnation, first.identity.incarnation);
+    assert!(matches!(
+        set_monitor(&f.socket(), WAIT, &first.identity, Some(30), true).await,
+        Err(IpcError::Remote(
+            RemoteErrorCode::ConnectionIdentityMismatch
+        ))
+    ));
+    assert!(
+        monitor_status(&f.socket(), WAIT)
+            .await
+            .unwrap()
+            .policies
+            .is_empty()
+    );
+    stop_native_diagnostic(&f.socket(), WAIT, &second.identity, true)
+        .await
+        .unwrap();
+    daemon.signal("-TERM");
+    assert!(daemon.wait().success());
+}

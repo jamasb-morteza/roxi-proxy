@@ -16,3 +16,8 @@ mod native_diagnostic;
 pub use native_diagnostic::{
     DiagnosticHealth, DiagnosticTarget, NativeDiagnosticInfo, StartNativeDiagnostic,
 };
+mod monitor;
+pub use monitor::{
+    GroupProbeReport, GroupProbeRow, HealthEvent, MAX_MONITOR_INTERVAL, MIN_MONITOR_INTERVAL,
+    MonitorPolicy, MonitorStatus, valid_monitor_interval,
+};

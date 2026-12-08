@@ -24,3 +24,5 @@ pub use native_diagnostic_client::{
     list_native_diagnostics, probe_native_diagnostic, start_native_diagnostic,
     stop_native_diagnostic,
 };
+mod monitor_client;
+pub use monitor_client::{monitor_status, probe_group, set_monitor};
