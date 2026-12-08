@@ -212,3 +212,19 @@ spawn, process containment, continuous revision watcher, or production
 rollout. Existing preflight UI still uses its direct-profile diagnostic.
 RP-05C.02 and RP-05 remain partial; next is a reviewed application-facing
 ownership/provisioning contract and guarded launch integration.
+
+
+## RP-05C.02B — application-facing route handoff design gate
+
+The next app-facing step is not to expose the internal scoped listener. That
+listener authorizes one exact destination and intentionally keeps its SOCKS5
+credential inside the daemon; it cannot serve arbitrary application traffic.
+Environment variables and Chromium/Electron flags are compatibility adapters,
+not transparent routing guarantees. Process attribution, child-process
+containment, DNS/UDP/IPv6 coverage, credential handoff and crash cleanup need
+a separate design and isolated network proof before external launch is safe.
+The capability comparison, security invariants and acceptance plan are in
+`APPLICATION_PROXY_ROUTING.md`. RP-05C.02B is redesigned and not enabled;
+its routing proof moves into RP-06A/RP-06B. RP-05D managed launcher work may
+proceed independently only with explicit runtime capabilities and no claim
+of transparent routing.

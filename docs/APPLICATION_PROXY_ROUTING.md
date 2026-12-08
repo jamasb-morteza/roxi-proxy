@@ -1,0 +1,100 @@
+# Application proxy routing — RP-05C.02B design gate
+
+Status: architecture decision in progress; no application-facing route is enabled.
+
+## Why the internal scoped listener is not an app proxy
+
+`RP-05C.02A` deliberately creates an authenticated SOCKS5 CONNECT listener
+for exactly one reviewed destination. Its owner keeps the endpoint credential
+inside the daemon, the listener has a short non-renewable lifetime, and a
+successful same-listener HTTPS observation is consumed by one separately
+consented TCP admission. This is appropriate for diagnostics and a trusted
+in-process consumer. It is not a general application proxy:
+
+- Real applications contact many destinations, ports and protocols. A
+  one-destination listener must reject those requests by design.
+- The listener requires SOCKS5 username/password authentication. Passing its
+  secret through a desktop file, command line, environment variable or a
+  shared file would broaden the credential boundary and expose it to sibling
+  processes, crash reports or diagnostics.
+- A normal application can open sockets without honoring `HTTP_PROXY`,
+  `HTTPS_PROXY`, `ALL_PROXY` or Chromium/Electron proxy flags. Environment
+  proxying is an opt-in application behavior, not transparent per-app routing.
+- A launcher-only proxy setting does not cover child processes, helper
+  binaries, DNS, UDP/QUIC, IPv6 or applications that deliberately bypass it.
+- A PID alone is not a durable application identity. PID reuse, wrappers,
+  fork/exec, process trees and daemon restart require process start-time and
+  ownership fencing plus a cleanup/recovery design.
+
+Therefore the scoped listener must not be widened, made unauthenticated, or
+relabelled as a working app route to make this milestone appear complete.
+
+## Candidate mechanisms
+
+| Mechanism | Coverage | Main limitation | Intended role |
+|---|---|---|---|
+| Environment proxy variables | Apps that explicitly honor proxy env | Easily bypassed; often incomplete DNS/UDP/child coverage | Optional compatibility adapter only |
+| Chromium/Electron proxy flags | Supported Chromium-based runtimes | Runtime-specific; child processes and bypass lists need control | Optional runtime adapter after guarded-launch support |
+| Per-app local SOCKS/HTTP endpoint | Proxy-aware apps | Secret handoff and bypass; not transparent | Optional adapter with a separately reviewed credential channel |
+| cgroup v2 + socket/process classification + policy routing | Potentially broad TCP/UDP process coverage | Requires privileged helper, process-tree attribution and kernel capability validation | Primary Linux per-app routing candidate |
+| TUN + process attribution + nftables/policy routing | Can centralize TCP/UDP/DNS routing and leak controls | More complex lifecycle, permissions, DNS and failure recovery | Whole-device and possible per-app transport foundation |
+| Network namespace per application | Strong isolation boundary | Launch/runtime integration and shared desktop resources are complex | Evaluate for selected workloads, not default desktop routing |
+
+No candidate is declared supported until an isolated proof demonstrates the
+claimed traffic coverage and cleanup behavior on the supported Linux hosts.
+
+## Security and lifecycle invariants
+
+1. The daemon and UI remain unprivileged. A separate narrow helper performs
+   only explicitly authorized network operations; never run the UI or full
+   daemon as root.
+2. Application identity binds stable app ID, reviewed desktop/executable file
+   stamps, PID plus process start time, UID and an owned cgroup/scope identity.
+   PID-only ownership is insufficient.
+3. Route admission is tied to exact application policy revision, profile ID
+   and profile revision. A stale or ambiguous identity fails closed.
+4. Credentials never appear in argv, desktop files, logs, ordinary env dumps
+   or IPC responses. Any app-facing secret channel requires a separate threat
+   model and explicit consent.
+5. A route is not healthy because an engine process or local listener exists.
+   Verify a fresh request through the exact path and destination class.
+6. Failure, policy change, app exit, daemon/helper crash and uninstall must
+   revoke the exact route and restore only state owned by RoxiProxy.
+7. Direct access is never an implicit fallback. Direct mode is an explicit,
+   separately reviewed user choice.
+8. DNS, IPv4, IPv6, TCP, UDP/QUIC and loopback/LAN behavior are reported
+   independently. Unsupported traffic is blocked or explicitly reported;
+   never claim universal coverage from a TCP-only test.
+
+## RP-05C.02B deliverable and acceptance gate
+
+This milestone is redesigned as a reviewed application-facing adapter
+contract and a Linux routing proof, not as exposure of the current scoped
+listener. The implementation must:
+
+- Define a typed capability matrix for `application_proxy`, including runtime,
+  protocol, DNS, IPv4/IPv6, TCP/UDP, child-process and bypass limitations.
+- Keep unsupported applications visibly unsupported; no optimistic
+  `app_proxy_supported` flag.
+- Prototype process attribution and route marking in disposable network
+  namespaces/cgroups only, with a local upstream and packet capture.
+- Exercise app start, child process, PID reuse, policy revision change,
+  daemon/helper termination, app exit and cleanup/rollback.
+- Prove no packet escapes the selected path when fail-closed is enabled, for
+  each capability claimed by the prototype.
+- Keep the existing `ApplicationRoute` owner private to the daemon and retain
+  its exact-destination, authenticated, short-lived contract.
+
+The result must be recorded as an ADR with a selected mechanism and explicit
+kernel/platform minimums before enabling any real-user routing. The likely
+implementation boundary is RP-06A/RP-06B (routing ADR and narrow helper),
+while RP-05D can independently deliver safe managed-launcher metadata and
+runtime-specific adapters that make no transparent-routing claim.
+
+## Current verified boundary
+
+- `RP-05C.01`: reviewed selected-profile HTTPS preflight and recovery UI.
+- `RP-05C.02A`: internal exact-destination listener owner, exact listener
+  observation, one separately consented scoped TCP admission and revocation.
+- No public IPC/CLI endpoint owner, app credential handoff, external app spawn,
+  process containment or production application routing is implemented.
