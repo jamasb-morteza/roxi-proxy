@@ -575,4 +575,41 @@ pub enum ApplicationAdminCommand {
     },
     /// Inspect effective policy and launch prerequisites without executing anything.
     PlanLaunch { id: String },
+    /// List saved app IDs for preflight selection (25 per page).
+    PreflightApps {
+        #[arg(long)]
+        after: Option<String>,
+    },
+    /// Review one native profile and HTTPS destination without contacting it.
+    PreviewPreflight {
+        #[command(flatten)]
+        input: ApplicationPreflightArgs,
+    },
+    /// Perform one reviewed diagnostic probe; never launch an app or change a rule.
+    Preflight {
+        #[command(flatten)]
+        input: ApplicationPreflightArgs,
+        #[arg(long)]
+        review_token: String,
+        #[arg(long)]
+        consent: bool,
+    },
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, clap::Args)]
+pub struct ApplicationPreflightArgs {
+    pub id: String,
+    #[arg(long)]
+    pub profile_id: String,
+    #[arg(long)]
+    pub profile_revision: u64,
+    #[arg(long)]
+    pub host: String,
+    #[arg(long, default_value_t = 443)]
+    pub port: u16,
+    #[arg(long,default_value_t=5000,value_parser=clap::value_parser!(u64).range(100..=30000))]
+    pub timeout_ms: u64,
+    #[arg(long)]
+    pub alternative: bool,
 }

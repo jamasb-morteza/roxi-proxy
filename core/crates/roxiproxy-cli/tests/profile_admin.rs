@@ -1722,3 +1722,262 @@ fn application_catalog_policy_precedence_and_launch_plan_are_metadata_only() {
     );
     assert_eq!(std::fs::read(&desktop).unwrap(), original);
 }
+
+#[test]
+fn application_preflight_explicit_review_real_refusal_and_policy_invalidation() {
+    use std::{
+        io::Read,
+        net::{TcpListener, TcpStream},
+        thread,
+        time::{Duration, Instant},
+    };
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    std::fs::create_dir(&home).unwrap();
+    let dir = home.join(".local/share/applications");
+    std::fs::create_dir_all(&dir).unwrap();
+    // Discovery must never run the discovered application.
+    let sentinel = home.join("unexpected-launch");
+    let desktop = dir.join("preflight-qa.desktop");
+    let original = format!(
+        "[Desktop Entry]\nType=Application\nName=Preflight QA\nExec=/usr/bin/touch {}\n",
+        sentinel.display()
+    );
+    std::fs::write(&desktop, &original).unwrap();
+    let app = "desktop:preflight-qa.desktop";
+    let upstream = TcpListener::bind("127.0.0.1:0").unwrap();
+    upstream.set_nonblocking(true).unwrap();
+    let other = TcpListener::bind("127.0.0.1:0").unwrap();
+    other.set_nonblocking(true).unwrap();
+    let profile = |listener: &TcpListener, label: &str| json!({"label":label,"engine":"native","protocol":"http","host":"127.0.0.1","port":listener.local_addr().unwrap().port(),"transport":"tcp","security":"none"});
+    let input = serde_json::to_vec(&profile(&upstream, "Primary")).unwrap();
+    let p = invoke(&home, &["profile", "create", "--consent"], &input, 0);
+    let q = invoke(
+        &home,
+        &["profile", "create", "--consent"],
+        &serde_json::to_vec(&profile(&other, "Alternative")).unwrap(),
+        0,
+    );
+    let pid = p["data"]["id"].as_str().unwrap();
+    let qid = q["data"]["id"].as_str().unwrap();
+    invoke(&home, &["group", "init", "--consent"], b"", 0);
+    for cmd in ["init", "init-history", "init-policy", "init-detached"] {
+        invoke(&home, &["subscription", cmd, "--consent"], b"", 0);
+    }
+    for cmd in ["init-probe-history", "init-session-history"] {
+        invoke(&home, &["profile", cmd, "--consent"], b"", 0);
+    }
+    invoke(&home, &["application", "init", "--consent"], b"", 0);
+    invoke(&home, &["application", "add", app, "--consent"], b"", 0);
+    invoke(
+        &home,
+        &[
+            "application",
+            "set-rule",
+            app,
+            "--revision",
+            "1",
+            "--profile-id",
+            pid,
+            "--profile-revision",
+            "1",
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    let g = invoke(
+        &home,
+        &[
+            "application",
+            "group-create",
+            "--label",
+            "QA group",
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    let gid = g["data"]["id"].as_str().unwrap();
+    invoke(
+        &home,
+        &[
+            "application",
+            "group-assign",
+            app,
+            "--revision",
+            "2",
+            "--group",
+            gid,
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    invoke(
+        &home,
+        &[
+            "application",
+            "set-group-rule",
+            gid,
+            "--revision",
+            "2",
+            "--profile-id",
+            pid,
+            "--profile-revision",
+            "1",
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    let db = home.join(".local/share/roxiproxy/profiles/profiles.sqlite3");
+    let common = [
+        app,
+        "--profile-id",
+        pid,
+        "--profile-revision",
+        "1",
+        "--host",
+        "fixture.invalid",
+    ];
+    let preview = |common: &[&str]| {
+        let mut args = vec!["application", "preview-preflight"];
+        args.extend_from_slice(common);
+        invoke(&home, &args, b"", 0)["data"].clone()
+    };
+    let before = std::fs::read(&db).unwrap();
+    let reviewed = preview(&common);
+    assert_eq!(reviewed["effective_source"], "group");
+    assert_eq!(reviewed["group_revision"], 3);
+    assert_eq!(reviewed["application_revision"], 3);
+    assert_eq!(reviewed["selection"], "effective_policy");
+    assert_eq!(reviewed["execution_authorized"], false);
+    assert_eq!(std::fs::read(&db).unwrap(), before);
+    let token = reviewed["review_token"].as_str().unwrap();
+    let mut args = vec!["application", "preflight"];
+    args.extend_from_slice(&common);
+    args.extend(["--review-token", token]);
+    assert_eq!(
+        invoke(&home, &args, b"", 1)["error"]["code"],
+        "CONSENT_REQUIRED"
+    );
+    args.push("--consent");
+    let mut wrong = args.clone();
+    let host_index = wrong.iter().position(|v| *v == "--host").unwrap() + 1;
+    wrong[host_index] = "different.fixture.invalid";
+    assert_eq!(
+        invoke(&home, &wrong, b"", 1)["error"]["code"],
+        "PROFILE_CONFLICT"
+    );
+    let mut alternate = vec![
+        app,
+        "--profile-id",
+        qid,
+        "--profile-revision",
+        "1",
+        "--host",
+        "fixture.invalid",
+    ];
+    let mut no_override = vec!["application", "preview-preflight"];
+    no_override.extend_from_slice(&alternate);
+    assert_eq!(
+        invoke(&home, &no_override, b"", 1)["error"]["code"],
+        "PROFILE_CONFLICT"
+    );
+    alternate.push("--alternative");
+    let alt = preview(&alternate);
+    assert_eq!(alt["selection"], "explicit_alternative");
+    assert_eq!(alt["effective_policy"]["profile_id"], pid);
+    assert_ne!(alt["review_token"], reviewed["review_token"]);
+    assert!(matches!(upstream.accept(),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock));
+    assert!(matches!(other.accept(),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock));
+    assert_eq!(std::fs::read(&db).unwrap(), before);
+    fn accept_request(listener: &TcpListener) -> TcpStream {
+        let until = Instant::now() + Duration::from_secs(8);
+        let mut conn = loop {
+            match listener.accept() {
+                Ok((s, _)) => break s,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    assert!(Instant::now() < until, "no proxy request");
+                    thread::sleep(Duration::from_millis(10));
+                }
+                Err(e) => panic!("{e}"),
+            }
+        };
+        conn.set_nonblocking(false).unwrap();
+        conn.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let mut header = Vec::new();
+        while !header.ends_with(b"\r\n\r\n") {
+            let mut b = [0];
+            conn.read_exact(&mut b).unwrap();
+            header.push(b[0]);
+            assert!(header.len() < 8192);
+        }
+        assert!(header.starts_with(b"CONNECT fixture.invalid:443 HTTP/1.1\r\n"));
+        conn
+    }
+    let result = thread::scope(|scope| {
+        let run = scope.spawn(|| invoke(&home, &args, b"", 0));
+        let mut conn = accept_request(&upstream);
+        conn.write_all(b"HTTP/1.1 403 Forbidden\r\n\r\n").unwrap();
+        run.join().unwrap()
+    });
+    let r = &result["data"];
+    assert_eq!(r["state"], "probe_failed");
+    assert_eq!(r["error_code"], "PROXY_REJECTED");
+    assert_eq!(r["policy_current"], true);
+    assert_eq!(r["observation"], Value::Null);
+    assert_eq!(r["execution_authorized"], false);
+    assert_eq!(r["direct_fallback"], false);
+    // Explicit alternative executes only against the reviewed second profile.
+    let mut recovery = vec!["application", "preflight"];
+    recovery.extend_from_slice(&alternate);
+    recovery.extend([
+        "--review-token",
+        alt["review_token"].as_str().unwrap(),
+        "--consent",
+    ]);
+    let recovered = thread::scope(|scope| {
+        let run = scope.spawn(|| invoke(&home, &recovery, b"", 0));
+        let mut conn = accept_request(&other);
+        conn.write_all(b"HTTP/1.1 403 Forbidden\r\n\r\n").unwrap();
+        run.join().unwrap()
+    });
+    assert_eq!(recovered["data"]["review"]["profile_id"], qid);
+    assert_eq!(recovered["data"]["state"], "probe_failed");
+    assert_eq!(preview(&common)["effective_policy"]["profile_id"], pid);
+    // A group change after admission invalidates the response.
+    let changed = thread::scope(|scope| {
+        let run = scope.spawn(|| invoke(&home, &args, b"", 0));
+        let mut conn = accept_request(&upstream);
+        invoke(
+            &home,
+            &[
+                "application",
+                "clear-group-rule",
+                gid,
+                "--revision",
+                "3",
+                "--consent",
+            ],
+            b"",
+            0,
+        );
+        conn.write_all(b"HTTP/1.1 403 Forbidden\r\n\r\n").unwrap();
+        run.join().unwrap()
+    });
+    assert_eq!(changed["data"]["state"], "invalidated");
+    assert_eq!(changed["data"]["policy_current"], false);
+    assert_eq!(changed["data"]["error_code"], "PREFLIGHT_CONTEXT_CHANGED");
+    assert_eq!(changed["data"]["observation"], Value::Null);
+    assert_eq!(changed["data"]["execution_authorized"], false);
+    assert_eq!(
+        invoke(&home, &args, b"", 1)["error"]["code"],
+        "PROFILE_CONFLICT"
+    );
+    assert!(matches!(upstream.accept(),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock));
+    assert!(matches!(other.accept(),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock));
+    assert_eq!(std::fs::read_to_string(&desktop).unwrap(), original);
+    assert!(!sentinel.exists());
+}

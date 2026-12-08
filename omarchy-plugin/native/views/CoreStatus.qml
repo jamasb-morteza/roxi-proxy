@@ -43,6 +43,10 @@ ColumnLayout {
         id:monitoring
         allowed:root.showProfiles&&root.bridge.report.state==="ready"&&!root.bridge.busy
     }
+    NativeHandlers.ApplicationPreflightBridge {
+        id:applicationPreflight
+        allowed:root.showProfiles&&root.bridge.report.state==="ready"&&!root.bridge.busy
+    }
     function description(state) {
         switch (state) {
         case "unchecked": return qsTr("Core status has not been checked.")
@@ -185,6 +189,12 @@ ColumnLayout {
         Layout.fillWidth:true
         visible:root.showProfiles
         bridge:diagnostics
+        profileBridge:profileInventory
+    }
+    ApplicationPreflight {
+        Layout.fillWidth:true
+        visible:root.showProfiles
+        bridge:applicationPreflight
         profileBridge:profileInventory
     }
     Monitoring {

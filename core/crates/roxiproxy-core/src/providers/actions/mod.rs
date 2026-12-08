@@ -81,3 +81,9 @@ mod session_probe_history;
 pub use session_probe_history::{
     initialize_session_probe_history, record_session_probe_result, session_probe_history,
 };
+#[cfg(target_os = "linux")]
+mod preview_application_preflight;
+#[cfg(target_os = "linux")]
+pub use preview_application_preflight::{
+    application_preflight_apps, preview_application_preflight,
+};

@@ -153,8 +153,31 @@ pub fn run(
         } => ApplicationAdminResponse::Mutation(actions::clear_application_group_policy(
             paths, &id, revision, consent,
         )?),
+        PreflightApps { after } => ApplicationAdminResponse::PreflightApps(
+            actions::application_preflight_apps(paths, after.as_deref())?,
+        ),
+        PreviewPreflight { input } => ApplicationAdminResponse::PreflightReview(
+            actions::preview_application_preflight(paths, &input.into())?,
+        ),
+        Preflight { .. } => return Err(ProviderError::UnsupportedOperation.into()),
         PlanLaunch { id } => {
             ApplicationAdminResponse::Plan(actions::plan_application_launch(paths, &id)?)
         }
     })
+}
+
+impl From<crate::commands::ApplicationPreflightArgs>
+    for roxiproxy_core::providers::dto::ApplicationPreflightInput
+{
+    fn from(a: crate::commands::ApplicationPreflightArgs) -> Self {
+        Self {
+            application_id: a.id,
+            profile_id: a.profile_id,
+            profile_revision: a.profile_revision,
+            host: a.host,
+            port: a.port,
+            timeout_ms: a.timeout_ms,
+            alternative: a.alternative,
+        }
+    }
 }

@@ -698,3 +698,72 @@ fn load_group_policy(
         policy,
     })
 }
+
+impl SqliteProfiles {
+    pub(crate) fn application_preflight_snapshot(
+        &self,
+        id: &ApplicationId,
+        profile_id: &ProfileId,
+    ) -> Result<crate::providers::models::ApplicationPreflightSnapshot, ProviderError> {
+        let tx = self.conn.unchecked_transaction().map_err(storage)?;
+        require(&tx)?;
+        let application = saved_application(&tx, id)?;
+        let (group, group_policy) = if let Some(id) = application.group_id.as_ref() {
+            let group = decode_group(&tx, id)?;
+            let policy = match load_group_policy(&tx, id) {
+                Ok(saved) => Some(saved.policy),
+                Err(ProviderError::NotFound) => None,
+                Err(error) => return Err(error),
+            };
+            (Some(group), policy)
+        } else {
+            (None, None)
+        };
+        let selected = super::get(&tx, profile_id)?;
+        tx.commit().map_err(storage)?;
+        Ok(crate::providers::models::ApplicationPreflightSnapshot {
+            application,
+            group,
+            group_policy,
+            selected,
+        })
+    }
+}
+
+impl SqliteProfiles {
+    pub(crate) fn application_preflight_apps(
+        &self,
+        after: Option<&ApplicationId>,
+    ) -> Result<crate::providers::dto::ApplicationPreflightApps, ProviderError> {
+        use crate::providers::dto::{ApplicationPreflightApp, ApplicationPreflightApps};
+        let tx = self.conn.unchecked_transaction().map_err(storage)?;
+        require(&tx)?;
+        let ids = {
+            let mut stmt = tx
+                .prepare("SELECT id FROM applications WHERE id>?1 ORDER BY id LIMIT 26")
+                .map_err(storage)?;
+            stmt.query_map([after.map_or("", ApplicationId::as_str)], |r| {
+                r.get::<_, String>(0)
+            })
+            .map_err(storage)?
+            .map(|r| ApplicationId::parse(&r.map_err(storage)?).map_err(|_| ProviderError::Storage))
+            .collect::<Result<Vec<_>, _>>()?
+        };
+        let mut apps = Vec::new();
+        for id in ids.iter().take(25) {
+            let saved = saved_application(&tx, id)?;
+            apps.push(ApplicationPreflightApp {
+                id: id.as_str().into(),
+                revision: saved.revision,
+                label: saved.label_override.unwrap_or_else(|| id.as_str().into()),
+            });
+        }
+        let next_after = if ids.len() > 25 {
+            apps.last().map(|a| a.id.clone())
+        } else {
+            None
+        };
+        tx.commit().map_err(storage)?;
+        Ok(ApplicationPreflightApps { apps, next_after })
+    }
+}

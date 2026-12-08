@@ -33,3 +33,7 @@ pub use application::{
     ApplicationPolicy, ApplicationRuntime, MAX_APPLICATION_GROUP_LABEL, MAX_APPLICATION_GROUPS,
     MAX_APPLICATIONS, RuntimeConfidence, SavedApplication, SavedApplicationGroupPolicy,
 };
+#[cfg(target_os = "linux")]
+mod application_preflight;
+#[cfg(target_os = "linux")]
+pub(crate) use application_preflight::ApplicationPreflightSnapshot;

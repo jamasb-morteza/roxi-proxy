@@ -49,3 +49,8 @@ pub use application::{
     ApplicationLaunchPlan, ApplicationMutation, ApplicationPolicyInfo, ApplicationProfileInfo,
     DiscoveredApplication, EffectiveApplicationPolicy, RuntimeDetection,
 };
+mod application_preflight;
+pub use application_preflight::{
+    ApplicationPreflightApp, ApplicationPreflightApps, ApplicationPreflightInput,
+    ApplicationPreflightReview,
+};

@@ -111,6 +111,18 @@ pub fn run() -> ExitCode {
             emit(actions::profile_admin::run(&paths, command), cli.json)
         }
         #[cfg(target_os = "linux")]
+        Command::Application {
+            command:
+                crate::commands::ApplicationAdminCommand::Preflight {
+                    input,
+                    review_token,
+                    consent,
+                },
+        } => run_async(
+            actions::application_preflight::run(&paths, input.into(), &review_token, consent),
+            cli.json,
+        ),
+        #[cfg(target_os = "linux")]
         Command::Application { command } => {
             emit(actions::application_admin::run(&paths, command), cli.json)
         }

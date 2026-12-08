@@ -1,5 +1,6 @@
 use roxiproxy_core::providers::dto::{
     ApplicationGroupInfo, ApplicationInventory, ApplicationLaunchPlan, ApplicationMutation,
+    ApplicationPreflightReview, NativeProbeReport,
 };
 use serde::Serialize;
 #[derive(Debug, Serialize)]
@@ -10,4 +11,18 @@ pub enum ApplicationAdminResponse {
     Group(ApplicationGroupInfo),
     Mutation(ApplicationMutation),
     Plan(ApplicationLaunchPlan),
+    PreflightReview(ApplicationPreflightReview),
+    PreflightApps(roxiproxy_core::providers::dto::ApplicationPreflightApps),
+}
+
+#[derive(Debug, Serialize)]
+pub struct ApplicationPreflightResult {
+    pub review: ApplicationPreflightReview,
+    pub state: &'static str,
+    pub error_code: Option<&'static str>,
+    pub observation: Option<NativeProbeReport>,
+    pub policy_current: bool,
+    pub route_scope: &'static str,
+    pub execution_authorized: bool,
+    pub direct_fallback: bool,
 }
