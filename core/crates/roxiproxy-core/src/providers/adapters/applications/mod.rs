@@ -4,3 +4,6 @@ pub use discovery::{
     discover_application_for_paths, discover_applications, discover_from_directories,
 };
 pub use process_tree::{application_processes, process_start_time};
+
+mod process_identity;
+pub use process_identity::ProcessIdentity;

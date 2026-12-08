@@ -115,3 +115,34 @@ Host feasibility: user network namespace creation and a delegated systemd
 user scope were observed on Linux 7.3.6 with cgroup v2. This does not certify
 any traffic coverage. Next: RP-05C.02B.02 isolated process attribution and
 route marking proof; packet capture and lifecycle acceptance remain open.
+
+## RP-05C.02B.02 — isolated attribution and marking proof
+
+The Rust observational ProcessIdentity fence records PID, start ticks, same
+UID, cgroup v2 path and cgroup device/inode, and checks a repeated snapshot.
+It is not an ownership grant, pidfd, executable identity or containment
+boundary. The generation and scope mismatch tests use synthetic identities;
+actual PID recycling has not been forced.
+
+Reproduce on a host with delegated systemd user scopes, unprivileged user
+and network namespaces, cgroup v2, nftables socket cgroupv2 matching, iproute2,
+tcpdump and Python 3:
+
+```sh
+export ROXI_QA_PARENT_NET=$(readlink /proc/self/ns/net)
+export ROXI_QA_PARENT_USER=$(readlink /proc/self/ns/user)
+systemd-run --user --scope -p Delegate=yes unshare -Urn python3 core/scripts/qa_application_route_marking.py
+```
+
+Verified on Linux 7.3.6-15-omarchy: isolated loopback UDP receiver received
+three distinct datagrams; tcpdump captured all three; nftables cgroup and
+mark counters each recorded exactly two (parent and inherited child, not
+the outside-cgroup control). The empty owned cgroup and namespace-local
+table were removed. No host network changes, external traffic, actual
+policy-route redirection, credential handoff or fail-closed enforcement.
+
+Offline locked workspace: 277 passed, zero failed, 11 ignored. Formatting
+and Clippy with warnings denied passed. Next RP-05C.02B.03: isolated
+policy-routing and leak-prevention proof, including separate egress,
+TCP/UDP/DNS/IPv6 checks, revision invalidation and helper termination.
+Platform minimums and mechanism selection remain pending ADR.
