@@ -2,6 +2,7 @@ mod detached_references;
 mod groups;
 mod metadata_import;
 mod metadata_snapshot;
+mod probe_history;
 mod refresh_policy;
 mod subscription_history;
 mod subscription_refresh;
@@ -80,7 +81,7 @@ impl SqliteProfiles {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .map_err(storage)?;
-        if application != APP_ID || !matches!(version, 1..=6) {
+        if application != APP_ID || !matches!(version, 1..=7) {
             return Err(ProviderError::Schema);
         }
         for name in ["profiles", "vault_meta"] {
@@ -110,6 +111,9 @@ impl SqliteProfiles {
         }
         if version >= 6 {
             detached_references::verify_detached_schema(&conn)?;
+        }
+        if version >= 7 {
+            probe_history::verify_probe_schema(&conn)?;
         }
         Ok(Self { conn, dir })
     }
@@ -168,7 +172,7 @@ impl SqliteProfiles {
                 return Err(ProviderError::Schema);
             }
             tx.execute_batch(SCHEMA).map_err(storage)?;
-        } else if application != APP_ID || !matches!(version, 1..=6) {
+        } else if application != APP_ID || !matches!(version, 1..=7) {
             return Err(ProviderError::Schema);
         }
         // Verify schema is usable without interpreting arbitrary SQL or views.
@@ -201,6 +205,9 @@ impl SqliteProfiles {
         }
         if version >= 6 {
             detached_references::verify_detached_schema(&tx)?;
+        }
+        if version >= 7 {
+            probe_history::verify_probe_schema(&tx)?;
         }
         tx.commit().map_err(storage)?;
         sync_dir(&dir)?;

@@ -7,11 +7,12 @@ use roxiproxy_core::{
     providers::{
         actions::{
             apply_metadata_reimport, apply_profile_metadata, create_profile, delete_profile,
-            preview_metadata_reimport, preview_profile_metadata, show_profile, update_profile,
+            initialize_probe_history, preview_metadata_reimport, preview_profile_metadata,
+            probe_history, show_profile, update_profile,
         },
         dto::MAX_PREVIEW_BYTES,
         errors::ProviderError,
-        models::{ProfileId, ProfileSpec},
+        models::{Destination, ProfileId, ProfileSpec},
     },
 };
 use std::io::{self, Read};
@@ -54,6 +55,25 @@ pub fn run(
     let data = paths.data_dir();
     use ProfileAdminCommand::*;
     Ok(match command {
+        InitProbeHistory { consent } => {
+            initialize_probe_history(data, consent)?;
+            ProfileAdminResponse::Initialized { schema_version: 7 }
+        }
+        ProbeHistory {
+            id,
+            revision,
+            host,
+            port,
+            limit,
+            before,
+        } => ProfileAdminResponse::ProbeHistory(probe_history(
+            data,
+            &ProfileId::parse(&id)?,
+            revision,
+            &Destination::new(&host, port)?,
+            limit,
+            before,
+        )?),
         PreviewImport => {
             ProfileAdminResponse::Preview(preview_profile_metadata(data, &read_batch()?)?)
         }

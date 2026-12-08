@@ -550,3 +550,122 @@ async fn native_diagnostic_cli_checks_consent_and_exact_protocol() {
     );
     task.await.unwrap();
 }
+
+#[tokio::test]
+async fn opted_in_native_probe_history_records_actual_local_refusal_without_fallback() {
+    use roxiproxy_core::providers::{
+        contracts::ProfileRepository,
+        models::{EngineId, ProfileSpec, Protocol, Security, Transport},
+        repositories::SqliteProfiles,
+    };
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+    let f = Fixture::new();
+    let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let data = f.home.join(".local/share/roxiproxy");
+    let mut repo = SqliteProfiles::open(&data).unwrap();
+    let p = repo
+        .create(
+            &ProfileSpec {
+                label: "QA".into(),
+                engine: EngineId::Native,
+                protocol: Protocol::Socks5,
+                host: "127.0.0.1".into(),
+                port: proxy.local_addr().unwrap().port(),
+                transport: Transport::Tcp,
+                security: Security::None,
+            },
+            None,
+        )
+        .unwrap();
+    repo.initialize_groups().unwrap();
+    repo.initialize_subscriptions().unwrap();
+    repo.initialize_subscription_history().unwrap();
+    repo.initialize_refresh_policy().unwrap();
+    repo.initialize_detached_references().unwrap();
+    drop(repo);
+    let query = [
+        "profile",
+        "probe-history",
+        p.id.as_str(),
+        "--revision",
+        "1",
+        "--host",
+        "fixture.invalid",
+    ];
+    assert_eq!(
+        f.invoke(&query, 1).await["error"]["code"],
+        "PROVIDER_SCHEMA_UNSUPPORTED"
+    );
+    assert_eq!(
+        f.invoke(&["profile", "init-probe-history"], 1).await["error"]["code"],
+        "CONSENT_REQUIRED"
+    );
+    assert_eq!(
+        f.invoke(&["profile", "init-probe-history", "--consent"], 0)
+            .await["data"]["schema_version"],
+        7
+    );
+    let args = [
+        "probe-native",
+        p.id.as_str(),
+        "--revision",
+        "1",
+        "--host",
+        "fixture.invalid",
+    ];
+    assert_eq!(
+        f.invoke(&args, 1).await["error"]["code"],
+        "CONSENT_REQUIRED"
+    );
+    assert!(
+        f.invoke(&query, 0).await["data"]["attempts"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let task = tokio::spawn(async move {
+        let (mut stream, _) = proxy.accept().await.unwrap();
+        let mut greeting = [0u8; 3];
+        stream.read_exact(&mut greeting).await.unwrap();
+        assert_eq!(greeting, [5, 1, 0]);
+        stream.write_all(&[5, 255]).await.unwrap();
+    });
+    let outcome = f.invoke(&[&args[..], &["--consent"]].concat(), 1).await;
+    task.await.unwrap();
+    let history = f.invoke(&query, 0).await;
+    assert_eq!(history["data"]["freshness"], "recent_failure");
+    assert_eq!(history["data"]["route_authorized"], false);
+    assert_eq!(
+        history["data"]["latest"]["error_code"],
+        outcome["error"]["code"]
+    );
+    assert_eq!(history["data"]["latest"]["status"], serde_json::Value::Null);
+    assert_eq!(
+        history["data"]["latest"]["latency_ms"],
+        serde_json::Value::Null
+    );
+    assert_eq!(history["data"]["attempts"].as_array().unwrap().len(), 1);
+    let before = fs::read(data.join("profiles/profiles.sqlite3")).unwrap();
+    let other = f
+        .invoke(
+            &[
+                "profile",
+                "probe-history",
+                p.id.as_str(),
+                "--revision",
+                "1",
+                "--host",
+                "other.fixture.invalid",
+            ],
+            0,
+        )
+        .await;
+    assert_eq!(other["data"]["freshness"], "unchecked");
+    assert_eq!(
+        fs::read(data.join("profiles/profiles.sqlite3")).unwrap(),
+        before
+    );
+}

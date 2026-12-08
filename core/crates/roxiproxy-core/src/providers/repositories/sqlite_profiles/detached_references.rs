@@ -142,7 +142,7 @@ pub(super) fn clear(conn: &Connection, id: &SubscriptionId) -> Result<(), Provid
     Ok(())
 }
 impl SqliteProfiles {
-    pub fn initialize_detached_references(&mut self) -> Result<(), ProviderError> {
+    pub fn initialize_detached_references(&mut self) -> Result<u32, ProviderError> {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -150,11 +150,13 @@ impl SqliteProfiles {
         super::refresh_policy::verify_policy_schema(&tx)?;
         match schema_version(&tx)? {
             5 => tx.execute_batch(SCHEMA).map_err(storage)?,
-            6 => {}
+            6 | 7 => {}
             _ => return Err(ProviderError::Schema),
         }
         verify_detached_schema(&tx)?;
-        tx.commit().map_err(storage)
+        let version = schema_version(&tx)? as u32;
+        tx.commit().map_err(storage)?;
+        Ok(version)
     }
     pub fn detached_references(
         &self,
@@ -169,7 +171,7 @@ impl SqliteProfiles {
             validate_source_key(key)?;
         }
         let tx = self.conn.unchecked_transaction().map_err(storage)?;
-        if schema_version(&tx)? != 6 {
+        if !matches!(schema_version(&tx)?, 6 | 7) {
             return Err(ProviderError::Schema);
         }
         load(&tx, id)?;

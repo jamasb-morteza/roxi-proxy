@@ -65,3 +65,7 @@ pub use manage_refresh_policy::{
 mod detached_references;
 #[cfg(target_os = "linux")]
 pub use detached_references::{detached_references, initialize_detached_references};
+#[cfg(target_os = "linux")]
+mod probe_history;
+#[cfg(target_os = "linux")]
+pub use probe_history::{initialize_probe_history, probe_history, record_native_probe_result};

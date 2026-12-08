@@ -40,10 +40,9 @@ pub fn run(
     let data = paths.data_dir();
     use SubscriptionAdminCommand::*;
     Ok(match command {
-        InitDetached { consent } => {
-            initialize_detached_references(data, consent)?;
-            SubscriptionAdminResponse::Initialized { schema_version: 6 }
-        }
+        InitDetached { consent } => SubscriptionAdminResponse::Initialized {
+            schema_version: initialize_detached_references(data, consent)?,
+        },
         Detached { id, limit, after } => SubscriptionAdminResponse::Detached(detached_references(
             data,
             &SubscriptionId::parse(&id)?,

@@ -170,6 +170,25 @@ pub struct DiagnosticIdentityArgs {
 #[cfg(target_os = "linux")]
 #[derive(Debug, Subcommand)]
 pub enum ProfileAdminCommand {
+    /// Explicitly enable local native probe history (schema v7).
+    InitProbeHistory {
+        #[arg(long)]
+        consent: bool,
+    },
+    /// Read exact profile/revision/destination native probe history.
+    ProbeHistory {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        host: String,
+        #[arg(long, default_value_t = 443)]
+        port: u16,
+        #[arg(long,default_value_t=25,value_parser=clap::value_parser!(u16).range(1..=50))]
+        limit: u16,
+        #[arg(long)]
+        before: Option<i64>,
+    },
     /// Read-only metadata similarity report from a bounded versioned JSON batch.
     PreviewImport,
     /// Append reviewed new metadata only, using an existing store and exact review token.

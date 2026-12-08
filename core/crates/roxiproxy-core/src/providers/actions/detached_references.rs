@@ -3,7 +3,7 @@ use crate::providers::{
     repositories::SqliteProfiles,
 };
 use std::path::Path;
-pub fn initialize_detached_references(data: &Path, consent: bool) -> Result<(), ProviderError> {
+pub fn initialize_detached_references(data: &Path, consent: bool) -> Result<u32, ProviderError> {
     if !consent {
         return Err(ProviderError::ConsentRequired);
     }

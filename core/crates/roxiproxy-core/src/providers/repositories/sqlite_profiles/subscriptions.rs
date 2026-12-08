@@ -83,7 +83,7 @@ pub(super) fn verify_subscription_schema(conn: &Connection) -> Result<(), Provid
     Ok(())
 }
 pub(super) fn require_subscriptions(conn: &Connection) -> Result<(), ProviderError> {
-    if !matches!(schema_version(conn)?, 3..=6) {
+    if !matches!(schema_version(conn)?, 3..=7) {
         return Err(ProviderError::Schema);
     }
     verify_subscription_schema(conn)
@@ -98,7 +98,7 @@ impl SqliteProfiles {
         super::groups::verify_group_schema(&tx)?;
         match schema_version(&tx)? {
             2 => tx.execute_batch(SUBSCRIPTION_SCHEMA).map_err(storage)?,
-            3..=6 => {}
+            3..=7 => {}
             _ => return Err(ProviderError::Schema),
         }
         verify_subscription_schema(&tx)?;
