@@ -336,3 +336,32 @@ The parent namespace environment evidence is a fixture check, not a
 production security boundary. Production routing and IPC mutations remain
 disabled. Next RP-06B.03H: strengthen resource identity, collision and
 idempotent recovery tests before durable recovery and service deployment.
+
+## RP-06B.03H — bounded fixture resource recovery
+
+The fixture backend records stateless nft table snapshots including handles,
+checks snapshots before mutation, and deletes recorded tables by handle.
+Missing classifiers and exact absent route/rule records are handled
+idempotently. An altered classifier or conflicting priority is not adopted
+or deleted. Ambiguous successful route additions set an uncertainty flag
+and prevent cleanup from reporting success. Guard remains installed during
+the tested classifier and rule conflict recovery paths.
+
+The extended kernel harness passed with exit code zero: 80 transport
+probes (20 direct, 10 selected, 50 blocked). Capture spans normal
+activation/revoke, partial setup rollback, externally removed resources,
+same-name classifier replacement and foreign priority conflict. Exact
+counts: direct 12 UDP and 8 TCP SYN; selected 6 UDP and 4 TCP SYN.
+Repeated revoke and recovery after the external actor removes its own
+conflict pass. Workspace: 291 passed, zero failed, 11 ignored; locked
+offline fmt, tests and Clippy pass.
+
+This completes bounded fixture acceptance only. Snapshot comparison and
+subsequent commands have TOCTOU windows. Identical route replacement
+cannot be distinguished by textual records; an externally changed or
+deleted guard can leave an unsafe interval. No independent production
+scope attestation, concurrent privileged-writer safety, durable state or
+real proxy upstream is certified. These are explicit P0 gates, not a
+production kill-switch claim. RP-06B.03I addresses ownership/admission
+and race-safe mutation design before privileged deployment; durable
+journal and restart reconciliation remain RP-06B.04.

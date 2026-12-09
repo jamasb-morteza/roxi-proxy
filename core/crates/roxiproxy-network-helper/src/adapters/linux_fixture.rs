@@ -17,9 +17,11 @@ pub struct LinuxFixtureBackend {
     namespace: (u64, u64),
     user_namespace: (u64, u64),
     owned: Option<RouteSpec>,
-    installed: Vec<Vec<String>>,
+    installed: Vec<(Vec<String>, String)>,
     guard: bool,
     classifiers: bool,
+    snapshots: std::collections::BTreeMap<String, String>,
+    uncertain: bool,
 }
 fn identity(path: &str) -> Result<(u64, u64), BackendError> {
     let m = fs::metadata(path).map_err(|_| BackendError)?;
@@ -151,6 +153,8 @@ impl LinuxFixtureBackend {
             installed: Vec::new(),
             guard: false,
             classifiers: false,
+            snapshots: Default::default(),
+            uncertain: false,
         })
     }
     pub fn owner(&self) -> RouteOwner {
@@ -182,6 +186,39 @@ impl LinuxFixtureBackend {
             path
         ))
     }
+    fn table_snapshot(family: &str) -> Result<Option<String>, BackendError> {
+        let tables = nft(&["list", "tables"])?;
+        if !tables
+            .lines()
+            .any(|l| l == format!("table {family} roxiqa_kernel"))
+        {
+            return Ok(None);
+        }
+        let output = nft(&["-a", "-s", "list", "table", family, "roxiqa_kernel"])?;
+        Ok(Some(output))
+    }
+    fn verify_table(&self, family: &str) -> Result<bool, BackendError> {
+        match (self.snapshots.get(family), Self::table_snapshot(family)?) {
+            (_, None) => Ok(false),
+            (Some(expected), Some(actual)) if *expected == actual => Ok(true),
+            _ => Err(BackendError),
+        }
+    }
+    fn delete_table_command(&self, family: &str) -> Result<String, BackendError> {
+        let snapshot = self.snapshots.get(family).ok_or(BackendError)?;
+        let handle = snapshot
+            .lines()
+            .next()
+            .and_then(|line| line.rsplit_once("# handle "))
+            .and_then(|(_, value)| value.trim().parse::<u64>().ok())
+            .ok_or(BackendError)?;
+        Ok(format!("delete table {family} handle {handle}"))
+    }
+    fn remember_table(&mut self, family: &str) -> Result<(), BackendError> {
+        let snapshot = Self::table_snapshot(family)?.ok_or(BackendError)?;
+        self.snapshots.insert(family.to_string(), snapshot);
+        Ok(())
+    }
     fn no_collisions(&self) -> Result<(), BackendError> {
         if nft(&["list", "tables"])?.lines().any(|l| {
             l.split_whitespace()
@@ -207,11 +244,33 @@ impl LinuxFixtureBackend {
         }
         Ok(())
     }
+    fn ip_records(args: &[String]) -> Result<Vec<String>, BackendError> {
+        let family = args[0].as_str();
+        let result = if args[1] == "rule" {
+            ip(&[family, "rule", "show"])?
+        } else {
+            ip(&[family, "route", "show", "table", "all"])?
+        };
+        Ok(result.lines().map(str::to_owned).collect())
+    }
     fn add_ip(&mut self, args: &[&str]) -> Result<(), BackendError> {
-        ip(args)?;
         let mut undo: Vec<String> = args.iter().map(|s| s.to_string()).collect();
         undo[2] = "del".into();
-        self.installed.push(undo);
+        let before = Self::ip_records(&undo)?;
+        ip(args)?;
+        let after = match Self::ip_records(&undo) {
+            Ok(records) => records,
+            Err(error) => {
+                self.uncertain = true;
+                return Err(error);
+            }
+        };
+        let added: Vec<_> = after.iter().filter(|line| !before.contains(line)).collect();
+        if added.len() != 1 {
+            self.uncertain = true;
+            return Err(BackendError);
+        }
+        self.installed.push((undo, added[0].clone()));
         Ok(())
     }
 }
@@ -221,6 +280,8 @@ impl RouteBackend for LinuxFixtureBackend {
         let m = self.matcher()?;
         if self.owned.is_none() {
             self.no_collisions()?;
+        }
+        if self.owned.is_none() || !self.verify_table("inet")? {
             batch(&format!("create table inet roxiqa_kernel
 add chain inet roxiqa_kernel guard {{ type filter hook output priority filter; policy accept; }}
 add chain inet roxiqa_kernel egress {{ type filter hook postrouting priority filter; policy accept; }}
@@ -228,6 +289,7 @@ add rule inet roxiqa_kernel guard {m} counter drop
 add rule inet roxiqa_kernel egress meta mark 42 oifname != \"qa_selected\" counter drop
 "))?;
             self.owned = Some(*s);
+            self.remember_table("inet")?;
         } else {
             batch(&format!(
                 "flush chain inet roxiqa_kernel guard
@@ -235,12 +297,16 @@ add rule inet roxiqa_kernel guard {m} counter drop
 "
             ))?;
         }
+        self.remember_table("inet")?;
         self.guard = true;
         Ok(())
     }
     fn install(&mut self, s: &RouteSpec) -> Result<(), BackendError> {
         self.check(s)?;
         if self.owned != Some(*s) || !self.guard || !self.installed.is_empty() {
+            return Err(BackendError);
+        }
+        if !self.verify_table("inet")? {
             return Err(BackendError);
         }
         for (f, target, source, gateway) in [
@@ -283,6 +349,9 @@ add rule inet roxiqa_kernel guard {m} counter drop
         if self.owned != Some(*s) || !self.guard || self.installed.len() != 6 {
             return Err(BackendError);
         }
+        if !self.verify_table("inet")? {
+            return Err(BackendError);
+        }
         let m = self.matcher()?;
         batch(&format!(
             "create table ip roxiqa_kernel
@@ -296,6 +365,9 @@ add rule inet roxiqa_kernel guard {m} meta mark != 42 counter drop
 "
         ))?;
         self.classifiers = true;
+        for family in ["inet", "ip", "ip6"] {
+            self.remember_table(family)?;
+        }
         self.guard = false;
         Ok(())
     }
@@ -304,12 +376,42 @@ add rule inet roxiqa_kernel guard {m} meta mark != 42 counter drop
         if self.owned != Some(*s) || !self.guard {
             return Err(BackendError);
         }
-        if self.classifiers {
-            batch("delete table ip roxiqa_kernel\ndelete table ip6 roxiqa_kernel\n")?;
-            self.classifiers = false;
+        if !self.verify_table("inet")? || self.uncertain {
+            return Err(BackendError);
         }
-        while let Some(args) = self.installed.last() {
-            ip(&args.iter().map(String::as_str).collect::<Vec<_>>())?;
+        if self.classifiers {
+            // Preflight every classifier before deleting either one.
+            let mut script = String::new();
+            for family in ["ip", "ip6"] {
+                if self.verify_table(family)? {
+                    script.push_str(&self.delete_table_command(family)?);
+                    script.push('\n');
+                }
+            }
+            if !script.is_empty() {
+                batch(&script)?;
+            }
+            self.classifiers = false;
+            self.snapshots.remove("ip");
+            self.snapshots.remove("ip6");
+        }
+        while let Some((args, expected)) = self.installed.last() {
+            let records = Self::ip_records(args)?;
+            // A missing exact record is not permission to delete another.
+            // If it exists multiple times, ownership is ambiguous.
+            let count = records.iter().filter(|line| *line == expected).count();
+            if count == 0
+                && args[1] == "rule"
+                && records.iter().any(|line| line.starts_with("1042:"))
+            {
+                return Err(BackendError);
+            }
+            if count > 1 {
+                return Err(BackendError);
+            }
+            if count == 1 {
+                ip(&args.iter().map(String::as_str).collect::<Vec<_>>())?;
+            }
             self.installed.pop();
         }
         Ok(())
@@ -327,7 +429,11 @@ add rule inet roxiqa_kernel guard {m} meta mark != 42 counter drop
         {
             return Err(BackendError);
         }
-        nft(&["delete", "table", "inet", "roxiqa_kernel"])?;
+        if !self.verify_table("inet")? {
+            return Err(BackendError);
+        }
+        batch(&self.delete_table_command("inet")?)?;
+        self.snapshots.clear();
         self.owned = None;
         self.guard = false;
         Ok(())

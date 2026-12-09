@@ -76,6 +76,53 @@ def main():
                 time.sleep(0.05)
             ask(proc,"release","Ok(())")
             q.check("-","DIRECT")
+            # Real partial setup failure: first unreachable route succeeds,
+            # selected interface lookup fails, rollback must remove the route.
+            q.ip("link","set","qa_selected","name","qa_missing")
+            ask(proc,"apply","Err(SetupFailed)")
+            q.check(group,"BLOCKED")
+            for family in ("-4","-6"):
+                assert "1042:" not in q.ip(family,"rule","show")
+                assert "table 142" not in q.ip(family,"route","show","table","all")
+            ask(proc,"release","Ok(())")
+            q.ip("link","set","qa_missing","name","qa_selected")
+            print("PASS: actual partial kernel setup rollback, guard retained",flush=True)
+            # External removal of an owned rule, route and classifier.
+            ask(proc,"apply","Ok(())")
+            q.ip("-4","rule","del","priority","1042","fwmark","42","lookup","142")
+            q.ip("-6","route","del",q.TARGETS[1]+"/128","table","142")
+            q.nft("delete table ip roxiqa_kernel")
+            ask(proc,"revoke","Ok(())")
+            ask(proc,"revoke","Ok(())")
+            q.check(group,"BLOCKED")
+            ask(proc,"release","Ok(())")
+            print("PASS: missing rule/route/classifier and repeated revoke",flush=True)
+            # Foreign same-name replacement: do not delete it, block before
+            # reporting uncertainty, leave all resources for manual recovery.
+            ask(proc,"apply","Ok(())")
+            q.nft("delete table ip roxiqa_kernel")
+            q.nft("create table ip roxiqa_kernel")
+            q.nft("add chain ip roxiqa_kernel foreign")
+            before=q.nft("-a","-s","list table ip roxiqa_kernel")
+            ask(proc,"revoke","Err(RecoveryRequired)")
+            assert before==q.nft("-a","-s","list table ip roxiqa_kernel")
+            q.check(group,"BLOCKED")
+            # In this isolated QA only, the external actor removes its own table.
+            q.nft("delete table ip roxiqa_kernel")
+            ask(proc,"revoke","Ok(())")
+            ask(proc,"release","Ok(())")
+            print("PASS: same-name replacement preserved, safe recovery after removal",flush=True)
+            ask(proc,"apply","Ok(())")
+            q.ip("-4","rule","del","priority","1042","fwmark","42","lookup","142")
+            q.ip("-4","rule","add","priority","1042","fwmark","43","lookup","main")
+            before=q.ip("-4","rule","show")
+            ask(proc,"revoke","Err(RecoveryRequired)")
+            assert [l for l in before.splitlines() if l.startswith("1042:")]==[l for l in q.ip("-4","rule","show").splitlines() if l.startswith("1042:")]
+            q.check(group,"BLOCKED")
+            q.ip("-4","rule","del","priority","1042","fwmark","43","lookup","main")
+            ask(proc,"revoke","Ok(())")
+            ask(proc,"release","Ok(())")
+            print("PASS: foreign priority collision preserved and recovered",flush=True)
             time.sleep(2)
             for child in processes.values(): q.stop(child)
             destination="(dst host 198.18.100.2 or dst host fd00:100::2)"
@@ -84,17 +131,6 @@ def main():
                 tcp=q.run("tcpdump","-nn","-r",pcaps[dev],destination+" and tcp")
                 assert (len(udp.splitlines()),sum("Flags [S]" in l for l in tcp.splitlines()))==(udp_count,syn_count)
                 print(f"PASS: {dev}: {udp_count} UDP, {syn_count} SYN",flush=True)
-        # Real partial setup failure: first unreachable route succeeds,
-        # selected interface lookup fails, rollback must remove the route.
-        q.ip("link","set","qa_selected","name","qa_missing")
-        ask(proc,"apply","Err(SetupFailed)")
-        q.check(group,"BLOCKED")
-        for family in ("-4","-6"):
-            assert "1042:" not in q.ip(family,"rule","show")
-            assert "table 142" not in q.ip(family,"route","show","table","all")
-        ask(proc,"release","Ok(())")
-        q.ip("link","set","qa_missing","name","qa_selected")
-        print("PASS: actual partial kernel setup rollback, guard retained",flush=True)
         assert "table inet roxiqa_foreign" in q.nft("list tables")
         assert "roxiqa_kernel" not in q.nft("list tables")
         for family in ("-4","-6"):
