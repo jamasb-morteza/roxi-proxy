@@ -61,33 +61,17 @@ fn terminated(pid: u32, expected: u64) -> Result<bool, BackendError> {
 
 impl OwnedNamespace {
     pub fn launch() -> Result<Self, BackendError> {
-        Self::launch_inner(false)
+        Self::launch_inner(false, false)
     }
     pub(crate) fn launch_relay() -> Result<Self, BackendError> {
-        Self::launch_inner(true)
+        Self::launch_inner(true, false)
     }
-    fn launch_inner(relay: bool) -> Result<Self, BackendError> {
-        let map = fs::read_to_string("/proc/self/uid_map").map_err(|_| BackendError)?;
-        let fields: Vec<_> = map.split_whitespace().collect();
-        if fields.len() != 3
-            || fields[0] != "0"
-            || fields[1] == "0"
-            || fields[2] != "1"
-            || rustix::process::geteuid().as_raw() != 0
-        {
-            return Err(BackendError);
-        }
-        for kind in ["net", "user"] {
-            let parent = std::env::var(format!("ROXI_QA_PARENT_{}", kind.to_uppercase()))
-                .map_err(|_| BackendError)?;
-            if fs::read_link(format!("/proc/self/ns/{kind}"))
-                .map_err(|_| BackendError)?
-                .to_string_lossy()
-                == parent
-            {
-                return Err(BackendError);
-            }
-        }
+    /// Fixed example-only native trampoline. No arbitrary app or argv grant.
+    pub fn launch_native_fixture() -> Result<Self, BackendError> {
+        Self::launch_inner(false, true)
+    }
+    fn launch_inner(relay: bool, native: bool) -> Result<Self, BackendError> {
+        super::native_fixture_launcher::check_fixture_context()?;
         // Exclusive cooperative launch lease on the outer network namespace
         // descriptor. No filesystem lock path or client-provided identifiers.
         let lease = File::open("/proc/self/ns/net").map_err(|_| BackendError)?;
@@ -95,29 +79,27 @@ impl OwnedNamespace {
             .map_err(|_| BackendError)?;
         // util-linux sets a parent-death signal on namespace init. If the
         // wrapper dies, init dies; PID namespace teardown kills descendants.
-        let mut wrapper = Command::new("/usr/bin/python3")
-            .args(["-I", "-c", include_str!("owned_namespace_launcher.py")])
-            .arg(std::process::id().to_string())
-            .args([
-                "/usr/bin/unshare",
-                "--net",
-                "--pid",
-                "--fork",
-                "--kill-child=SIGKILL",
-                "/usr/bin/setpriv",
-                "--bounding-set=-all",
-                "--inh-caps=-all",
-                "--ambient-caps=-all",
-                "--no-new-privs",
-                "--pdeathsig",
-                "keep",
-                "/usr/bin/python3",
-                "-I",
-                "-c",
-                include_str!("owned_namespace_payload.py"),
-            ])
-            .arg(if relay { "relay" } else { "idle" })
-            .env_clear()
+        let mut command = if native {
+            let mut command = Command::new(std::env::current_exe().map_err(|_| BackendError)?);
+            command
+                .arg("--native-fixture-launch")
+                .arg(std::process::id().to_string());
+            command.env_clear();
+            for kind in ["ROXI_QA_PARENT_NET", "ROXI_QA_PARENT_USER"] {
+                command.env(kind, std::env::var(kind).map_err(|_| BackendError)?);
+            }
+            command
+        } else {
+            let mut command = Command::new("/usr/bin/python3");
+            command
+                .args(["-I", "-c", include_str!("owned_namespace_launcher.py")])
+                .arg(std::process::id().to_string())
+                .arg("/usr/bin/unshare")
+                .args(super::native_fixture_launcher::fixture_args(relay))
+                .env_clear();
+            command
+        };
+        let mut wrapper = command
             .stdin(if relay { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())

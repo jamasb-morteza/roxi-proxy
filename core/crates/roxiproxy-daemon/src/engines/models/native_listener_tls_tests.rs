@@ -792,6 +792,150 @@ async fn application_route_exact_listener_tls_observation_then_scoped_tunnel() {
 }
 
 #[tokio::test]
+async fn reviewed_transport_bridge_uses_native_engine_and_revokes_on_revision() {
+    use crate::engines::{
+        actions::{bridge_reviewed_transport, observe_application_route, open_application_route},
+        models::ApplicationRoute,
+    };
+    let tls = TlsFixture::new();
+    let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let destination = target.local_addr().unwrap();
+    let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let fixture = AppRouteFixture::new(proxy.local_addr().unwrap(), destination.port());
+    let review = fixture.review();
+    let identity = NativeSessionIdentity {
+        id: InstanceId::parse(&"a".repeat(32)).unwrap(),
+        incarnation: InstanceId::parse(&"b".repeat(32)).unwrap(),
+        profile: ProfileBinding::from_profile(&fixture.profile),
+    };
+    // Only the test injects the disposable CA; the real preparation path uses
+    // public roots. Neither the scope nor TLS identity verification is relaxed.
+    let session = NativeSession::new_with_connector(
+        identity,
+        fixture.profile.clone(),
+        None,
+        Arc::new(Semaphore::new(32)),
+        NativeConnector::with_qa_root_certificate(tls.ca_der.clone()).unwrap(),
+    )
+    .unwrap();
+    let mut route = ApplicationRoute::new(
+        fixture.paths.clone(),
+        fixture.input.clone(),
+        review,
+        session,
+        Duration::from_secs(60),
+    )
+    .unwrap();
+    route.access = Some(
+        route
+            .session
+            .start_listener(
+                Destination::new("target.test", destination.port()).unwrap(),
+                true,
+            )
+            .await
+            .unwrap(),
+    );
+    let acceptor = TlsAcceptor::from(tls.server);
+    let target_task = tokio::spawn(async move {
+        let (stream, _) = target.accept().await.unwrap();
+        let mut tls = acceptor.accept(stream).await.unwrap();
+        assert!(header(&mut tls).await.starts_with("GET / HTTP/1.1\r\n"));
+        tls.write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            .await
+            .unwrap();
+        tls.shutdown().await.unwrap();
+        drop(tls);
+        // The separately consented scoped transport goes to the same test
+        // destination. Echo a marker; never resolve or dial a caller target.
+        let (mut stream, _) = target.accept().await.unwrap();
+        let mut bytes = [0u8; 5];
+        stream.read_exact(&mut bytes).await.unwrap();
+        assert_eq!(&bytes, b"hello");
+        stream.write_all(&bytes).await.unwrap();
+        assert_eq!(stream.read(&mut bytes).await.unwrap(), 0);
+    });
+    let proxy_task = tokio::spawn(async move {
+        let mut clients = JoinSet::new();
+        for _ in 0..2 {
+            let (mut stream, _) = proxy.accept().await.unwrap();
+            clients.spawn(async move {
+                let request = header(&mut stream).await;
+                assert!(request.starts_with(&format!(
+                    "CONNECT target.test:{} HTTP/1.1\r\n",
+                    destination.port()
+                )));
+                let mut remote = TcpStream::connect(destination).await.unwrap();
+                stream
+                    .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                    .await
+                    .unwrap();
+                let _ = copy_bidirectional(&mut stream, &mut remote).await;
+            });
+        }
+        while let Some(done) = clients.join_next().await {
+            done.unwrap();
+        }
+    });
+    assert!(matches!(
+        open_application_route(&mut route, true).await,
+        Err(SupervisorError::NotReady)
+    ));
+    let observation = observe_application_route(&mut route, true).await.unwrap();
+    assert_eq!(observation.observation.status, 204);
+    assert_eq!(observation.scope, "owned_destination_scoped_listener");
+    assert!(!observation.execution_authorized);
+    assert_eq!(
+        observation.listener_generation,
+        route.current_access().unwrap().generation.as_str()
+    );
+    assert!(matches!(
+        open_application_route(&mut route, false).await,
+        Err(SupervisorError::ConsentRequired)
+    ));
+    let (mut stream, downstream) = tokio::net::UnixStream::pair().unwrap();
+    let owned_session = route.session.clone();
+    let peer = crate::engines::actions::ExpectedTransportPeer {
+        uid: rustix::process::geteuid().as_raw(),
+        pid: std::process::id(),
+    };
+    let bridge = tokio::spawn(bridge_reviewed_transport(route, downstream, peer, true));
+    stream.write_all(b"hello").await.unwrap();
+    let mut echo = [0u8; 5];
+    timeout(WAIT, stream.read_exact(&mut echo))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(&echo, b"hello");
+    // Change the stored application revision while the real relay is open.
+    // No caller reconciliation is needed to revoke the live relay.
+    {
+        let mut store =
+            roxiproxy_core::providers::repositories::SqliteProfiles::open(fixture.paths.data_dir())
+                .unwrap();
+        let app =
+            roxiproxy_core::providers::models::ApplicationId::parse(&fixture.input.application_id)
+                .unwrap();
+        store
+            .rename_application(&app, 2, "Changed while connected")
+            .unwrap();
+    }
+    timeout(WAIT, async {
+        while owned_session.snapshot().listener_observed {
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let closed = timeout(WAIT, stream.read(&mut echo)).await.unwrap();
+    assert!(closed.is_err() || matches!(closed, Ok(0)));
+    let _ = timeout(WAIT, bridge).await.unwrap().unwrap();
+    timeout(WAIT, target_task).await.unwrap().unwrap();
+    timeout(WAIT, proxy_task).await.unwrap().unwrap();
+    assert!(!fixture.sentinel.exists());
+}
+
+#[tokio::test]
 async fn application_route_expiry_and_drop_revoke_listener() {
     use crate::engines::models::ApplicationRoute;
     let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -927,4 +1071,62 @@ async fn application_route_watch_revokes_profile_group_and_missing_review() {
                 .is_err()
         );
     }
+}
+
+#[tokio::test]
+async fn reviewed_transport_bridge_refuses_peer_and_consent_before_proxy_connect() {
+    use crate::engines::actions::{
+        ExpectedTransportPeer, bridge_reviewed_transport, prepare_application_route,
+    };
+    let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let fixture = AppRouteFixture::new(proxy.local_addr().unwrap(), 443);
+    let mut supervisor = fixture.supervisor();
+    let review = fixture.review();
+    let peer = ExpectedTransportPeer {
+        uid: rustix::process::geteuid().as_raw(),
+        pid: std::process::id(),
+    };
+    for (index, expected, consent) in [
+        (0, ExpectedTransportPeer { pid: 0, ..peer }, true),
+        (
+            1,
+            ExpectedTransportPeer {
+                uid: peer.uid.wrapping_add(1),
+                ..peer
+            },
+            true,
+        ),
+        (2, peer, false),
+        (3, peer, true),
+    ] {
+        let id = InstanceId::parse(&format!("{:032x}", index + 1)).unwrap();
+        let route = prepare_application_route(
+            &mut supervisor,
+            &fixture.paths,
+            id,
+            fixture.input.clone(),
+            &review.review_token,
+            true,
+        )
+        .await
+        .unwrap();
+        let session = route.session.clone();
+        let (_client, downstream) = tokio::net::UnixStream::pair().unwrap();
+        let result = bridge_reviewed_transport(route, downstream, expected, consent).await;
+        match index {
+            0 | 1 => assert!(matches!(result, Err(SupervisorError::IdentityMismatch))),
+            2 => assert!(matches!(result, Err(SupervisorError::ConsentRequired))),
+            _ => assert!(matches!(result, Err(SupervisorError::NotReady))),
+        }
+        assert_eq!(
+            session.snapshot().state,
+            super::NativeSessionState::Draining
+        );
+    }
+    assert!(
+        timeout(Duration::from_millis(150), proxy.accept())
+            .await
+            .is_err()
+    );
+    assert!(!fixture.sentinel.exists());
 }

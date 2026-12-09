@@ -554,3 +554,52 @@ a continuous independently enforced production attestation.
 Existing provider engines, real application launch, durable
 reconciliation and public mutation IPC are not enabled.
 Track native provider integration under RP-06B.03I.02C.
+
+## RP-06B.03I.02C — reviewed provider bridge and native trampoline
+
+The daemon action bridge_reviewed_transport takes ownership of an
+existing reviewed ApplicationRoute and an already-connected UnixStream.
+It checks consent and kernel SO_PEERCRED UID/PID against an internal
+expected identity before opening any upstream connection. It consumes
+the existing single-use successful route observation and uses the
+existing authenticated native listener and NativeConnector; no new
+proxy implementation, downstream destination selection or direct dial.
+The route's independent revision watcher remains active. The bridge
+bounds copying by the route expiry, checks current access periodically
+and closes the owned route on completion, failure or cancellation.
+
+The real TLS fixture checks the exact reviewed HTTP CONNECT destination,
+successful TLS observation, byte exchange through the Unix bridge and
+upstream proxy, and closure of an active relay after an application
+revision change. A separate acceptance verifies wrong UID, wrong PID,
+missing consent and unobserved route are rejected before the upstream
+TCP listener receives a connection.
+
+The network helper has a native Rust single-threaded fixture trampoline
+using rustix parent-death SIGKILL, explicit mapped namespace checks,
+parent PID validation and descriptor refusal. It refuses any remaining
+nonstandard inherited FD and socket-backed standard FD, rather than
+using unsafe raw FD operations. It execs the fixed util-linux unshare
+and setpriv command with the existing confined fixture payload. Its
+isolated harness verifies a connected inherited TCP descriptor prevents
+launch, normal private PID/network namespace creation and exclusive lease,
+setsid descendant termination on stop/SIGKILL/EOF and relaunch.
+
+Reproduce the native trampoline acceptance from core:
+```sh
+cargo build --offline --locked -p roxiproxy-network-helper --example owned_namespace_native
+export ROXI_QA_PARENT_NET=$(readlink /proc/self/ns/net)
+export ROXI_QA_PARENT_USER=$(readlink /proc/self/ns/user)
+systemd-run --user --scope -p Delegate=yes unshare -Urn python3 scripts/qa_owned_namespace_native.py target/debug/examples/owned_namespace_native
+```
+
+The bridge currently uses a same-process socketpair in acceptance, not
+an independently authorized application peer. SO_PEERCRED records the
+connecting/creating identity, not the subsequent holder of a transferred
+descriptor; it is not sufficient production process authorization.
+The action is internal and not connected to privileged IPC or the
+owned namespace. Native trampoline still invokes a Python/libseccomp
+fixture payload; arbitrary executable admission, production launch,
+authenticated cross-boundary descriptor handoff, continuous topology
+enforcement, real-provider deployment and durable recovery are not
+certified. No live proxy credentials or host network changes were made.

@@ -30,3 +30,6 @@ pub use manage_application_route::{
     APPLICATION_ROUTE_TTL, observe_application_route, open_application_route,
     prepare_application_route, reconcile_application_route,
 };
+
+mod bridge_reviewed_transport;
+pub use bridge_reviewed_transport::{ExpectedTransportPeer, bridge_reviewed_transport};

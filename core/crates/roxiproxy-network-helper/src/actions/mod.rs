@@ -11,3 +11,6 @@ pub use owned_namespace::OwnedNamespace;
 
 mod authenticated_relay;
 pub use authenticated_relay::AuthenticatedRelay;
+
+mod native_fixture_launcher;
+pub use native_fixture_launcher::native_fixture_entry;
