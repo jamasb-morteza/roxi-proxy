@@ -262,3 +262,34 @@ No system service, polkit rule, root authorization, kernel mutation or
 network rollout is included. Next RP-06B.02: production owner/admission
 contract and isolated transactional resource lifecycle, followed by
 kernel backend and durable recovery tests. No dependency upgrades.
+
+## RP-06B.02 — internal admission and transactional lifecycle
+
+The helper crate now contains RouteOwner, RouteKey, RevisionFence, RouteSpec
+and a non-serializable single-use Admission bound to a specific manager
+incarnation and a five-second monotonic expiry. RouteLifecycle reserves a
+slot on admission, rejects older generations and mismatched owner/revision
+observations, and keeps at most 128 distinct slot high-water marks per
+manager lifetime. Abandoned pending receipts can be reaped without backend
+operations. The caller is a trusted internal seam: actual kernel identity,
+policy source, scope ownership and OS authorization must be independently
+attested before use. Numeric fields alone are not authorization.
+
+RouteBackend is an internal contract, not a Linux implementation. Setup
+blocks first, then installs and activates; withdrawal blocks before removing
+the exact route. Failure after partial install/activation attempts rollback
+while retaining the blocking guard. Uncertain backend failures report
+RecoveryRequired and require reconciliation. Release requires the backend
+to verify an empty contained scope, not a client assertion. The contract
+requires idempotence and exact resource ownership.
+
+Seven in-memory fault-injection tests exercise owner/revision rejection,
+receipt expiry, generation replay, manager-incarnation mismatch, ordered
+activation/withdrawal, partial operation failures, recovery, populated
+scope refusal and preservation of unrelated resources. These tests establish
+state-machine behavior, not kernel enforcement or actual Throne isolation.
+No public IPC mutation, privilege escalation, live network changes or
+dependency upgrades. Generation high-water marks are in-memory only;
+durable restart recovery, independent owner-loss detection and real
+authorization remain open. The next step is RP-06B.03: disposable Linux
+kernel backend and actual resource ownership/collision and packet tests.

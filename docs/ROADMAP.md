@@ -136,7 +136,8 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 - RP-06A [PARTIAL: candidate ADR and isolated proof in RP-05C.02B]: capability-based platform admission and production containment validation remain open.
 - RP-06B [PARTIAL]: narrow privileged helper, owner authorization and transactional route lifecycle.
   - RP-06B.01 [DONE: unprivileged fixture transport foundation]: separate Rust binary, versioned bounded IPC, kernel peer UID/PID checks, read-only expected-PID client, strict DTO rejection, private socket and disabled mutation methods. Six socket contract tests pass, including real subprocess and stale endpoint refusal. No privileged execution, daemon integration or production routing enabled.
-  - RP-06B.02 [NEXT]: authenticated production owner/admission contract and transactional route resource lifecycle in isolated fixtures. Privileged service installation, kernel backend, durable crash reconciliation and containment remain gated.
+  - RP-06B.02 [DONE: internal admission and transactional lifecycle fixture]: typed owner/revision/generation fence, single-use 5-second receipt tied to manager incarnation, bounded slots, block-before-install and block-before-remove, rollback/recovery state and empty-scope guard release contract. Seven fault-injection tests pass. Production OS authorization and independent attestation are not wired; IPC mutations remain disabled.
+  - RP-06B.03 [NEXT]: isolated Linux kernel backend with independently attested scope ownership and resource collision checks, transactional nftables/policy routing and packet-capture fault tests. Durable journal/restart recovery and privileged deployment remain subsequent gates.
 - RP-06C: per-app/group/whole-device routing with IPv4/IPv6/TCP/UDP/DNS capability checks.
 - RP-06D: kill switches, leak prevention and failure/crash recovery.
 - RP-06E: advanced deterministic route rules, conflict tests and Iran/local bypass.
