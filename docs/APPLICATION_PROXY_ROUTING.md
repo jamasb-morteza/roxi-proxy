@@ -507,3 +507,50 @@ not exclude noncooperating privileged actors. No real upstream traffic
 or authenticated relay was tested in this milestone, and the namespace
 lifecycle is not yet wired to IsolatedBoundary or production IPC.
 RP-06B.03I.02B tracks that integration. No host changes.
+
+## RP-06B.03I.02B — authenticated relay in owned namespaces
+
+AuthenticatedRelay composes OwnedNamespace with two supervisor-owned
+private network peers and two veth pairs. The app has no direct
+link to the outer network, no default route and no upstream route.
+A fresh 32-byte random secret is delivered through one-shot pipes,
+not command arguments or environment variables. Client and relay
+use separate nonces and role-separated HMAC-SHA256 proofs.
+The fixed relay accepts exactly one HTTP CONNECT destination and
+forwards TCP bytes to a separate synthetic TCP server. Readiness
+requires actual request/response bytes across the upstream link,
+not just a listening socket. Periodic application requests detect
+tunnel failure. The supervisor observes owned process liveness and
+app namespace identities and tears down all peers on failure.
+
+Actual isolated acceptance refused a wrong client key before
+readiness, blocked ten IPv4/IPv6 TCP/UDP direct bypass attempts,
+captured TCP packets on the relay upstream and zero packets to
+the tested destinations on the direct link. Relay death, upstream
+death and supervisor SIGKILL terminated the managed app, detached
+descendant and both peers. Ten direct control probes succeeded.
+The prior owned-namespace stop/SIGKILL/EOF/inherited-FD acceptance
+passed again. Workspace: 292 passed, zero failed, 11 ignored;
+fmt and Clippy passed.
+
+Reproduce from core:
+```sh
+cargo build --offline --locked -p roxiproxy-network-helper --example authenticated_relay
+export ROXI_QA_PARENT_NET=$(readlink /proc/self/ns/net)
+export ROXI_QA_PARENT_USER=$(readlink /proc/self/ns/user)
+systemd-run --user --scope -p Delegate=yes unshare -Urn python3 scripts/qa_authenticated_relay.py target/debug/examples/authenticated_relay
+```
+
+Limitations: this is a fixed synthetic destination and a custom
+fixture HMAC handshake, not a general production proxy protocol
+or credential store. The positive exchange checks both proofs,
+but independent malicious relay-proof injection was not tested.
+The relay forwards only IPv4 TCP; blocked IPv6/UDP attempts are
+not proof of proxy support for IPv6/UDP/DNS/QUIC. Secrets are held
+in ordinary process memory; transport encryption, production
+credential lifecycle and native launcher remain open. Peer
+topology provisioning uses fixed command-based operations, not
+a continuous independently enforced production attestation.
+Existing provider engines, real application launch, durable
+reconciliation and public mutation IPC are not enabled.
+Track native provider integration under RP-06B.03I.02C.

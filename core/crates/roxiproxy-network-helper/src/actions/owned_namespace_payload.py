@@ -1,6 +1,10 @@
 import ctypes
 import os
 import time
+import sys
+import socket
+import hmac
+import hashlib
 
 libc = ctypes.CDLL(None, use_errno=True)
 assert libc.close_range(3, 4294967295, 0) == 0
@@ -55,5 +59,42 @@ os.close(write_fd)
 assert os.read(read_fd, 1) == b"1"
 os.close(read_fd)
 print("CONFINED", flush=True)
-while True:
-    time.sleep(1)
+def exact(stream, size):
+    data = bytearray()
+    while len(data) < size:
+        chunk = stream.read(size - len(data))
+        if not chunk:
+            raise EOFError("short fixture frame")
+        data.extend(chunk)
+    return bytes(data)
+
+if sys.argv[1] == "relay":
+    # Credential is supplied over one-shot supervisor pipe, never argv/env.
+    key = bytes.fromhex(sys.stdin.readline().strip())
+    assert len(key) == 32
+    sys.stdin.close()
+    # Fixed TCP proxy test: challenge-response authenticates the local relay.
+    # The subsequent CONNECT is for one synthetic destination only.
+    with socket.create_connection(("198.18.11.2", 18081), timeout=3) as conn:
+        conn.settimeout(3)
+        with conn.makefile("rwb", buffering=0) as stream:
+            nonce = os.urandom(32)
+            stream.write(nonce.hex().encode() + b"\n")
+            challenge = bytes.fromhex(stream.readline(128).decode().strip())
+            assert len(challenge) == 32
+            stream.write(hmac.new(key, b"client:" + nonce + challenge, hashlib.sha256).hexdigest().encode() + b"\n")
+            expected = hmac.new(key, b"relay:" + nonce + challenge, hashlib.sha256).hexdigest().encode()
+            assert hmac.compare_digest(stream.readline(128).strip(), expected)
+            stream.write(b"CONNECT 198.18.100.2:18080 HTTP/1.1\r\nHost: 198.18.100.2:18080\r\n\r\n")
+            assert stream.readline(256) == b"HTTP/1.1 200 Connection Established\r\n"
+            assert stream.readline(256) == b"\r\n"
+            stream.write(b"roxiproxy-qa")
+            assert exact(stream, 8) == b"SELECTED"
+            # Keep the authenticated tunnel alive; EOF or invalid reply is fatal.
+            while True:
+                time.sleep(.2)
+                stream.write(b"roxiproxy-qa")
+                assert exact(stream, 8) == b"SELECTED"
+else:
+    while True:
+        time.sleep(1)

@@ -2,7 +2,7 @@
 use crate::contracts::BackendError;
 use std::{
     fs::{self, File},
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Write},
     os::unix::fs::MetadataExt,
     process::{Child, Command, Stdio},
     sync::mpsc,
@@ -19,6 +19,7 @@ pub struct OwnedNamespace {
     _net: File,
     _pid: File,
     _lease: File,
+    control: Option<std::process::ChildStdin>,
 }
 
 fn identity(path: &str) -> Result<(u64, u64), BackendError> {
@@ -60,6 +61,12 @@ fn terminated(pid: u32, expected: u64) -> Result<bool, BackendError> {
 
 impl OwnedNamespace {
     pub fn launch() -> Result<Self, BackendError> {
+        Self::launch_inner(false)
+    }
+    pub(crate) fn launch_relay() -> Result<Self, BackendError> {
+        Self::launch_inner(true)
+    }
+    fn launch_inner(relay: bool) -> Result<Self, BackendError> {
         let map = fs::read_to_string("/proc/self/uid_map").map_err(|_| BackendError)?;
         let fields: Vec<_> = map.split_whitespace().collect();
         if fields.len() != 3
@@ -109,12 +116,14 @@ impl OwnedNamespace {
                 "-c",
                 include_str!("owned_namespace_payload.py"),
             ])
+            .arg(if relay { "relay" } else { "idle" })
             .env_clear()
-            .stdin(Stdio::null())
+            .stdin(if relay { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .spawn()
             .map_err(|_| BackendError)?;
+        let control = wrapper.stdin.take();
         let result = (|| {
             let stdout = wrapper.stdout.take().ok_or(BackendError)?;
             let (tx, rx) = mpsc::sync_channel(1);
@@ -167,6 +176,7 @@ impl OwnedNamespace {
                 _net: net,
                 _pid: pid,
                 _lease: lease,
+                control,
             }),
             Err(error) => {
                 let _ = wrapper.kill();
@@ -174,6 +184,34 @@ impl OwnedNamespace {
                 Err(error)
             }
         }
+    }
+    pub(crate) fn send_relay_credentials(&mut self, line: &str) -> Result<(), BackendError> {
+        if line.len() != 65
+            || !line.ends_with('\n')
+            || !line[..64].bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err(BackendError);
+        }
+        let mut control = self.control.take().ok_or(BackendError)?;
+        control
+            .write_all(line.as_bytes())
+            .map_err(|_| BackendError)?;
+        Ok(())
+    }
+    pub(crate) fn verify_live(&mut self) -> Result<(), BackendError> {
+        if self.wrapper.try_wait().map_err(|_| BackendError)?.is_some()
+            || terminated(self.init_pid, self.init_start)?
+        {
+            return Err(BackendError);
+        }
+        let net = self._net.metadata().map_err(|_| BackendError)?;
+        let pid = self._pid.metadata().map_err(|_| BackendError)?;
+        if identity(&format!("/proc/{}/ns/net", self.init_pid))? != (net.dev(), net.ino())
+            || identity(&format!("/proc/{}/ns/pid", self.init_pid))? != (pid.dev(), pid.ino())
+        {
+            return Err(BackendError);
+        }
+        Ok(())
     }
     pub fn init_pid(&self) -> u32 {
         self.init_pid
