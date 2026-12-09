@@ -202,6 +202,34 @@ impl IsolatedBoundary {
         }
         Ok(())
     }
+    /// Emergency local disconnect does not rely on a responsive relay.
+    /// Refuse to touch a replacement link or namespace.
+    pub(crate) fn disconnect_local(&mut self) -> Result<(), BackendError> {
+        if identity(&self.app)? != identity(&open_ns(std::process::id(), "net")?)?
+            || identity(&self.user)? != identity(&open_ns(std::process::id(), "user")?)?
+        {
+            return Err(BackendError);
+        }
+        let raw = ip(&["-o", "link", "show"])?;
+        // A destroyed veth with only loopback left is already disconnected.
+        if raw.lines().count() == 1 && raw.lines().next().is_some_and(|l| l.contains(": lo:")) {
+            self.revoked = true;
+            return Ok(());
+        }
+        let link = link_snapshot(&raw, "qa_selected")?;
+        if (link.index, link.peer_index) != (self.app_link.index, self.app_link.peer_index) {
+            return Err(BackendError);
+        }
+        if link.up {
+            ip(&["link", "set", "dev", "qa_selected", "down"])?;
+        }
+        let observed = link_snapshot(&ip(&["-o", "link", "show"])?, "qa_selected")?;
+        if observed.up || (observed.index, observed.peer_index) != (link.index, link.peer_index) {
+            return Err(BackendError);
+        }
+        self.revoked = true;
+        Ok(())
+    }
     /// Physical disconnection is independent of nftables guard state.
     /// On failure never advertise a successful revoke.
     pub fn revoke(&mut self) -> Result<(), BackendError> {

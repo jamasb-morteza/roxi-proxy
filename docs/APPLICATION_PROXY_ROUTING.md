@@ -430,3 +430,40 @@ unexpected controller death and continuous enforcement remain unproven.
 No host network changes or public mutation endpoints. RP-06B.03I.02
 covers the production ownership/confinement gate; RP-06B.04 remains
 durable state and crash reconciliation.
+
+## RP-06B.03I.02 — supervised fixture lifecycle
+
+FixtureSupervisor verifies the private topology before spawning a fixed
+payload through setpriv, clears its environment, redirects standard
+descriptors, closes descriptors above stderr with close_range, checks
+all capability sets and no-new-privs, and installs a parent-death SIGKILL
+with a parent identity check. Readiness has a three-second bound.
+The supervisor polls the child and boundary; a failed observation kills
+and reaps the child, then verifies app-side disconnection without relying
+on a live relay. A destroyed veth is accepted only when loopback is the
+sole remaining link. Uncertain disconnection is an error rather than
+a successful revocation report.
+
+The actual private-network acceptance killed the supervisor with SIGKILL
+and observed managed-child termination; a second launch lost its relay
+and verified child termination and a removed/down veth. Ten dual-stack
+TCP/UDP probes were blocked and ten direct control probes succeeded.
+Workspace tests: 292 passed, zero failed, 11 ignored; fmt and Clippy pass.
+
+Reproduce from core with:
+```sh
+cargo build --offline --locked -p roxiproxy-network-helper --example supervised_boundary
+export ROXI_QA_PARENT_NET=$(readlink /proc/self/ns/net)
+export ROXI_QA_PARENT_USER=$(readlink /proc/self/ns/user)
+systemd-run --user --scope -p Delegate=yes unshare -Urn python3 scripts/qa_supervised_boundary.py target/debug/examples/supervised_boundary
+```
+
+Scope is a fixed sleeping fixture payload, not a production application
+launcher. The harness creates namespaces; the Rust supervisor does not
+yet own their creation or allocate exclusive leases. Parent-death
+termination covers the managed child, not arbitrary descendants. The
+private link may survive supervisor SIGKILL. Descriptor closure is
+implemented but inherited-socket injection and namespace-escape tests
+remain open. No authenticated upstream proxy, continuous fail-closed
+production supervision or public mutation IPC is enabled. Track the
+remaining launch/ownership gates under RP-06B.03I.02A.
