@@ -1,0 +1,59 @@
+import ctypes
+import os
+import time
+
+libc = ctypes.CDLL(None, use_errno=True)
+assert libc.close_range(3, 4294967295, 0) == 0
+status = open("/proc/self/status").read()
+for key in ("CapEff", "CapPrm", "CapBnd", "CapInh", "CapAmb"):
+    assert int(next(line.split()[1] for line in status.splitlines() if line.startswith(key + ":")), 16) == 0
+assert "NoNewPrivs:	1" in status
+assert os.getpid() == 1
+# A filter is inherited by all descendants. Reject namespace creation
+# and joins, including clone namespace flags and the clone3 entry point.
+import errno
+sec = ctypes.CDLL("libseccomp.so.2", use_errno=True)
+class ArgCmp(ctypes.Structure):
+    _fields_ = [("arg", ctypes.c_uint), ("op", ctypes.c_int),
+                ("datum_a", ctypes.c_uint64), ("datum_b", ctypes.c_uint64)]
+sec.seccomp_init.argtypes = [ctypes.c_uint32]
+sec.seccomp_init.restype = ctypes.c_void_p
+sec.seccomp_syscall_resolve_name.argtypes = [ctypes.c_char_p]
+sec.seccomp_syscall_resolve_name.restype = ctypes.c_int
+sec.seccomp_rule_add_array.argtypes = [ctypes.c_void_p, ctypes.c_uint32,
+                                      ctypes.c_int, ctypes.c_uint, ctypes.POINTER(ArgCmp)]
+sec.seccomp_load.argtypes = [ctypes.c_void_p]
+sec.seccomp_release.argtypes = [ctypes.c_void_p]
+ctx = sec.seccomp_init(0x7fff0000)
+assert ctx
+def deny(name, error, cmp=None):
+    nr = sec.seccomp_syscall_resolve_name(name.encode())
+    assert nr >= 0
+    assert sec.seccomp_rule_add_array(ctx, 0x00050000 | error, nr, int(cmp is not None),
+                                      ctypes.byref(cmp) if cmp is not None else None) == 0
+deny("unshare", errno.EPERM)
+deny("setns", errno.EPERM)
+deny("clone3", errno.ENOSYS)
+for flag in (0x80, 0x20000, 0x02000000, 0x04000000, 0x08000000,
+             0x10000000, 0x20000000, 0x40000000):
+    deny("clone", errno.EPERM, ArgCmp(0, 7, flag, flag))
+assert sec.seccomp_load(ctx) == 0
+sec.seccomp_release(ctx)
+assert libc.unshare(0x10000000) == -1 and ctypes.get_errno() == errno.EPERM
+assert libc.setns(-1, 0x40000000) == -1 and ctypes.get_errno() == errno.EPERM
+read_fd, write_fd = os.pipe()
+child = os.fork()
+if child == 0:
+    os.close(read_fd)
+    os.setsid()
+    assert libc.unshare(0x10000000) == -1 and ctypes.get_errno() == errno.EPERM
+    os.write(write_fd, b"1")
+    os.close(write_fd)
+    while True:
+        time.sleep(1)
+os.close(write_fd)
+assert os.read(read_fd, 1) == b"1"
+os.close(read_fd)
+print("CONFINED", flush=True)
+while True:
+    time.sleep(1)

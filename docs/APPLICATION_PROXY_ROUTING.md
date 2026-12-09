@@ -467,3 +467,43 @@ implemented but inherited-socket injection and namespace-escape tests
 remain open. No authenticated upstream proxy, continuous fail-closed
 production supervision or public mutation IPC is enabled. Track the
 remaining launch/ownership gates under RP-06B.03I.02A.
+
+## RP-06B.03I.02A — owned namespace and descendant teardown
+
+OwnedNamespace creates a private PID and network namespace via a fixed
+util-linux unshare launcher, keeps namespace descriptors and observed
+init identity, and serializes cooperating launches with an exclusive
+flock on the outer namespace. A trusted, fixed Python trampoline sets
+parent-death SIGKILL, checks its parent and closes all nonstandard
+descriptors before executing unshare. Namespace init drops capabilities,
+enables no-new-privs and installs libseccomp restrictions on unshare,
+setns, clone namespace flags and clone3. The fixed payload verifies
+namespace creation/join denial and creates a setsid descendant that
+inherits the restriction. Killing PID namespace init causes kernel
+teardown of its descendants. Explicit stop waits for observed init exit.
+
+Real isolated acceptance injected a connected TCP socket into the
+supervisor and verified its kernel socket identity was absent from
+the wrapper, namespace init and detached descendant. It verified private
+PID/net identities, seccomp status, competing lease refusal, termination
+of wrapper/init/descendant on explicit stop, supervisor SIGKILL and EOF,
+and acquisition of a subsequent lease. Workspace: 292 passed, zero
+failed, 11 ignored; formatting and Clippy pass.
+
+Reproduce from core with:
+```sh
+cargo build --offline --locked -p roxiproxy-network-helper --example owned_namespace
+export ROXI_QA_PARENT_NET=$(readlink /proc/self/ns/net)
+export ROXI_QA_PARENT_USER=$(readlink /proc/self/ns/user)
+systemd-run --user --scope -p Delegate=yes unshare -Urn python3 scripts/qa_owned_namespace.py target/debug/examples/owned_namespace
+```
+
+This remains a disposable fixed-payload fixture, not an arbitrary app
+sandbox. The Rust action embeds Python launch fixtures and depends on
+util-linux, Python and native libseccomp; a production-native launcher
+and compatibility review are still required. Namespace filters are not
+a general syscall or filesystem sandbox. The cooperative lease does
+not exclude noncooperating privileged actors. No real upstream traffic
+or authenticated relay was tested in this milestone, and the namespace
+lifecycle is not yet wired to IsolatedBoundary or production IPC.
+RP-06B.03I.02B tracks that integration. No host changes.
