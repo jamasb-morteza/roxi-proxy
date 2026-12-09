@@ -15,3 +15,6 @@ mod monitoring;
 pub(crate) use monitoring::MonitoringState;
 mod application_route;
 pub use application_route::ApplicationRoute;
+
+mod attested_transport_peer;
+pub use attested_transport_peer::AttestedTransportPeer;

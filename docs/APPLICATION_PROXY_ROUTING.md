@@ -603,3 +603,51 @@ fixture payload; arbitrary executable admission, production launch,
 authenticated cross-boundary descriptor handoff, continuous topology
 enforcement, real-provider deployment and durable recovery are not
 certified. No live proxy credentials or host network changes were made.
+
+## RP-06B.03I.02C.01 — owned namespace to reviewed native engine
+
+The fixed owned-bridge fixture starts in a mapped user namespace and
+creates its own private PID and network namespace. It receives one
+filesystem Unix socket path via a one-shot supervisor control pipe.
+The unprivileged daemon owns a private temporary socket directory,
+accepts the actual connecting process, and removes the listening
+endpoint before forwarding. It retains the existing profile repository
+security policy; the daemon is never run as mapped root.
+
+AttestedTransportPeer independently verifies SO_PEERCRED at the bridge,
+process start identity, pinned net/PID/user namespace descriptors,
+single-ID mapping when crossing a user namespace, the actual
+init-wrapper-supervisor-daemon parent chain, no capabilities,
+no-new-privs, seccomp filtering status and loopback-only device list.
+The stricter bridge revalidates before and after upstream admission and
+periodically during forwarding, with the existing review watcher and
+expiry unchanged. No downstream destination or direct fallback is
+accepted.
+
+The explicit ignored acceptance test runs the daemon as an ordinary
+user, launches a separate fixed helper with unshare, rejects a wrong
+supervisor PID, verifies the true peer credentials, performs the existing
+native-engine TLS probe, opens an HTTP CONNECT tunnel, exchanges an
+application marker and an echo acknowledgement from inside the owned
+namespace, changes the application revision and observes upstream
+closure. The owned supervisor is then stopped and reaped. Prior
+authenticated-relay and native-launch kernel regression scripts pass.
+
+Reproduce from core as the ordinary user:
+```sh
+cargo build --offline --locked -p roxiproxy-network-helper --example owned_bridge
+ROXI_QA_OWNED_BRIDGE_BIN="$PWD/target/debug/examples/owned_bridge" \
+  cargo test --offline --locked -p roxiproxy-daemon --lib \
+  owned_namespace_bridge_real_native_transport_revocation -- --ignored --nocapture
+```
+
+This proves a fixed fixture integration, not arbitrary desktop launch.
+The Python confinement payload remains in the fixture; the daemon's
+transport bridge is Rust and uses the existing NativeConnector.
+The filesystem Unix endpoint relies on a trusted launch owner and
+private directory; same-UID adversarial socket replacement or descriptor
+transfer is not solved by SO_PEERCRED. Seccomp status is an observation,
+not proof of an arbitrary filter's exact policy. Polling is not atomic
+continuous enforcement. Production owner authorization, full native
+launch, generalized destination/UDP support and durable recovery remain
+gated. No production mutation IPC or live network changes.

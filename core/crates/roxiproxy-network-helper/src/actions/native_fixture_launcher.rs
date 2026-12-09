@@ -32,7 +32,7 @@ pub(super) fn check_fixture_context() -> Result<(), BackendError> {
     Ok(())
 }
 
-pub(super) fn fixture_args(relay: bool) -> [&'static str; 16] {
+pub(super) fn fixture_args(mode: &'static str) -> [&'static str; 16] {
     [
         "--net",
         "--pid",
@@ -49,7 +49,7 @@ pub(super) fn fixture_args(relay: bool) -> [&'static str; 16] {
         "-I",
         "-c",
         include_str!("owned_namespace_payload.py"),
-        if relay { "relay" } else { "idle" },
+        mode,
     ]
 }
 
@@ -106,7 +106,7 @@ pub fn native_fixture_entry(expected_parent: u32) -> Result<(), BackendError> {
     }
     refuse_inherited_descriptors()?;
     let _error = Command::new("/usr/bin/unshare")
-        .args(fixture_args(false))
+        .args(fixture_args("idle"))
         .env_clear()
         .exec();
     Err(BackendError)

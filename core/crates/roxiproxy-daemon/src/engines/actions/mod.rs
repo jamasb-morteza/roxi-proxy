@@ -32,4 +32,6 @@ pub use manage_application_route::{
 };
 
 mod bridge_reviewed_transport;
-pub use bridge_reviewed_transport::{ExpectedTransportPeer, bridge_reviewed_transport};
+pub use bridge_reviewed_transport::{
+    ExpectedTransportPeer, bridge_owned_transport, bridge_reviewed_transport,
+};

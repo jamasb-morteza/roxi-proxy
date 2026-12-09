@@ -95,6 +95,22 @@ if sys.argv[1] == "relay":
                 time.sleep(.2)
                 stream.write(b"roxiproxy-qa")
                 assert exact(stream, 8) == b"SELECTED"
+elif sys.argv[1] == "bridge":
+    # The only intentional cross-boundary transport is this filesystem socket.
+    path = sys.stdin.readline().strip()
+    sys.stdin.close()
+    assert path.startswith("/") and len(path) <= 100
+    # A fresh private netns must have no direct interface or usable route.
+    assert [line.split(":")[0].strip() for line in open("/proc/net/dev").readlines()[2:]] == ["lo"]
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        conn.settimeout(3)
+        conn.connect(path)
+        with conn.makefile("rwb", buffering=0) as stream:
+            stream.write(b"hello")
+            assert exact(stream, 5) == b"hello"
+            stream.write(b"ack!!")
+            # Wait for revocation; never reconnect or fall back.
+            assert stream.read(1) == b""
 else:
     while True:
         time.sleep(1)

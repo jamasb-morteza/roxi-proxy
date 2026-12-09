@@ -61,16 +61,21 @@ fn terminated(pid: u32, expected: u64) -> Result<bool, BackendError> {
 
 impl OwnedNamespace {
     pub fn launch() -> Result<Self, BackendError> {
-        Self::launch_inner(false, false)
+        Self::launch_inner("idle", false)
     }
     pub(crate) fn launch_relay() -> Result<Self, BackendError> {
-        Self::launch_inner(true, false)
+        Self::launch_inner("relay", false)
     }
     /// Fixed example-only native trampoline. No arbitrary app or argv grant.
     pub fn launch_native_fixture() -> Result<Self, BackendError> {
-        Self::launch_inner(false, true)
+        Self::launch_inner("idle", true)
     }
-    fn launch_inner(relay: bool, native: bool) -> Result<Self, BackendError> {
+    /// Fixed fixture which connects from inside the owned namespace over
+    /// one filesystem Unix socket. No general application launch.
+    pub fn launch_bridge_fixture() -> Result<Self, BackendError> {
+        Self::launch_inner("bridge", false)
+    }
+    fn launch_inner(mode: &'static str, native: bool) -> Result<Self, BackendError> {
         super::native_fixture_launcher::check_fixture_context()?;
         // Exclusive cooperative launch lease on the outer network namespace
         // descriptor. No filesystem lock path or client-provided identifiers.
@@ -95,12 +100,16 @@ impl OwnedNamespace {
                 .args(["-I", "-c", include_str!("owned_namespace_launcher.py")])
                 .arg(std::process::id().to_string())
                 .arg("/usr/bin/unshare")
-                .args(super::native_fixture_launcher::fixture_args(relay))
+                .args(super::native_fixture_launcher::fixture_args(mode))
                 .env_clear();
             command
         };
         let mut wrapper = command
-            .stdin(if relay { Stdio::piped() } else { Stdio::null() })
+            .stdin(if mode != "idle" {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .spawn()
@@ -179,6 +188,16 @@ impl OwnedNamespace {
             .write_all(line.as_bytes())
             .map_err(|_| BackendError)?;
         Ok(())
+    }
+    /// One-shot control pipe; socket path is never accepted from external IPC.
+    pub fn connect_bridge_fixture(&mut self, path: &std::path::Path) -> Result<(), BackendError> {
+        self.verify_live()?;
+        let path = path.to_str().ok_or(BackendError)?;
+        if !path.starts_with('/') || path.len() > 100 || path.contains(['\n', '\r', '\0']) {
+            return Err(BackendError);
+        }
+        let mut control = self.control.take().ok_or(BackendError)?;
+        writeln!(control, "{path}").map_err(|_| BackendError)
     }
     pub(crate) fn verify_live(&mut self) -> Result<(), BackendError> {
         if self.wrapper.try_wait().map_err(|_| BackendError)?.is_some()
