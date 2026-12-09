@@ -58,7 +58,8 @@ if child == 0:
 os.close(write_fd)
 assert os.read(read_fd, 1) == b"1"
 os.close(read_fd)
-print("CONFINED", flush=True)
+if sys.argv[1] != "bridge":
+    print("CONFINED", flush=True)
 def exact(stream, size):
     data = bytearray()
     while len(data) < size:
@@ -96,21 +97,10 @@ if sys.argv[1] == "relay":
                 stream.write(b"roxiproxy-qa")
                 assert exact(stream, 8) == b"SELECTED"
 elif sys.argv[1] == "bridge":
-    # The only intentional cross-boundary transport is this filesystem socket.
-    path = sys.stdin.readline().strip()
-    sys.stdin.close()
-    assert path.startswith("/") and len(path) <= 100
-    # A fresh private netns must have no direct interface or usable route.
-    assert [line.split(":")[0].strip() for line in open("/proc/net/dev").readlines()[2:]] == ["lo"]
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
-        conn.settimeout(3)
-        conn.connect(path)
-        with conn.makefile("rwb", buffering=0) as stream:
-            stream.write(b"hello")
-            assert exact(stream, 5) == b"hello"
-            stream.write(b"ack!!")
-            # Wait for revocation; never reconnect or fall back.
-            assert stream.read(1) == b""
+    # Exec the trusted fixed Rust client after confinement is installed.
+    # It receives the endpoint and key only through the existing stdin pipe.
+    assert len(sys.argv) == 3 and os.path.isabs(sys.argv[2])
+    os.execv(sys.argv[2], [sys.argv[2], "--native-bridge-payload"])
 else:
     while True:
         time.sleep(1)

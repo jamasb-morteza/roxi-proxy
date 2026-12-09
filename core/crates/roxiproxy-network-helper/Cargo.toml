@@ -12,6 +12,9 @@ roxiproxy-ipc.workspace = true
 tokio.workspace = true
 rustix.workspace = true
 thiserror.workspace = true
+ring.workspace = true
+zeroize.workspace = true
+hex.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 tempfile.workspace = true

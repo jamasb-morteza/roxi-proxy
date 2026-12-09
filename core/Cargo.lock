@@ -613,12 +613,15 @@ dependencies = [
 name = "roxiproxy-network-helper"
 version = "0.1.0"
 dependencies = [
+ "hex",
+ "ring",
  "roxiproxy-ipc",
  "rustix",
  "serde_json",
  "tempfile",
  "thiserror",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]

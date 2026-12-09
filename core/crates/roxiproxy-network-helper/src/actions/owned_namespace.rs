@@ -104,6 +104,10 @@ impl OwnedNamespace {
                 .env_clear();
             command
         };
+        // Fixed internal executable, not an app path supplied by a caller.
+        if mode == "bridge" {
+            command.arg(std::env::current_exe().map_err(|_| BackendError)?);
+        }
         let mut wrapper = command
             .stdin(if mode != "idle" {
                 Stdio::piped()
@@ -190,14 +194,21 @@ impl OwnedNamespace {
         Ok(())
     }
     /// One-shot control pipe; socket path is never accepted from external IPC.
-    pub fn connect_bridge_fixture(&mut self, path: &std::path::Path) -> Result<(), BackendError> {
+    pub fn connect_bridge_fixture(
+        &mut self,
+        path: &std::path::Path,
+        secret: &str,
+    ) -> Result<(), BackendError> {
         self.verify_live()?;
         let path = path.to_str().ok_or(BackendError)?;
         if !path.starts_with('/') || path.len() > 100 || path.contains(['\n', '\r', '\0']) {
             return Err(BackendError);
         }
         let mut control = self.control.take().ok_or(BackendError)?;
-        writeln!(control, "{path}").map_err(|_| BackendError)
+        if secret.len() != 64 || !secret.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(BackendError);
+        }
+        writeln!(control, "{path}\n{secret}").map_err(|_| BackendError)
     }
     pub(crate) fn verify_live(&mut self) -> Result<(), BackendError> {
         if self.wrapper.try_wait().map_err(|_| BackendError)?.is_some()

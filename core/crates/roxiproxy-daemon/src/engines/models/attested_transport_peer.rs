@@ -17,6 +17,7 @@ pub struct AttestedTransportPeer {
     net: File,
     pid_namespace: File,
     user: File,
+    executable: File,
 }
 fn invalid() -> SupervisorError {
     SupervisorError::IdentityMismatch
@@ -87,6 +88,12 @@ impl AttestedTransportPeer {
         {
             return Err(invalid());
         }
+        let executable = File::open(format!("/proc/{pid}/exe")).map_err(|_| invalid())?;
+        let supervisor_exe =
+            File::open(format!("/proc/{supervisor}/exe")).map_err(|_| invalid())?;
+        if identity(&executable)? != identity(&supervisor_exe)? {
+            return Err(invalid());
+        }
         let peer = Self {
             pid,
             uid,
@@ -98,6 +105,7 @@ impl AttestedTransportPeer {
             net,
             pid_namespace,
             user,
+            executable,
         };
         peer.verify()?;
         Ok(peer)
@@ -126,6 +134,18 @@ impl AttestedTransportPeer {
             if identity(pinned)? != identity(&ns(self.pid, kind)?)? {
                 return Err(invalid());
             }
+        }
+        for pid in [self.pid, self.supervisor] {
+            if identity(&self.executable)?
+                != identity(&File::open(format!("/proc/{pid}/exe")).map_err(|_| invalid())?)?
+            {
+                return Err(invalid());
+            }
+        }
+        if identity(&ns(self.wrapper, "net")?)? != identity(&self.net)?
+            || identity(&ns(self.supervisor, "user")?)? != identity(&self.user)?
+        {
+            return Err(invalid());
         }
         let status =
             fs::read_to_string(format!("/proc/{}/status", self.pid)).map_err(|_| invalid())?;

@@ -18,3 +18,6 @@ pub use application_route::ApplicationRoute;
 
 mod attested_transport_peer;
 pub use attested_transport_peer::AttestedTransportPeer;
+
+mod owned_transport_session;
+pub use owned_transport_session::OwnedTransportSession;

@@ -1134,17 +1134,22 @@ async fn reviewed_transport_bridge_refuses_peer_and_consent_before_proxy_connect
 #[tokio::test]
 #[ignore = "requires explicit owned-bridge QA binary and unprivileged user namespaces"]
 async fn owned_namespace_bridge_real_native_transport_revocation() {
+    for mode in ["revision", "supervisor", "cancel"] {
+        owned_namespace_session_case(mode).await;
+    }
+}
+
+async fn owned_namespace_session_case(mode: &str) {
     use crate::engines::{
-        actions::{bridge_owned_transport, observe_application_route, open_application_route},
-        models::{ApplicationRoute, AttestedTransportPeer},
+        actions::{observe_application_route, open_application_route},
+        models::{ApplicationRoute, OwnedTransportSession},
     };
     use std::process::Stdio;
-    use tokio::io::{AsyncBufReadExt, BufReader};
     // Run daemon as the ordinary user, not root. Only the fixed launcher
     // enters a mapped user/net namespace. The daemon's private store policy
     // is unchanged. This path is explicit QA-only, not a production option.
     let binary = std::env::var("ROXI_QA_OWNED_BRIDGE_BIN").expect("QA fixture binary");
-    let mut owned = tokio::process::Command::new("/usr/bin/unshare")
+    let owned = tokio::process::Command::new("/usr/bin/unshare")
         .args(["-Urn", &binary])
         .env(
             "ROXI_QA_PARENT_NET",
@@ -1160,21 +1165,8 @@ async fn owned_namespace_bridge_real_native_transport_revocation() {
         .kill_on_drop(true)
         .spawn()
         .unwrap();
-    let mut control = owned.stdin.take().unwrap();
-    let mut lines = BufReader::new(owned.stdout.take().unwrap()).lines();
-    let ready = timeout(WAIT, lines.next_line())
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
-    let pid: u32 = ready.strip_prefix("READY ").unwrap().parse().unwrap();
-    let uid = rustix::process::geteuid().as_raw();
     let supervisor_pid = owned.id().unwrap();
-    assert!(AttestedTransportPeer::capture(pid, uid, std::process::id()).is_err());
-    let peer = AttestedTransportPeer::capture(pid, uid, supervisor_pid).unwrap();
-    let transport_dir = tempfile::tempdir().unwrap();
-    let socket_path = transport_dir.path().join("transport.sock");
-    let listener = tokio::net::UnixListener::bind(&socket_path).unwrap();
+    let owner = OwnedTransportSession::new(owned);
     let tls = TlsFixture::new();
     let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let destination = target.local_addr().unwrap();
@@ -1275,47 +1267,77 @@ async fn owned_namespace_bridge_real_native_transport_revocation() {
         open_application_route(&mut route, false).await,
         Err(SupervisorError::ConsentRequired)
     ));
-    control
-        .write_all(format!("{}\n", socket_path.display()).as_bytes())
-        .await
-        .unwrap();
-    let (downstream, _) = timeout(WAIT, listener.accept()).await.unwrap().unwrap();
-    assert_eq!(downstream.peer_cred().unwrap().pid(), Some(pid as i32));
-    drop(listener);
-    std::fs::remove_file(&socket_path).unwrap();
     let owned_session = route.session.clone();
-    let bridge = tokio::spawn(bridge_owned_transport(route, downstream, peer, true));
-    timeout(WAIT, ack_rx).await.unwrap().unwrap();
-    // Change the stored application revision while the real relay is open.
-    // No caller reconciliation is needed to revoke the live relay.
-    {
-        let mut store =
-            roxiproxy_core::providers::repositories::SqliteProfiles::open(fixture.paths.data_dir())
-                .unwrap();
-        let app =
-            roxiproxy_core::providers::models::ApplicationId::parse(&fixture.input.application_id)
-                .unwrap();
-        store
-            .rename_application(&app, 2, "Changed while connected")
+    let mut bridge = tokio::spawn(owner.run(route, true));
+    tokio::select! {
+        result = &mut bridge => panic!("bridge exited before ACK: {result:?}"),
+        result = timeout(WAIT, ack_rx) => {result.unwrap().unwrap();}
+    }
+    // The actual child/wrapper identities are observed independently.
+    fn child_of(pid: u32) -> u32 {
+        let raw = std::fs::read_to_string(format!("/proc/{pid}/task/{pid}/children")).unwrap();
+        let ids: Vec<_> = raw.split_whitespace().collect();
+        assert_eq!(ids.len(), 1);
+        ids[0].parse().unwrap()
+    }
+    let wrapper = child_of(supervisor_pid);
+    let init = child_of(wrapper);
+    let descendant = child_of(init);
+    match mode {
+        "revision" => {
+            let mut store = roxiproxy_core::providers::repositories::SqliteProfiles::open(
+                fixture.paths.data_dir(),
+            )
             .unwrap();
+            let app = roxiproxy_core::providers::models::ApplicationId::parse(
+                &fixture.input.application_id,
+            )
+            .unwrap();
+            store
+                .rename_application(&app, 2, "Changed while connected")
+                .unwrap();
+        }
+        "supervisor" => {
+            rustix::process::kill_process(
+                rustix::process::Pid::from_raw(supervisor_pid as i32).unwrap(),
+                rustix::process::Signal::KILL,
+            )
+            .unwrap();
+        }
+        "cancel" => bridge.abort(),
+        _ => unreachable!(),
+    }
+    let finished = timeout(WAIT, bridge).await.unwrap();
+    if mode == "cancel" {
+        assert!(finished.unwrap_err().is_cancelled());
+    } else {
+        let _ = finished.unwrap();
     }
     timeout(WAIT, async {
-        while owned_session.snapshot().listener_observed {
+        loop {
+            let dead = |pid: u32| match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+                Ok(raw) => raw
+                    .rsplit_once(')')
+                    .unwrap()
+                    .1
+                    .split_whitespace()
+                    .next()
+                    .is_some_and(|s| s == "Z" || s == "X"),
+                Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+            };
+            if [supervisor_pid, wrapper, init, descendant]
+                .into_iter()
+                .all(dead)
+                && !owned_session.snapshot().listener_observed
+            {
+                break;
+            }
             sleep(Duration::from_millis(10)).await;
         }
     })
     .await
     .unwrap();
-    let _ = timeout(WAIT, bridge).await.unwrap().unwrap();
-    control.write_all(b"quit\n").await.unwrap();
-    drop(control);
-    assert!(
-        timeout(WAIT, owned.wait())
-            .await
-            .unwrap()
-            .unwrap()
-            .success()
-    );
+    eprintln!("PASS: owned transport {mode}, upstream and process tree closed");
     timeout(WAIT, target_task).await.unwrap().unwrap();
     timeout(WAIT, proxy_task).await.unwrap().unwrap();
     assert!(!fixture.sentinel.exists());

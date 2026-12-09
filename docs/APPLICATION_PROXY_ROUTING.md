@@ -651,3 +651,55 @@ not proof of an arbitrary filter's exact policy. Polling is not atomic
 continuous enforcement. Production owner authorization, full native
 launch, generalized destination/UDP support and durable recovery remain
 gated. No production mutation IPC or live network changes.
+
+## RP-06B.03I.02C.02 — authenticated owned transport session
+
+OwnedTransportSession takes ownership of a trusted, already launched
+fixture supervisor, prepares a private temporary Unix endpoint with
+mode 0600, bounds readiness/handshake, and accepts only one connection
+whose kernel UID/PID matches an independently observed namespace
+init and its actual wrapper/supervisor chain. The listening endpoint
+is removed before authentication. A fresh 32-byte secret is sent via
+the one-shot control pipes, not command arguments or environment.
+Separate client/server nonces and role-bound HMAC-SHA256 proofs are
+verified before upstream admission. The daemon uses Zeroizing for
+the secret and its encoded delivery. Wrong and replayed proofs fail.
+
+The confined fixed bridge client now executes as Rust after the
+existing Python/libseccomp confinement bootstrap. The daemon pins its
+executable and checks that it is the same inode as the trusted fixture
+supervisor, in addition to existing process/namespace attestation.
+The native client checks PID 1, capability sets, NNP, seccomp and
+loopback-only devices. It never selects an upstream destination.
+
+The session owner retains the supervisor control pipe independently
+of Tokio Child::wait (which otherwise closes stdin), owns the bridge
+future, kills/reaps the supervisor on completion/error, and initiates
+termination on future cancellation. The parent-death/PID namespace
+chain terminates descendants. Real acceptance runs the exact reviewed
+TLS observation and HTTP CONNECT exchange three times: revision
+change, supervisor SIGKILL, and task abort. In each case the upstream
+closes and the observed supervisor, wrapper, init and detached
+descendant terminate. The previous authenticated relay and native
+launcher acceptance scripts also pass.
+
+Reproduce as the ordinary user from core:
+```sh
+cargo build --offline --locked -p roxiproxy-network-helper --example owned_bridge
+ROXI_QA_OWNED_BRIDGE_BIN="$PWD/target/debug/examples/owned_bridge" \
+  cargo test --offline --locked -p roxiproxy-daemon --lib \
+  owned_namespace_bridge_real_native_transport_revocation -- --ignored --nocapture
+```
+
+Limits: this is a fixed Rust acceptance client, not a production
+desktop executable launcher. Python/libseccomp confinement bootstrap
+and trusted example executable remain. SO_PEERCRED and handshake
+authenticate admission, not each subsequent writer or a transferred
+descriptor. Same-UID hostile filesystem/IPC access and exact syscall
+policy enforcement remain production gates. Cancellation initiates
+asynchronous termination; normal/error returns reap the supervisor,
+but persistent crash reconciliation is not yet implemented.
+The fixture secret handshake does not encrypt payload bytes.
+No production mutation IPC, live proxy credentials, or host network
+changes. Production launch authorization remains RP-06B.03I.02C.03;
+durable ownership journal and restart reconciliation are RP-06B.04.
