@@ -390,3 +390,43 @@ guard and recreating it; continuous containment during that interval is
 not established. Same-value route replacement is not distinguishable.
 Production ownership/isolation remains a P0 gate (RP-06B.03I.01), and
 host routing and public mutation IPC stay disabled.
+
+## RP-06B.03I.01 — independent topology containment
+
+A separate disposable app and relay network namespace share only a
+private veth link. The direct control peer is in a different topology.
+IsolatedBoundary captures namespace descriptors, revalidates relay PID
+start time, user namespace and interface indices, and checks the expected
+veth links and absence of default routes. Shared/direct topology,
+unexpected interfaces and default routes are refused. Revocation brings
+the private app interface down and verifies the resulting state.
+Repeated revocation is idempotent.
+
+The isolated acceptance script used clients with all capabilities
+dropped and no-new-privs. It verified selected traffic with a guard and
+again after removing the entire nftables table; physical revocation
+blocked subsequent traffic while the firewall was still absent. A
+capability-dropped client could not restore the link. Direct controls
+continued to work. Sixty transport probes: 20 direct, 20 selected,
+20 blocked. Packet captures recorded exactly 12 outgoing UDP packets
+and 8 TCP SYNs per path; no extra direct packets were observed. Workspace:
+292 passed, zero failed, 11 ignored; fmt and Clippy passed.
+
+Reproduce from core with:
+```sh
+cargo build --offline --locked -p roxiproxy-network-helper --example isolated_boundary
+export ROXI_QA_PARENT_NET=$(readlink /proc/self/ns/net)
+export ROXI_QA_PARENT_USER=$(readlink /proc/self/ns/user)
+systemd-run --user --scope -p Delegate=yes unshare -Urn python3 scripts/qa_isolated_boundary.py target/debug/examples/isolated_boundary
+```
+
+This is fixed-topology kernel evidence, not production admission. The
+fixture uses synthetic echo peers and command-based revalidation, not
+a production proxy, arbitrary destinations or an exclusive supervisor.
+Reciprocal interface indices are not a general proof of cross-namespace
+peer ownership. A privileged host writer can still change topology;
+inherited sockets, namespace escape, connected upstream authentication,
+unexpected controller death and continuous enforcement remain unproven.
+No host network changes or public mutation endpoints. RP-06B.03I.02
+covers the production ownership/confinement gate; RP-06B.04 remains
+durable state and crash reconciliation.
