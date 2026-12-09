@@ -1342,3 +1342,26 @@ async fn owned_namespace_session_case(mode: &str) {
     timeout(WAIT, proxy_task).await.unwrap().unwrap();
     assert!(!fixture.sentinel.exists());
 }
+
+#[tokio::test]
+async fn reviewed_executable_pin_requires_consent_and_current_review() {
+    use roxiproxy_core::providers::actions::pin_reviewed_executable;
+    let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let fixture = AppRouteFixture::new(proxy.local_addr().unwrap(), 443);
+    let review = fixture.review();
+    assert!(pin_reviewed_executable(&fixture.paths, &fixture.input, &review, false).is_err());
+    let pinned = pin_reviewed_executable(&fixture.paths, &fixture.input, &review, true).unwrap();
+    pinned.verify().unwrap();
+    // The reviewed desktop app is touch, not the running test process.
+    assert!(pinned.matches_process_image(std::process::id()).is_err());
+    let mut raw = std::fs::read(&fixture.desktop).unwrap();
+    raw.extend_from_slice(b"\n# stale launch review\n");
+    std::fs::write(&fixture.desktop, raw).unwrap();
+    assert!(pin_reviewed_executable(&fixture.paths, &fixture.input, &review, true).is_err());
+    assert!(!fixture.sentinel.exists());
+    assert!(
+        timeout(Duration::from_millis(50), proxy.accept())
+            .await
+            .is_err()
+    );
+}

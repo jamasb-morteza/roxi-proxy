@@ -40,6 +40,40 @@ pub fn native_bridge_payload() -> Result<(), BackendError> {
     {
         return Err(BackendError);
     }
+    // Actual syscall denial: even an otherwise usable socket family
+    // must not be available in this confined client.
+    if std::net::UdpSocket::bind("127.0.0.1:0")
+        .err()
+        .and_then(|e| e.raw_os_error())
+        != Some(1)
+        || UnixStream::pair().err().and_then(|e| e.raw_os_error()) != Some(1)
+    {
+        return Err(BackendError);
+    }
+    if std::os::unix::net::UnixDatagram::unbound()
+        .err()
+        .and_then(|e| e.raw_os_error())
+        != Some(1)
+    {
+        return Err(BackendError);
+    }
+    let exe = std::env::current_exe().map_err(|_| BackendError)?;
+    let mut child = std::process::Command::new(exe)
+        .arg("--native-bridge-descendant")
+        .env_clear()
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|_| BackendError)?;
+    let mut ready = String::new();
+    std::io::BufReader::new(child.stdout.take().ok_or(BackendError)?)
+        .read_line(&mut ready)
+        .map_err(|_| BackendError)?;
+    if ready.trim() != "DETACHED" {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(BackendError);
+    }
     println!("CONFINED");
     io::stdout().flush().map_err(|_| BackendError)?;
     let mut input = io::stdin().lock();
@@ -51,6 +85,40 @@ pub fn native_bridge_payload() -> Result<(), BackendError> {
         return Err(BackendError);
     }
     let mut conn = UnixStream::connect(path).map_err(|_| BackendError)?;
+    // Verify the kernel refuses ancillary-data transfer on the real
+    // connected socket, without sending any unexpected payload bytes.
+    use rustix::net::{
+        RecvAncillaryBuffer, RecvFlags, SendAncillaryBuffer, SendAncillaryMessage, SendFlags,
+        recvmsg, sendmsg,
+    };
+    use std::{
+        io::{IoSlice, IoSliceMut},
+        mem::MaybeUninit,
+        os::fd::AsFd,
+    };
+    let mut storage = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+    let mut send = SendAncillaryBuffer::new(&mut storage);
+    let fds = [conn.as_fd()];
+    if !send.push(SendAncillaryMessage::ScmRights(&fds))
+        || sendmsg(&conn, &[IoSlice::new(b"x")], &mut send, SendFlags::empty()).err()
+            != Some(rustix::io::Errno::PERM)
+    {
+        return Err(BackendError);
+    }
+    let mut storage = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+    let mut recv = RecvAncillaryBuffer::new(&mut storage);
+    let mut data = [0u8; 1];
+    if recvmsg(
+        &conn,
+        &mut [IoSliceMut::new(&mut data)],
+        &mut recv,
+        RecvFlags::DONTWAIT,
+    )
+    .err()
+        != Some(rustix::io::Errno::PERM)
+    {
+        return Err(BackendError);
+    }
     conn.set_read_timeout(Some(Duration::from_secs(5)))
         .map_err(|_| BackendError)?;
     conn.set_write_timeout(Some(Duration::from_secs(5)))
@@ -85,6 +153,8 @@ pub fn native_bridge_payload() -> Result<(), BackendError> {
     if conn.read(&mut end).map_err(|_| BackendError)? != 0 {
         return Err(BackendError);
     }
+    child.kill().map_err(|_| BackendError)?;
+    child.wait().map_err(|_| BackendError)?;
     Ok(())
 }
 fn read_line(input: &mut impl BufRead, max: usize) -> Result<String, BackendError> {
@@ -101,4 +171,16 @@ fn read_line(input: &mut impl BufRead, max: usize) -> Result<String, BackendErro
         bytes.push(b[0]);
     }
     String::from_utf8(bytes).map_err(|_| BackendError)
+}
+
+pub fn native_bridge_descendant() -> Result<(), BackendError> {
+    rustix::process::setsid().map_err(|_| BackendError)?;
+    if UnixStream::pair().err().and_then(|e| e.raw_os_error()) != Some(1) {
+        return Err(BackendError);
+    }
+    println!("DETACHED");
+    io::stdout().flush().map_err(|_| BackendError)?;
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
+    }
 }

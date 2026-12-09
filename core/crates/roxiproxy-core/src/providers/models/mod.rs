@@ -37,3 +37,8 @@ pub use application::{
 mod application_preflight;
 #[cfg(target_os = "linux")]
 pub(crate) use application_preflight::ApplicationPreflightSnapshot;
+
+#[cfg(target_os = "linux")]
+mod reviewed_executable;
+#[cfg(target_os = "linux")]
+pub use reviewed_executable::ReviewedExecutable;

@@ -55,7 +55,7 @@ pub(super) fn fixture_args(mode: &'static str) -> [&'static str; 16] {
 
 /// Only call at process entry, before starting any threads. The directory
 /// iterator's descriptor is closed before checking whether any FD remains.
-fn refuse_inherited_descriptors() -> Result<(), BackendError> {
+pub(super) fn refuse_inherited_descriptors() -> Result<(), BackendError> {
     let paths = fs::read_dir("/proc/self/fd")
         .map_err(|_| BackendError)?
         .map(|entry| entry.map(|e| e.path()).map_err(|_| BackendError))
@@ -91,6 +91,15 @@ fn refuse_inherited_descriptors() -> Result<(), BackendError> {
 }
 
 pub fn native_fixture_entry(expected_parent: u32) -> Result<(), BackendError> {
+    prepare_native_entry(expected_parent)?;
+    let _error = Command::new("/usr/bin/unshare")
+        .args(fixture_args("idle"))
+        .env_clear()
+        .exec();
+    Err(BackendError)
+}
+
+pub(super) fn prepare_native_entry(expected_parent: u32) -> Result<(), BackendError> {
     check_fixture_context().inspect_err(|_| {
         eprintln!("native fixture context refused");
     })?;
@@ -105,9 +114,5 @@ pub fn native_fixture_entry(expected_parent: u32) -> Result<(), BackendError> {
         return Err(BackendError);
     }
     refuse_inherited_descriptors()?;
-    let _error = Command::new("/usr/bin/unshare")
-        .args(fixture_args("idle"))
-        .env_clear()
-        .exec();
-    Err(BackendError)
+    Ok(())
 }

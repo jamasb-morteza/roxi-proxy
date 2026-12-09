@@ -87,3 +87,8 @@ mod preview_application_preflight;
 pub use preview_application_preflight::{
     application_preflight_apps, preview_application_preflight,
 };
+
+#[cfg(target_os = "linux")]
+mod pin_reviewed_executable;
+#[cfg(target_os = "linux")]
+pub use pin_reviewed_executable::pin_reviewed_executable;

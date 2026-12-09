@@ -8,6 +8,19 @@ fn main() {
             .expect("confined native payload");
         return;
     }
+    if args.first().is_some_and(|a| a == "--native-bridge-launch") {
+        assert_eq!(args.len(), 3);
+        roxiproxy_network_helper::actions::native_bridge_entry(
+            args[1].parse().unwrap(),
+            std::path::Path::new(&args[2]),
+        )
+        .expect("native confinement entry");
+        return;
+    }
+    if args == ["--native-bridge-descendant"] {
+        roxiproxy_network_helper::actions::native_bridge_descendant().expect("confined descendant");
+        return;
+    }
     assert!(args.is_empty());
     let mut owned = OwnedNamespace::launch_bridge_fixture().expect("owned bridge fixture");
     println!("READY {}", owned.init_pid());

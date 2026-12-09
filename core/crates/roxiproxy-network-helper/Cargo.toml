@@ -10,12 +10,12 @@ workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 roxiproxy-ipc.workspace = true
 tokio.workspace = true
-rustix.workspace = true
+rustix = { workspace = true, features = ["net"] }
 thiserror.workspace = true
 ring.workspace = true
 zeroize.workspace = true
 hex.workspace = true
+tempfile.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-tempfile.workspace = true
 serde_json.workspace = true

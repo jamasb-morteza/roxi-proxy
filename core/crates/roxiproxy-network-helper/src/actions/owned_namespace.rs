@@ -73,7 +73,7 @@ impl OwnedNamespace {
     /// Fixed fixture which connects from inside the owned namespace over
     /// one filesystem Unix socket. No general application launch.
     pub fn launch_bridge_fixture() -> Result<Self, BackendError> {
-        Self::launch_inner("bridge", false)
+        Self::launch_inner("bridge", true)
     }
     fn launch_inner(mode: &'static str, native: bool) -> Result<Self, BackendError> {
         super::native_fixture_launcher::check_fixture_context()?;
@@ -87,7 +87,11 @@ impl OwnedNamespace {
         let mut command = if native {
             let mut command = Command::new(std::env::current_exe().map_err(|_| BackendError)?);
             command
-                .arg("--native-fixture-launch")
+                .arg(if mode == "bridge" {
+                    "--native-bridge-launch"
+                } else {
+                    "--native-fixture-launch"
+                })
                 .arg(std::process::id().to_string());
             command.env_clear();
             for kind in ["ROXI_QA_PARENT_NET", "ROXI_QA_PARENT_USER"] {
@@ -104,10 +108,15 @@ impl OwnedNamespace {
                 .env_clear();
             command
         };
-        // Fixed internal executable, not an app path supplied by a caller.
-        if mode == "bridge" {
-            command.arg(std::env::current_exe().map_err(|_| BackendError)?);
-        }
+        // The filter is written by the supervisor into its own private directory,
+        // held until the child reports confined readiness. No caller filter path.
+        let filter = if mode == "bridge" {
+            let filter = super::native_confinement::create_filter()?;
+            command.arg(filter.path());
+            Some(filter)
+        } else {
+            None
+        };
         let mut wrapper = command
             .stdin(if mode != "idle" {
                 Stdio::piped()
@@ -163,6 +172,7 @@ impl OwnedNamespace {
             }
             Ok((init_pid, init_start, net, pid))
         })();
+        drop(filter);
         match result {
             Ok((init_pid, init_start, net, pid)) => Ok(Self {
                 wrapper,

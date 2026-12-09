@@ -703,3 +703,50 @@ The fixture secret handshake does not encrypt payload bytes.
 No production mutation IPC, live proxy credentials, or host network
 changes. Production launch authorization remains RP-06B.03I.02C.03;
 durable ownership journal and restart reconciliation are RP-06B.04.
+
+## RP-06B.03I.02C.03 — native confinement and reviewed executable precondition
+
+The integrated owned bridge now uses a Rust trampoline and Rust client
+without executing the Python bootstrap. The supervisor generates a
+fixed x86_64 classic BPF filter, stores it in a private temporary
+directory, and retains it through confined readiness. The launcher
+checks the filter bytes, mapped fixture context, parent-death signal
+and inherited descriptor refusal. util-linux unshare/setpriv create
+the PID/network namespace, drop capabilities, set no-new-privs, load
+seccomp and exec the fixed Rust client. Other architectures fail
+closed. The old idle/relay fixture paths are unchanged.
+
+The filter rejects unexpected syscall architecture/x32, namespace
+joins/creation, clone namespace flags, SCM_RIGHTS-capable message
+syscalls, pidfd_getfd, process memory/tracing and selected alternate
+async syscall paths. It allows AF_UNIX SOCK_STREAM client sockets
+only and rejects socketpair and listening socket operations. The
+native client verifies EPERM for IPv4 UDP socket creation, Unix
+datagram/socketpair creation and actual sendmsg with SCM_RIGHTS and
+recvmsg on the connected Unix socket. A native setsid descendant
+inherits the filter. The real authenticated transport test verifies
+revision change, supervisor SIGKILL and task cancellation close the
+upstream and terminate the observed process tree.
+
+pin_reviewed_executable requires explicit consent and an unchanged
+preflight review before and after capture. A non-cloneable descriptor
+pins the discovered ELF executable, and checks pathname and inode
+metadata. Symlinks, scripts, special files, unrelated ownership,
+set-ID or group/other-writable modes are refused. Observed process
+image must match the pinned stamp. Tests cover stale review,
+missing consent, replacement, unsafe modes, script, symlink and
+different process image. This action never executes a desktop file
+or creates a connection.
+
+This milestone is PARTIAL for production execution. The filter is
+a fixed-client denylist, not a complete sandbox. Unix stream connect
+paths, other host filesystem/local IPC mechanisms and same-UID
+adversarial mutation are not confined; pathname check/use and
+in-place executable changes remain outside its guarantee. The
+reviewed executable pin is a precondition, not an authorization
+receipt, and is not yet bound to arbitrary-app exec. Existing
+util-linux tools are dependencies; no generic app compatibility
+claim. No production mutation IPC, live provider credentials or
+host network changes. Proceed to RP-06B.04 durable ownership journal
+and restart recovery while retaining these P0 production gates for
+RP-06B.05 integration.
