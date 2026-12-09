@@ -293,3 +293,46 @@ dependency upgrades. Generation high-water marks are in-memory only;
 durable restart recovery, independent owner-loss detection and real
 authorization remain open. The next step is RP-06B.03: disposable Linux
 kernel backend and actual resource ownership/collision and packet tests.
+
+## RP-06B.03 — actual disposable Linux kernel adapter
+
+LinuxFixtureBackend implements RouteBackend through fixed absolute ip/nft
+executables and typed internal operations. It requires a mapped non-root
+user namespace, different parent user/net namespace evidence, a delegated
+run scope, fixed synthetic interfaces and an observed cgroup device/inode.
+The observed owner is the fixture controller, not an independently
+authenticated production application. The backend is not exposed by IPC.
+
+Setup uses exclusive nft table creation, preflights fixed table 142,
+mark 42 and priority 1042, establishes a blocking guard first, adds
+dual-stack unreachable defaults, selected routes and policy rules, then
+atomically activates classification and egress validation. Withdrawal
+blocks first, removes owned classifiers and recorded route operations in
+reverse order, and retains the guard until cgroup.events is unpopulated.
+
+Reproduce from core:
+```sh
+cargo build --offline --locked -p roxiproxy-network-helper --example kernel_fixture
+export ROXI_QA_PARENT_NET=$(readlink /proc/self/ns/net)
+export ROXI_QA_PARENT_USER=$(readlink /proc/self/ns/user)
+systemd-run --user --scope -p Delegate=yes unshare -Urn python3 scripts/qa_kernel_backend.py target/debug/examples/kernel_fixture
+```
+
+Actual run exited zero: 10 selected and 20 direct controls, 10 blocked
+after revocation, plus 10 blocked after a real partial installation
+failure (selected interface renamed). Capture for the first 40 probes
+recorded exactly 12 UDP and 8 TCP SYN on direct and 6 UDP and 4 SYN on
+selected. A preexisting conflicting nft table and an unrelated table
+were preserved. Release refused with a populated scope; after draining,
+owned tables and rules were removed. The rollback test verified route
+and rule cleanup but did not separately capture its 10 blocked probes.
+
+Limitations: fixed one-route topology, no actual proxy engine, no DNS/QUIC
+protocol proof, no independent production authorization, no concurrent
+external mutation guarantees, no durable ownership or crash reconciliation.
+Resource names and recorded undo commands alone cannot prove ownership
+after external deletion/replacement; missing routes can prevent cleanup.
+The parent namespace environment evidence is a fixture check, not a
+production security boundary. Production routing and IPC mutations remain
+disabled. Next RP-06B.03H: strengthen resource identity, collision and
+idempotent recovery tests before durable recovery and service deployment.
