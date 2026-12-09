@@ -13,6 +13,8 @@ use std::{
 
 pub struct LinuxFixtureBackend {
     scope: PathBuf,
+    attestation: super::scope_attestation::ScopeAttestation,
+    _lease: fs::File,
     owner: RouteOwner,
     namespace: (u64, u64),
     user_namespace: (u64, u64),
@@ -144,8 +146,17 @@ impl LinuxFixtureBackend {
             scope_device: m.dev(),
             scope_inode: m.ino(),
         };
+        let attestation = super::scope_attestation::ScopeAttestation::capture(&scope, owner)?;
+        // Kernel flock on the pinned scope directory serializes cooperating
+        // controllers. No lock file is created in cgroupfs.
+        let lease = fs::File::open(&scope).map_err(|_| BackendError)?;
+        rustix::fs::flock(&lease, rustix::fs::FlockOperation::NonBlockingLockExclusive)
+            .map_err(|_| BackendError)?;
+        attestation.verify()?;
         Ok(Self {
             scope,
+            attestation,
+            _lease: lease,
             owner,
             namespace: identity("/proc/self/ns/net")?,
             user_namespace: identity("/proc/self/ns/user")?,
@@ -161,6 +172,11 @@ impl LinuxFixtureBackend {
         self.owner
     }
     fn check(&self, s: &RouteSpec) -> Result<(), BackendError> {
+        self.attestation.verify()?;
+        let lease = self._lease.metadata().map_err(|_| BackendError)?;
+        if (lease.dev(), lease.ino()) != (self.owner.scope_device, self.owner.scope_inode) {
+            return Err(BackendError);
+        }
         let m = fs::symlink_metadata(&self.scope).map_err(|_| BackendError)?;
         if s.owner != self.owner
             || !m.is_dir()
@@ -257,6 +273,9 @@ impl LinuxFixtureBackend {
         let mut undo: Vec<String> = args.iter().map(|s| s.to_string()).collect();
         undo[2] = "del".into();
         let before = Self::ip_records(&undo)?;
+        if args[1] == "rule" && before.iter().any(|line| line.starts_with("1042:")) {
+            return Err(BackendError);
+        }
         ip(args)?;
         let after = match Self::ip_records(&undo) {
             Ok(records) => records,
@@ -352,6 +371,17 @@ add rule inet roxiqa_kernel guard {m} counter drop
         if !self.verify_table("inet")? {
             return Err(BackendError);
         }
+        for (args, expected) in &self.installed {
+            let records = Self::ip_records(args)?;
+            if records.iter().filter(|line| *line == expected).count() != 1
+                || (args[1] == "rule"
+                    && records
+                        .iter()
+                        .any(|line| line.starts_with("1042:") && line != expected))
+            {
+                return Err(BackendError);
+            }
+        }
         let m = self.matcher()?;
         batch(&format!(
             "create table ip roxiqa_kernel
@@ -400,9 +430,10 @@ add rule inet roxiqa_kernel guard {m} meta mark != 42 counter drop
             // A missing exact record is not permission to delete another.
             // If it exists multiple times, ownership is ambiguous.
             let count = records.iter().filter(|line| *line == expected).count();
-            if count == 0
-                && args[1] == "rule"
-                && records.iter().any(|line| line.starts_with("1042:"))
+            if args[1] == "rule"
+                && records
+                    .iter()
+                    .any(|line| line.starts_with("1042:") && line != expected)
             {
                 return Err(BackendError);
             }

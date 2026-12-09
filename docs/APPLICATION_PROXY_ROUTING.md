@@ -365,3 +365,28 @@ real proxy upstream is certified. These are explicit P0 gates, not a
 production kill-switch claim. RP-06B.03I addresses ownership/admission
 and race-safe mutation design before privileged deployment; durable
 journal and restart reconciliation remain RP-06B.04.
+
+## RP-06B.03I — fixture attestation and cooperative exclusion
+
+ScopeAttestation pins the cgroup directory descriptor, checks current
+path device/inode and canonical path, and revalidates the fixture
+controller process start time and cgroup membership at each operation.
+A nonblocking exclusive flock on the scope directory rejects a second
+cooperating controller. Before activation, exact observed route and rule
+records are checked again; conflicting rule priorities are refused.
+The fixture recovers an absent guard by recreating it before withdrawal.
+
+Real namespace acceptance exited zero: 90 probes (20 direct, 10 selected,
+60 blocked), including the explicit guard recreation scenario. Capture
+counts: direct 12 UDP and 8 TCP SYN; selected 6 UDP and 4 TCP SYN.
+A second controller was denied. Workspace: 291 passed, zero failed,
+11 ignored; formatting and Clippy pass.
+
+Limitations: attestation concerns the fixture controller, not a separately
+authorized application. flock coordinates cooperating controllers only.
+Snapshot checks still have TOCTOU windows against external privileged
+writers. No probe was issued during the interval between deleting the
+guard and recreating it; continuous containment during that interval is
+not established. Same-value route replacement is not distinguishable.
+Production ownership/isolation remains a P0 gate (RP-06B.03I.01), and
+host routing and public mutation IPC stay disabled.

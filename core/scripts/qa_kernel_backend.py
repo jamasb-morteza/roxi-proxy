@@ -44,11 +44,15 @@ def main():
         q.nft("add table inet roxiqa_kernel")
         collision=start()
         ask(collision,"collision","COLLISION")
+        assert collision.wait(timeout=5)==0
         assert "table inet roxiqa_kernel" in q.nft("list tables")
         q.nft("delete table inet roxiqa_kernel")
         print("PASS: existing nft table preserved on collision",flush=True)
         q.nft("add table inet roxiqa_foreign")
         proc=start()
+        contender=sp.run([str(binary)],input="",capture_output=True,text=True,timeout=5)
+        assert contender.returncode != 0 and "READY" not in contender.stdout
+        print("PASS: exclusive scope lease denies second controller",flush=True)
         with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as captures:
             pcaps={}
             processes={}
@@ -123,6 +127,12 @@ def main():
             ask(proc,"revoke","Ok(())")
             ask(proc,"release","Ok(())")
             print("PASS: foreign priority collision preserved and recovered",flush=True)
+            ask(proc,"apply","Ok(())")
+            q.nft("delete table inet roxiqa_kernel")
+            ask(proc,"revoke","Ok(())")
+            q.check(group,"BLOCKED")
+            ask(proc,"release","Ok(())")
+            print("PASS: deleted guard recreated before route withdrawal",flush=True)
             time.sleep(2)
             for child in processes.values(): q.stop(child)
             destination="(dst host 198.18.100.2 or dst host fd00:100::2)"
