@@ -14,6 +14,15 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 - Normal operation unprivileged. TUN and transparent routing require a separately consented, narrowly scoped privileged helper; never run QML or the whole daemon as root.
 - Local IPC restricted to owner; no public listening port, no arbitrary privileged shell execution. Preserve credentials and settings outside Git/release packages.
 
+## Target priorities and current execution order (2026-12-10)
+
+- P0.1: the owner's actual Omarchy workstation (morteza-omarchi), including ChatGPT Desktop/Codex as a real acceptance case after isolated gates; preserve the running legacy plugin until approved migration.
+- P0.2: clean independent Omarchy installations, upgrade/rollback, verified network coverage and plugin release.
+- P1.1: Ubuntu desktop; P1.2: Windows; P1.3: vanilla Arch Linux; P1.4: Fedora; further Linux distributions follow measured demand. Android native client is deferred feasibility only, separate from RP-14 Android-as-provider.
+- The sequence is a delivery priority, not a platform support claim. No non-Omarchy implementation or dependencies are authorized by this roadmap update.
+- Current P0 critical path: RP-06B.06B and remaining RP-06B production gates → RP-05D guarded launch/runtime integrity → RP-06C/06D/06E integrated routing, leak prevention and explicit rule precedence → real workstation acceptance → RP-07/08 migration and clean Omarchy release. Read-only discovery and fixture work may progress independently; never enable live routing before safety gates.
+- Cross-platform direction and deferred capability gates: PLATFORM_ROADMAP.md.
+
 ## RP-00 — baseline and inventory [DONE: source-only snapshot]
 - Preserve current plugin source and existing identifier; map current Python CLI commands and QML consumers.
 - Remaining: capture sanitized fixture schemas and baseline parity tests without modifying active settings.
@@ -126,7 +135,10 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 - RP-05C [PARTIAL]: read-only launch plan; RP-05C.01 [DONE: reviewed native preflight and source recovery UI]: exact application/group/profile review, explicit one-shot alternative, actual selected-profile HTTPS probe, post-observation context recheck, paginated app selector and inline recovery. Actual isolated CLI/QML refusals and invalidation acceptance. No app-facing listener, app spawn or direct fallback. Application-facing authorization, exact app-route admission/probe and guarded launch remain open.
   - RP-05C.02 [PARTIAL: internal scoped route owner]: RP-05C.02A [DONE] reviewed application-bound Native listener, exact generation probe, separately consented single scoped TCP admission, 60s lifetime and revocation, diagnostic-monitor exclusion, review file stamps and targeted discovery. Three real isolated lifecycle/TLS/transport tests passed. RP-05C.02B [REDESIGNED / NOT ENABLED]: the single-destination authenticated listener is not a general app proxy; widening it or handing credentials to arbitrary desktop processes would violate its scope. Application-facing routing requires process attribution, a separately reviewed credential boundary and a fail-closed network helper. See APPLICATION_PROXY_ROUTING.md. No external app execution or production routing.
   - RP-05C.02B.01 [DONE: typed capability DTO]: inventory and launch plan expose conservative per-runtime coverage and candidate hints; 275 workspace tests passed, 11 ignored, format and Clippy passed. RP-05C.02B.02 [DONE: isolated attribution/marking proof]: observational Rust identity fence, actual cgroup parent/child UDP marking and unmarked control, three captured datagrams, owned cleanup; 277 tests passed, 11 ignored. RP-05C.02B.03 [DONE: isolated dual-stack transport proof]: 10 selected, 20 direct control, 20 blocked probes after simulated revocation/peer termination; packet capture confirms expected 18 UDP requests and 12 TCP SYNs on respective interfaces, owned cleanup. Actual lifecycle/revision integration remains open. RP-05C.02B.04 [DONE: scoped lifecycle watcher and candidate ADR]: automatic review invalidation including active relay, profile/group changes and supervisor drop; four targeted acceptance tests. Kernel-helper crash/restart and transactional revision enforcement remain RP-06B gates. No application-facing routing enabled.
-- RP-05D [OPEN]: managed launchers, backup/restore, wrappers and process-tree tracking. Unverified draft archived outside the repository; no launcher writes enabled.
+- RP-05D [OPEN P0]: managed launchers, backup/restore, wrappers and process-tree tracking. Unverified draft archived outside the repository; no launcher writes enabled.
+  - RP-05D.01 [OPEN P0]: launch environment integrity and runtime compatibility, as specified in APPLICATION_ENVIRONMENT.md. Detect inherited conflicts (e.g. CODEX_CLI_PATH resolving to mise rather than Codex), report separately from network/authentication errors; explicit app-local inherit/set/unset only, preserve unrelated environment and never rewrite global settings.
+  - RP-05D.02 [OPEN P0]: XDG identity and launcher-to-real-executable resolution (env assignments, bounded static wrapper analysis, app.asar evidence, interpreter/argv review). Attribute descendants by owned scope, not executable basename; distinguish separate profiles/instances even if they share an executable.
+  - RP-05D.03 [OPEN P0]: transactional managed launch/restore and single-instance handling, app/group policy generation, start scope and guard before exec, preserve field codes and launch semantics; no implicit direct fallback or broad shared-executable rule.
 - Evidence: APPLICATION_MANAGEMENT.md; 273 regular Rust tests passed, zero failed, 11 default-ignored; isolated preflight QML acceptance and three new internal route tests. No live migration or deployment.
 - Desktop entry discovery and icons, groups, rule precedence, launch environment, Electron arguments, persistent desktop overrides and restoration.
 - Preserve existing user-visible behavior; detect unsupported per-app proxy modes, no claim of transparent routing in basic mode.
@@ -154,6 +166,9 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 - RP-06C: per-app/group/whole-device routing with IPv4/IPv6/TCP/UDP/DNS capability checks.
 - RP-06D: kill switches, leak prevention and failure/crash recovery.
 - RP-06E: advanced deterministic route rules, conflict tests and Iran/local bypass.
+- RP-06C.01 [OPEN P0]: independent selected egress per application/group/profile and whole-device default; explicit precedence, engine recursion avoidance, DNS/IPv4/IPv6/TCP/UDP/QUIC, LAN/loopback exceptions and coexistence checks. Whole device must not depend on app detection.
+- RP-06D.01 [OPEN P0]: observable Configured/Active/EffectivelyRouted states; exact-route probes and per-scope counters; classify runtime, auth, proxy, DNS/TLS and route failures independently, with sanitized diagnostics; crash recovery and fail-closed tests.
+- RP-06D.02 [OPEN P0]: real ChatGPT Desktop/Codex acceptance after production gates: standard desktop entry, managed app-only and entire-device tests, separate account/profile instances, Electron network service plus bundled Codex and descendants, explicit LAN/SSH and browser OAuth behavior, packet-path evidence on physical/TUN interfaces, failover/revoke/restart and cleanup; no claims from whole-interface counters alone.
 - Separate Linux adapter and narrowly scoped polkit/system service helper; TUN, nftables and policy routing as appropriate. Separate explicit consent.
 - Migrate domain/CIDR include/exclude, local and Iran rule sets, DNS behavior, reconnect and cleanup; transactional rollback on failure.
 - Acceptance: isolated network namespace tests; no modifications to live network during development; verify leak prevention for supported routing modes and cleanup.
@@ -171,7 +186,7 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 - Acceptance: fresh user installs without Python/Cargo/npm; compatible preinstalled Core reused; old/corrupt/offline/incompatible cases handled; real upgrade and rollback evidence.
 
 ## RP-09 — GPUI and other platforms [P1, TODO]
-- Independent desktop client shares IPC and domain services, no duplicate daemon. Linux first; Windows platform-specific routing, installer and IPC later.
+- Independent desktop client shares IPC and domain services, no duplicate daemon. Follow the target priorities above; Ubuntu before Windows, then vanilla Arch and Fedora. Platform-specific routing, service, installer and IPC admission gates are documented in PLATFORM_ROADMAP.md; no portability implementation in the current P0.
 - Package-manager distribution (Arch/AUR, other Linux packages, Windows installer) after core lifecycle stabilizes.
 - RP-09.DE01–04 [P2, DEFERRED]: common GPUI desktop compatibility and optional tray, KDE Plasma QML widget, GNOME GJS extension, real compatibility acceptance. See DESKTOP_INTEGRATIONS.md. No dependency additions now; current Omarchy-first P0 unchanged.
 
