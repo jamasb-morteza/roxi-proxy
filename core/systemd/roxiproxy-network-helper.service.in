@@ -1,0 +1,36 @@
+[Unit]
+Description=RoxiProxy privileged network helper
+Documentation=file:/usr/share/doc/roxiproxy/NETWORK_HELPER_SERVICE.md
+After=local-fs.target
+ConditionPathIsExecutable=/usr/lib/roxiproxy/roxiproxy-network-helper
+
+[Service]
+Type=simple
+User=root
+Group=@ROXIPROXY_SOCKET_GID@
+RuntimeDirectory=roxiproxy
+RuntimeDirectoryMode=0750
+StateDirectory=roxiproxy/network-helper
+StateDirectoryMode=0700
+UMask=0007
+ExecStart=/usr/lib/roxiproxy/roxiproxy-network-helper --service --socket /run/roxiproxy/network-helper.sock --state-dir /var/lib/roxiproxy/network-helper --allowed-uid @ROXIPROXY_ALLOWED_UID@ --socket-gid @ROXIPROXY_SOCKET_GID@
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=5s
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

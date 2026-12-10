@@ -27,6 +27,8 @@ pub async fn serve_daemon(
         paths.data_dir().to_path_buf(),
     ));
     let mut monitoring = JoinSet::new();
+    let helper_socket = std::path::PathBuf::from(crate::actions::HELPER_SOCKET);
+    monitoring.spawn(crate::actions::monitor_network_helper(helper_socket));
     let monitor_control = control.clone();
     monitoring.spawn(async move {
         let mut timer = tokio::time::interval(Duration::from_millis(250));

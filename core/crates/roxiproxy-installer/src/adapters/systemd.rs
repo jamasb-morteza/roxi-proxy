@@ -78,6 +78,22 @@ pub fn render_unit(paths: &AppPaths) -> Result<String, InstallError> {
     ))
 }
 
+/// Render the root-owned helper unit for one desktop UID and its primary
+/// group. The installer only renders this unit; installing it requires a
+/// separate, explicit privileged packaging step.
+pub fn render_network_helper_unit(
+    allowed_uid: u32,
+    socket_gid: u32,
+) -> Result<String, InstallError> {
+    if allowed_uid == 0 || socket_gid == 0 {
+        return Err(InstallError::InvalidPaths);
+    }
+    let template = include_str!("../../../../systemd/roxiproxy-network-helper.service.in");
+    Ok(template
+        .replace("@ROXIPROXY_ALLOWED_UID@", &allowed_uid.to_string())
+        .replace("@ROXIPROXY_SOCKET_GID@", &socket_gid.to_string()))
+}
+
 pub fn unit_matches(path: &Path, expected: &str) -> Result<bool, InstallError> {
     match fs::symlink_metadata(path) {
         Ok(meta)
@@ -315,6 +331,20 @@ pub async fn enable_service() -> Result<(), InstallError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn privileged_helper_unit_is_narrow_and_uid_bound() {
+        let unit = render_network_helper_unit(1001, 1002).unwrap();
+        assert!(unit.contains("User=root\nGroup=1002"));
+        assert!(unit.contains("--allowed-uid 1001 --socket-gid 1002"));
+        assert!(unit.contains("StateDirectoryMode=0700"));
+        assert!(unit.contains("RuntimeDirectoryMode=0750"));
+        assert!(unit.contains("CapabilityBoundingSet=\n"));
+        assert!(unit.contains("RestrictAddressFamilies=AF_UNIX"));
+        assert!(!unit.contains("CAP_NET_ADMIN"));
+        assert!(render_network_helper_unit(0, 1002).is_err());
+        assert!(render_network_helper_unit(1001, 0).is_err());
+    }
+
     #[test]
     fn foreign_and_overridden_units_rejected() {
         let state = parse_state("LoadState=loaded\nActiveState=active\nFragmentPath=/etc/systemd/user/roxiproxy.service\nDropInPaths=\nMainPID=5\nNeedDaemonReload=no\n").unwrap();

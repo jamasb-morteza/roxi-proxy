@@ -185,6 +185,25 @@ async fn client_checks_real_helper_pid_and_status() {
             mutation_supported: false
         }
     );
+    assert_eq!(
+        roxiproxy_ipc::adapters::network_helper_status_for_peer(&path, uid(), None, WAIT)
+            .await
+            .unwrap(),
+        NetworkHelperReply::Status {
+            routing_enabled: false,
+            mutation_supported: false
+        }
+    );
+    assert!(matches!(
+        roxiproxy_ipc::adapters::network_helper_status_for_peer(
+            &path,
+            uid().wrapping_add(1),
+            None,
+            WAIT
+        )
+        .await,
+        Err(IpcError::UnauthorizedPeer)
+    ));
     child.kill().await.unwrap();
     // Crash leaves a socket path; restarting must refuse to replace it.
     assert!(path.exists());
@@ -195,4 +214,38 @@ async fn client_checks_real_helper_pid_and_status() {
         .await
         .unwrap();
     assert!(!status.success());
+}
+
+#[test]
+fn privileged_service_mode_refuses_unprivileged_launch_without_writes() {
+    if uid() == 0 {
+        return;
+    }
+    use std::os::unix::fs::PermissionsExt;
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+    let state = root.join("state");
+    std::fs::create_dir(&state).unwrap();
+    std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o750)).unwrap();
+    let socket = root.join("network-helper.sock");
+    let uid = uid().to_string();
+    let gid = rustix::process::getegid().as_raw().to_string();
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_roxiproxy-network-helper"))
+        .args([
+            "--service",
+            "--socket",
+            socket.to_str().unwrap(),
+            "--state-dir",
+            state.to_str().unwrap(),
+            "--allowed-uid",
+            &uid,
+            "--socket-gid",
+            &gid,
+        ])
+        .status()
+        .unwrap();
+    assert!(!status.success());
+    assert!(!socket.exists());
+    assert!(std::fs::read_dir(&state).unwrap().next().is_none());
 }

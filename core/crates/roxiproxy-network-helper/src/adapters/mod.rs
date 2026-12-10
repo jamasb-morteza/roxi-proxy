@@ -1,10 +1,12 @@
 mod socket;
+pub use service_socket::ServiceSocket;
 pub use socket::PrivateSocket;
 
 mod linux_fixture;
 pub use linux_fixture::LinuxFixtureBackend;
 
 mod scope_attestation;
+mod service_socket;
 
 mod isolated_boundary;
 pub use isolated_boundary::IsolatedBoundary;

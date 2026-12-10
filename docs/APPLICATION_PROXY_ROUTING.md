@@ -364,8 +364,10 @@ scope attestation, concurrent privileged-writer safety, durable state or
 real proxy upstream is certified. These are explicit P0 gates, not a
 production kill-switch claim. RP-06B.03I addresses ownership/admission
 and race-safe mutation design before privileged deployment. RP-06B.04
-now provides the durable fixture journal and actual crash/restart recovery;
-production privileged service integration remains RP-06B.05.
+provides the durable fixture journal and actual crash/restart recovery;
+RP-06B.05 adds the root-only status service and daemon health integration.
+Production host routing remains disabled until its own backend and recovery
+contract are implemented and independently tested.
 
 ## RP-06B.03I — fixture attestation and cooperative exclusion
 
@@ -430,8 +432,9 @@ inherited sockets, namespace escape, connected upstream authentication,
 unexpected controller death and continuous enforcement remain unproven.
 No host network changes or public mutation endpoints. RP-06B.03I.02
 covers the production ownership/confinement gate. RP-06B.04 delivers
-durable fixture state and crash reconciliation; production integration
-remains a separate RP-06B.05 gate.
+durable fixture state and crash reconciliation; RP-06B.05 now provides the
+privileged status service, while production host mutation remains gated on
+a production-specific backend and independently attested recovery.
 
 ## RP-06B.03I.02 — supervised fixture lifecycle
 
@@ -705,9 +708,10 @@ is delivered for the isolated route fixture in RP-06B.04.
 The fixture secret handshake does not encrypt payload bytes.
 No production mutation IPC, live proxy credentials, or host network
 changes. Production launch authorization remains gated on
-RP-06B.03I.02C.03 and production service integration on RP-06B.05.
-RP-06B.04 now provides the isolated fixture ownership journal and
-restart reconciliation.
+RP-06B.03I.02C.03, and production host routing additionally requires a
+production-specific backend and independently attested recovery beyond the
+RP-06B.05 status-service integration. RP-06B.04 provides the isolated
+fixture ownership journal and restart reconciliation.
 
 ## RP-06B.03I.02C.03 — native confinement and reviewed executable precondition
 
@@ -753,8 +757,9 @@ receipt, and is not yet bound to arbitrary-app exec. Existing
 util-linux tools are dependencies; no generic app compatibility
 claim. No production mutation IPC, live provider credentials or
 host network changes. RP-06B.04 delivers the durable fixture journal
-and restart recovery described below; retain these P0 production gates
-for RP-06B.05 integration.
+and restart recovery described below. RP-06B.05 integrates the root-only
+status service; retain the production backend, independent authorization,
+packaging and live host-recovery gates as separate P0 work.
 
 
 ## RP-06B.04 — Durable Ownership Journal & Restart Reconciliation
@@ -811,6 +816,15 @@ covers a foreign same-name table, priority collision, missing route or
 classifier, partial install rollback and dual-stack selected/direct
 packet captures. This is fixture acceptance only: no production host
 route backend or privileged service is activated by this milestone.
-RP-06B.05 must wire the durable entrypoint into the privileged service,
-implement its own independently attested recovery contract, and preserve
-the same fail-closed guarantees across real host/service restarts.
+RP-06B.05 now wires the durable entrypoint into a root-only service mode
+and connects the unprivileged daemon through a read-only root-peer health
+probe. The service opens the journal before publishing its group-restricted
+socket, refuses live/foreign endpoints, and removes only a verified stale
+socket. Startup also verifies the root-owned helper executable and every
+ancestor directory. A systemd unit template runs without Linux capabilities
+and the installer can render it for one desktop UID/GID. The current production host
+backend intentionally refuses all mutation and all non-empty recovery, so
+the service does not claim host routing. Remaining acceptance: immutable
+root-owned helper packaging and lifecycle, independent application/process
+authorization, production-specific host resource attestation/recovery, and
+real systemd restart/SIGKILL tests. See NETWORK_HELPER_SERVICE.md.

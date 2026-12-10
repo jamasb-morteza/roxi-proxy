@@ -1,4 +1,4 @@
-use super::{read_frame, verify_peer, write_frame};
+use super::{read_frame, write_frame};
 use crate::{
     dto::{
         NETWORK_HELPER_VERSION, NetworkHelperMethod, NetworkHelperReply, NetworkHelperRequest,
@@ -9,8 +9,7 @@ use crate::{
 use std::{path::Path, time::Duration};
 use tokio::{net::UnixStream, time::timeout};
 
-/// Read-only fixture client. Requires the expected helper PID as well as UID.
-/// Same-UID authentication is not a production privilege boundary.
+/// Fixture client: binds the response to the current UID and expected helper PID.
 pub async fn network_helper_status(
     path: &Path,
     expected_pid: u32,
@@ -19,15 +18,39 @@ pub async fn network_helper_status(
     if expected_pid == 0 {
         return Err(IpcError::UnauthorizedPeer);
     }
+    network_helper_status_for_peer(
+        path,
+        rustix::process::geteuid().as_raw(),
+        Some(expected_pid),
+        deadline,
+    )
+    .await
+}
+
+/// Production daemon probe. The endpoint lives in a root-owned runtime
+/// directory, so the kernel peer UID must be root; PID pinning is optional
+/// because systemd may restart the helper independently of the user daemon.
+pub async fn network_helper_status_for_peer(
+    path: &Path,
+    expected_uid: u32,
+    expected_pid: Option<u32>,
+    deadline: Duration,
+) -> Result<NetworkHelperReply, IpcError> {
+    if expected_pid == Some(0) {
+        return Err(IpcError::UnauthorizedPeer);
+    }
     timeout(deadline, async {
         let mut stream = UnixStream::connect(path).await?;
-        verify_peer(&stream)?;
-        if stream
-            .peer_cred()?
+        let credentials = stream.peer_cred()?;
+        if credentials.uid() != expected_uid {
+            return Err(IpcError::UnauthorizedPeer);
+        }
+        let peer_pid = credentials
             .pid()
             .and_then(|pid| u32::try_from(pid).ok())
-            != Some(expected_pid)
-        {
+            .filter(|pid| *pid > 0)
+            .ok_or(IpcError::UnauthorizedPeer)?;
+        if expected_pid.is_some_and(|expected| expected != peer_pid) {
             return Err(IpcError::UnauthorizedPeer);
         }
         let request = NetworkHelperRequest {
