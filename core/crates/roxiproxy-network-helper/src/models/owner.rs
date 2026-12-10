@@ -1,5 +1,6 @@
 /// Kernel-attested connection owner. Not an authorization for host routing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Owner {
     pub uid: u32,
     pub pid: u32,

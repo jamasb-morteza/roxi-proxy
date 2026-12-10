@@ -1,6 +1,6 @@
 //! Disposable namespace-only kernel adapter. No production entrypoint.
 use crate::{
-    contracts::{BackendError, RouteBackend},
+    contracts::{BackendError, RecoveryOutcome, RouteBackend},
     models::{RouteOwner, RouteSpec},
 };
 use std::{
@@ -19,12 +19,24 @@ pub struct LinuxFixtureBackend {
     namespace: (u64, u64),
     user_namespace: (u64, u64),
     owned: Option<RouteSpec>,
+    recovery_owner: Option<RouteOwner>,
     installed: Vec<(Vec<String>, String)>,
     guard: bool,
     classifiers: bool,
     snapshots: std::collections::BTreeMap<String, String>,
     uncertain: bool,
 }
+fn current_boot_id() -> Result<[u8; 16], BackendError> {
+    let raw = fs::read_to_string("/proc/sys/kernel/random/boot_id").map_err(|_| BackendError)?;
+    let compact = raw.trim().replace('-', "");
+    if compact.len() != 32 {
+        return Err(BackendError);
+    }
+    let mut value = [0u8; 16];
+    hex::decode_to_slice(compact, &mut value).map_err(|_| BackendError)?;
+    Ok(value)
+}
+
 fn identity(path: &str) -> Result<(u64, u64), BackendError> {
     let m = fs::metadata(path).map_err(|_| BackendError)?;
     Ok((m.dev(), m.ino()))
@@ -145,6 +157,11 @@ impl LinuxFixtureBackend {
             start_ticks,
             scope_device: m.dev(),
             scope_inode: m.ino(),
+            net_device: identity("/proc/self/ns/net")?.0,
+            net_inode: identity("/proc/self/ns/net")?.1,
+            user_device: identity("/proc/self/ns/user")?.0,
+            user_inode: identity("/proc/self/ns/user")?.1,
+            boot_id: current_boot_id()?,
         };
         let attestation = super::scope_attestation::ScopeAttestation::capture(&scope, owner)?;
         // Kernel flock on the pinned scope directory serializes cooperating
@@ -161,6 +178,7 @@ impl LinuxFixtureBackend {
             namespace: identity("/proc/self/ns/net")?,
             user_namespace: identity("/proc/self/ns/user")?,
             owned: None,
+            recovery_owner: None,
             installed: Vec::new(),
             guard: false,
             classifiers: false,
@@ -178,7 +196,11 @@ impl LinuxFixtureBackend {
             return Err(BackendError);
         }
         let m = fs::symlink_metadata(&self.scope).map_err(|_| BackendError)?;
-        if s.owner != self.owner
+        if (s.owner != self.owner && self.recovery_owner != Some(s.owner))
+            || s.owner.net_device != self.namespace.0
+            || s.owner.net_inode != self.namespace.1
+            || s.owner.user_device != self.user_namespace.0
+            || s.owner.user_inode != self.user_namespace.1
             || !m.is_dir()
             || (m.dev(), m.ino()) != (self.owner.scope_device, self.owner.scope_inode)
             || identity("/proc/self/ns/net")? != self.namespace
@@ -260,6 +282,64 @@ impl LinuxFixtureBackend {
         }
         Ok(())
     }
+    fn validate_owned_table(
+        family: &str,
+        raw: &str,
+        marker: &str,
+        matcher: &str,
+    ) -> Result<(), BackendError> {
+        if !raw.contains(&format!("comment \"{marker}\"")) || raw.matches("comment ").count() != 1 {
+            return Err(BackendError);
+        }
+        let counters = raw.matches("counter").count();
+        let chains = raw.matches("chain ").count();
+        let types = raw.matches("type ").count();
+        let valid = match family {
+            "inet" => {
+                let blocked = raw.contains(matcher) && !raw.contains("meta mark !=");
+                let active = raw.contains(matcher) && raw.contains("meta mark !=");
+                counters == 2
+                    && chains == 2
+                    && types == 2
+                    && (blocked || active)
+                    && raw.contains("chain guard")
+                    && raw.contains("chain egress")
+                    && raw.contains("type filter hook output priority filter; policy accept;")
+                    && raw.contains("type filter hook postrouting priority filter; policy accept;")
+                    && raw.contains("meta mark 0x0000002a oifname != \"qa_selected\"")
+                    && raw.contains("drop")
+            }
+            "ip" | "ip6" => {
+                counters == 1
+                    && chains == 1
+                    && types == 1
+                    && raw.contains("chain output")
+                    && raw.contains("type route hook output priority mangle; policy accept;")
+                    && raw.contains(matcher)
+                    && (raw.contains("meta mark set 42")
+                        || raw.contains("meta mark set 0x0000002a"))
+            }
+            _ => false,
+        };
+        if !valid {
+            return Err(BackendError);
+        }
+        for line in raw.lines().map(str::trim).filter(|line| !line.is_empty()) {
+            if !(line.starts_with("table ")
+                || line.starts_with("comment ")
+                || line.starts_with("chain ")
+                || line.starts_with("type ")
+                || line.starts_with("socket cgroupv2 ")
+                || line.starts_with("meta mark ")
+                || line == "}"
+                || line.starts_with("counter "))
+            {
+                return Err(BackendError);
+            }
+        }
+        Ok(())
+    }
+
     fn ip_records(args: &[String]) -> Result<Vec<String>, BackendError> {
         let family = args[0].as_str();
         let result = if args[1] == "rule" {
@@ -301,7 +381,8 @@ impl RouteBackend for LinuxFixtureBackend {
             self.no_collisions()?;
         }
         if self.owned.is_none() || !self.verify_table("inet")? {
-            batch(&format!("create table inet roxiqa_kernel
+            let marker = s.ownership_marker();
+            batch(&format!("create table inet roxiqa_kernel {{ comment \"{marker}\"; }}
 add chain inet roxiqa_kernel guard {{ type filter hook output priority filter; policy accept; }}
 add chain inet roxiqa_kernel egress {{ type filter hook postrouting priority filter; policy accept; }}
 add rule inet roxiqa_kernel guard {m} counter drop
@@ -342,6 +423,8 @@ add rule inet roxiqa_kernel guard {m} counter drop
                 "142",
                 "metric",
                 "32767",
+                "proto",
+                "99",
             ])?;
             self.add_ip(&[
                 f,
@@ -356,6 +439,8 @@ add rule inet roxiqa_kernel guard {m} counter drop
                 source,
                 "table",
                 "142",
+                "proto",
+                "99",
             ])?;
             self.add_ip(&[
                 f, "rule", "add", "priority", "1042", "fwmark", "42", "lookup", "142",
@@ -383,11 +468,12 @@ add rule inet roxiqa_kernel guard {m} counter drop
             }
         }
         let m = self.matcher()?;
+        let marker = s.ownership_marker();
         batch(&format!(
-            "create table ip roxiqa_kernel
+            "create table ip roxiqa_kernel {{ comment \"{marker}\"; }}
 add chain ip roxiqa_kernel output {{ type route hook output priority mangle; policy accept; }}
 add rule ip roxiqa_kernel output {m} counter meta mark set 42
-create table ip6 roxiqa_kernel
+create table ip6 roxiqa_kernel {{ comment \"{marker}\"; }}
 add chain ip6 roxiqa_kernel output {{ type route hook output priority mangle; policy accept; }}
 add rule ip6 roxiqa_kernel output {m} counter meta mark set 42
 flush chain inet roxiqa_kernel guard
@@ -449,14 +535,14 @@ add rule inet roxiqa_kernel guard {m} meta mark != 42 counter drop
     }
     fn release_block_if_empty(&mut self, s: &RouteSpec) -> Result<(), BackendError> {
         self.check(s)?;
+        let events =
+            fs::read_to_string(self.scope.join("cgroup.events")).map_err(|_| BackendError)?;
+        let empty = events.lines().any(|line| line == "populated 0");
         if self.owned != Some(*s)
             || !self.guard
             || !self.installed.is_empty()
             || self.classifiers
-            || !fs::read_to_string(self.scope.join("cgroup.events"))
-                .map_err(|_| BackendError)?
-                .lines()
-                .any(|l| l == "populated 0")
+            || !empty
         {
             return Err(BackendError);
         }
@@ -466,7 +552,222 @@ add rule inet roxiqa_kernel guard {m} meta mark != 42 counter drop
         batch(&self.delete_table_command("inet")?)?;
         self.snapshots.clear();
         self.owned = None;
+        self.recovery_owner = None;
         self.guard = false;
         Ok(())
+    }
+
+    fn reconcile_after_restart(&mut self, s: &RouteSpec) -> Result<RecoveryOutcome, BackendError> {
+        if s.owner.boot_id != current_boot_id()? {
+            return Ok(RecoveryOutcome::Released);
+        }
+        // The old controller must have exited. The new controller owns the
+        // exclusive cgroup lease and independently attests the same scope and
+        // namespace inodes; PID reuse is rejected by start-time comparison.
+        let old_start = fs::read_to_string(format!("/proc/{}/stat", s.owner.peer.pid))
+            .ok()
+            .and_then(|raw| raw.rsplit_once(')').map(|(_, tail)| tail.to_owned()))
+            .and_then(|tail| {
+                tail.split_whitespace()
+                    .nth(19)
+                    .and_then(|v| v.parse::<u64>().ok())
+            });
+        if old_start == Some(s.owner.start_ticks)
+            || s.owner.peer.uid != self.owner.peer.uid
+            || (s.owner.scope_device, s.owner.scope_inode)
+                != (self.owner.scope_device, self.owner.scope_inode)
+            || (s.owner.net_device, s.owner.net_inode) != self.namespace
+            || (s.owner.user_device, s.owner.user_inode) != self.user_namespace
+            || s.key.slot == 0
+            || s.key.generation == 0
+        {
+            return Err(BackendError);
+        }
+        self.attestation.verify()?;
+        let matcher = self.matcher()?;
+        let marker = s.ownership_marker();
+        for line in nft(&["list", "tables"])?.lines() {
+            let fields: Vec<_> = line.split_whitespace().collect();
+            if fields.len() == 3
+                && fields[2].starts_with("roxiqa_kernel")
+                && (fields[2] != "roxiqa_kernel" || !["inet", "ip", "ip6"].contains(&fields[1]))
+            {
+                return Err(BackendError);
+            }
+        }
+        let mut snapshots = std::collections::BTreeMap::new();
+        for family in ["inet", "ip", "ip6"] {
+            if let Some(snapshot) = Self::table_snapshot(family)? {
+                Self::validate_owned_table(family, &snapshot, &marker, &matcher)?;
+                snapshots.insert(family.to_owned(), snapshot);
+            }
+        }
+
+        let mut installed = Vec::new();
+        for (family, target, source, gateway) in [
+            ("-4", "198.18.100.2/32", "198.18.100.1", "198.18.11.2"),
+            ("-6", "fd00:100::2/128", "fd00:100::1", "fd00:11::2"),
+        ] {
+            let routes = ip(&[family, "route", "show", "table", "142"])?;
+            let mut default_tokens = vec![
+                "unreachable",
+                "default",
+                "proto",
+                "openr",
+                "metric",
+                "32767",
+            ];
+            let selected_target = target.trim_end_matches("/32").trim_end_matches("/128");
+            let mut selected_tokens = vec![
+                selected_target,
+                "via",
+                gateway,
+                "dev",
+                "qa_selected",
+                "proto",
+                "openr",
+                "src",
+                source,
+            ];
+            if family == "-6" {
+                default_tokens.extend(["dev", "lo", "pref", "medium"]);
+                selected_tokens.extend(["metric", "1024", "pref", "medium"]);
+            }
+            default_tokens.sort_unstable();
+            selected_tokens.sort_unstable();
+            let mut seen_default = false;
+            let mut seen_selected = false;
+            for raw_line in routes.lines().filter(|line| !line.trim().is_empty()) {
+                let mut tokens: Vec<_> = raw_line.split_whitespace().collect();
+                tokens.sort_unstable();
+                if tokens == default_tokens && !seen_default {
+                    seen_default = true;
+                    let args = vec![
+                        family.to_owned(),
+                        "route".into(),
+                        "del".into(),
+                        "unreachable".into(),
+                        "default".into(),
+                        "table".into(),
+                        "142".into(),
+                        "metric".into(),
+                        "32767".into(),
+                        "proto".into(),
+                        "99".into(),
+                    ];
+                    let mut all_tokens = default_tokens.clone();
+                    all_tokens.extend(["table", "142"]);
+                    all_tokens.sort_unstable();
+                    let expected = Self::ip_records(&args)?
+                        .into_iter()
+                        .find(|record| {
+                            let mut observed: Vec<_> = record.split_whitespace().collect();
+                            observed.sort_unstable();
+                            observed == all_tokens
+                        })
+                        .ok_or(BackendError)?;
+                    installed.push((args, expected));
+                } else if tokens == selected_tokens && !seen_selected {
+                    seen_selected = true;
+                    let args = vec![
+                        family.to_owned(),
+                        "route".into(),
+                        "del".into(),
+                        target.to_owned(),
+                        "via".into(),
+                        gateway.into(),
+                        "dev".into(),
+                        "qa_selected".into(),
+                        "src".into(),
+                        source.into(),
+                        "table".into(),
+                        "142".into(),
+                        "proto".into(),
+                        "99".into(),
+                    ];
+                    let mut all_tokens = selected_tokens.clone();
+                    all_tokens.extend(["table", "142"]);
+                    all_tokens.sort_unstable();
+                    let expected = Self::ip_records(&args)?
+                        .into_iter()
+                        .find(|record| {
+                            let mut observed: Vec<_> = record.split_whitespace().collect();
+                            observed.sort_unstable();
+                            observed == all_tokens
+                        })
+                        .ok_or(BackendError)?;
+                    installed.push((args, expected));
+                } else {
+                    return Err(BackendError);
+                }
+            }
+            let rules = ip(&[family, "rule", "show"])?;
+            let expected_rule = "1042: from all fwmark 0x2a lookup 142";
+            let matching: Vec<_> = rules
+                .lines()
+                .filter(|line| {
+                    line.starts_with("1042:")
+                        || line.contains("lookup 142")
+                        || line.contains("fwmark 0x2a")
+                })
+                .collect();
+            if matching.len() > 1
+                || matching.iter().any(|line| {
+                    line.split_whitespace().collect::<Vec<_>>().join(" ") != expected_rule
+                })
+            {
+                return Err(BackendError);
+            }
+            if let Some(line) = matching.first() {
+                installed.push((
+                    vec![
+                        family.to_owned(),
+                        "rule".into(),
+                        "del".into(),
+                        "priority".into(),
+                        "1042".into(),
+                        "fwmark".into(),
+                        "42".into(),
+                        "lookup".into(),
+                        "142".into(),
+                    ],
+                    (*line).to_owned(),
+                ));
+            }
+        }
+
+        let populated = fs::read_to_string(self.scope.join("cgroup.events"))
+            .map_err(|_| BackendError)?
+            .lines()
+            .any(|line| line == "populated 1");
+        let has_resources = !snapshots.is_empty() || !installed.is_empty();
+        // Never infer ownership of routes/rules from numeric IDs alone. At
+        // least one nft object must still carry this generation's marker.
+        if snapshots.is_empty() && !installed.is_empty() {
+            return Err(BackendError);
+        }
+        if !has_resources && !populated {
+            return Ok(RecoveryOutcome::Released);
+        }
+        if !has_resources {
+            // Empty resource tables with a live cgroup are not a reason to
+            // trust old routing state; reserve the namespace and install a
+            // fresh deny guard before allowing the controller to continue.
+            self.no_collisions()?;
+        }
+
+        self.recovery_owner = Some(s.owner);
+        self.owned = Some(*s);
+        self.snapshots = snapshots;
+        self.installed = installed;
+        self.guard = false;
+        self.classifiers = self.snapshots.contains_key("ip") || self.snapshots.contains_key("ip6");
+        self.uncertain = false;
+
+        // Re-establish containment first, then remove only the exact resources
+        // carrying this generation's nft marker / dedicated route protocol.
+        self.block(s)?;
+        self.remove_route(s)?;
+        Ok(RecoveryOutcome::Blocked)
     }
 }

@@ -1,5 +1,7 @@
 mod dispatch;
 pub use dispatch::dispatch;
+mod ownership_journal;
+pub use ownership_journal::{JournalError, OwnershipJournal};
 mod route_lifecycle;
 pub use route_lifecycle::{LifecycleError, RouteLifecycle};
 

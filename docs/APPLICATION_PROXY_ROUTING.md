@@ -363,8 +363,9 @@ deleted guard can leave an unsafe interval. No independent production
 scope attestation, concurrent privileged-writer safety, durable state or
 real proxy upstream is certified. These are explicit P0 gates, not a
 production kill-switch claim. RP-06B.03I addresses ownership/admission
-and race-safe mutation design before privileged deployment; durable
-journal and restart reconciliation remain RP-06B.04.
+and race-safe mutation design before privileged deployment. RP-06B.04
+now provides the durable fixture journal and actual crash/restart recovery;
+production privileged service integration remains RP-06B.05.
 
 ## RP-06B.03I — fixture attestation and cooperative exclusion
 
@@ -428,8 +429,9 @@ peer ownership. A privileged host writer can still change topology;
 inherited sockets, namespace escape, connected upstream authentication,
 unexpected controller death and continuous enforcement remain unproven.
 No host network changes or public mutation endpoints. RP-06B.03I.02
-covers the production ownership/confinement gate; RP-06B.04 remains
-durable state and crash reconciliation.
+covers the production ownership/confinement gate. RP-06B.04 delivers
+durable fixture state and crash reconciliation; production integration
+remains a separate RP-06B.05 gate.
 
 ## RP-06B.03I.02 — supervised fixture lifecycle
 
@@ -697,12 +699,15 @@ and trusted example executable remain. SO_PEERCRED and handshake
 authenticate admission, not each subsequent writer or a transferred
 descriptor. Same-UID hostile filesystem/IPC access and exact syscall
 policy enforcement remain production gates. Cancellation initiates
-asynchronous termination; normal/error returns reap the supervisor,
-but persistent crash reconciliation is not yet implemented.
+asynchronous termination; normal/error returns reap the supervisor.
+Persistent crash reconciliation was not part of this milestone and
+is delivered for the isolated route fixture in RP-06B.04.
 The fixture secret handshake does not encrypt payload bytes.
 No production mutation IPC, live proxy credentials, or host network
-changes. Production launch authorization remains RP-06B.03I.02C.03;
-durable ownership journal and restart reconciliation are RP-06B.04.
+changes. Production launch authorization remains gated on
+RP-06B.03I.02C.03 and production service integration on RP-06B.05.
+RP-06B.04 now provides the isolated fixture ownership journal and
+restart reconciliation.
 
 ## RP-06B.03I.02C.03 — native confinement and reviewed executable precondition
 
@@ -747,6 +752,65 @@ reviewed executable pin is a precondition, not an authorization
 receipt, and is not yet bound to arbitrary-app exec. Existing
 util-linux tools are dependencies; no generic app compatibility
 claim. No production mutation IPC, live provider credentials or
-host network changes. Proceed to RP-06B.04 durable ownership journal
-and restart recovery while retaining these P0 production gates for
-RP-06B.05 integration.
+host network changes. RP-06B.04 delivers the durable fixture journal
+and restart recovery described below; retain these P0 production gates
+for RP-06B.05 integration.
+
+
+## RP-06B.04 — Durable Ownership Journal & Restart Reconciliation
+
+The route lifecycle now has an explicit durable entrypoint:
+RouteLifecycle::open(backend, OwnershipJournal::open(private_dir)).
+The volatile RouteLifecycle::new_volatile_for_tests constructor remains for in-memory
+tests only. Production callers must use the durable entrypoint and a
+backend that implements reconcile_after_restart; the trait default
+returns an error so unsupported adapters fail closed.
+
+The version-1 journal is a bounded, checksummed JSON snapshot. It
+stores exact RouteSpec owner identity, kernel boot ID, net/user
+namespace and cgroup device/inode identities, revision fence, route
+generation, confirmed phase and next operation intent. It contains no proxy credentials. Per-slot
+generation high-water marks survive expiry, release and restart.
+Admission records are discarded on startup because no backend
+operation is permitted before a receipt is applied.
+
+Each backend side effect has a write-ahead intent persisted before
+the operation. Journal replacement uses a same-directory temporary
+file, mode 0600, file fsync, atomic rename and parent-directory fsync.
+The private journal directory must already exist and be owned by the
+effective UID with no group/other access. The journal and lock files
+must be regular, single-link, same-UID 0600 files; symlinks and
+hardlinks are rejected. A nonblocking exclusive flock permits one
+controller. Oversized, unknown-version, malformed or checksum-invalid
+state is rejected without touching kernel resources. An uncertain
+write poisons the current writer; the previous durable intent is the
+recovery source of truth.
+
+On startup, pending admission-only entries are removed while their
+generation reservation is retained. Every entry that may have crossed
+the backend boundary is durably changed to RecoveryRequired before
+reconciliation begins. On the same boot, the backend must independently
+prove the old controller is gone, cgroup and net/user namespace identities
+still match, and each kernel resource carries the exact generation's
+ownership marker. A changed boot ID means the old kernel namespaces and
+their namespace-local routes cannot survive; the fixture treats those
+old resources as gone and does not touch resources in the new boot.
+The Linux fixture uses nft table comments plus dedicated route
+protocol/rule identities and exact route records. It blocks first,
+removes only exact matching resources, and returns Blocked while the
+containment guard remains. Released is returned
+only when no owned resources remain and the scope is empty. Foreign or
+ambiguous state aborts startup and remains journaled for manual or
+subsequent safe reconciliation.
+
+The actual kernel QA harness starts with a selected route, terminates
+the helper process without graceful cleanup, starts a new helper using
+the same journal, verifies route/rule withdrawal and continued blocking,
+then releases the guard and admits the next generation. The same suite
+covers a foreign same-name table, priority collision, missing route or
+classifier, partial install rollback and dual-stack selected/direct
+packet captures. This is fixture acceptance only: no production host
+route backend or privileged service is activated by this milestone.
+RP-06B.05 must wire the durable entrypoint into the privileged service,
+implement its own independently attested recovery contract, and preserve
+the same fail-closed guarantees across real host/service restarts.

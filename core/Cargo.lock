@@ -617,6 +617,7 @@ dependencies = [
  "ring",
  "roxiproxy-ipc",
  "rustix",
+ "serde",
  "serde_json",
  "tempfile",
  "thiserror",
