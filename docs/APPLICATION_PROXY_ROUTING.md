@@ -828,3 +828,33 @@ the service does not claim host routing. Remaining acceptance: immutable
 root-owned helper packaging and lifecycle, independent application/process
 authorization, production-specific host resource attestation/recovery, and
 real systemd restart/SIGKILL tests. See NETWORK_HELPER_SERVICE.md.
+
+
+## RP-06B.06 — host recovery boundary and namespace-local quarantine
+
+The root-only service now uses HostRecoveryBackend rather than a disabled
+stub. It safely retires records from a different kernel boot for the exact
+configured UID, preserving journal generation high-water marks. Same-boot
+recovery checks a deterministic root-provisioned cgroup v2 scope and nsfs
+anchor (device/inode, root-only ancestry, boot ID), rejects the controller
+and PID 1 network namespaces, and independently verifies the live original
+process generation, UID, cgroup membership and net/user namespace identity.
+No mutation is authorized by a numeric PID or route ID alone.
+
+The deny-only adapter enters the pinned namespace descriptor using a fixed
+nsenter command, creates an exclusive generation-specific inet table with
+input/output/forward policy-drop chains, and verifies its exact JSON shape.
+Foreign and changed tables are preserved. No host routing table is modified
+and no existing table is deleted by the adapter. Same-boot recovery remains
+RecoveryRequired after quarantine because exact route withdrawal and empty
+scope release are not implemented. The capability-free status service cannot
+perform the kernel mutation and stops readiness on unresolved records.
+
+Actual disposable-namespace QA verifies dual-stack ICMP/TCP/UDP exchanges
+before and after quarantine, same-name foreign table refusal, idempotency,
+guard tamper refusal, recreation and recovery through a pinned descriptor
+after process exit. This is not a production route grant or proof against
+arbitrary privileged mutation. The root-owned anchor provisioner, complete
+selected-provider route backend, independent launch authorization, complete
+egress containment and real root/systemd restart acceptance remain open.
+See NETWORK_HELPER_SERVICE.md.

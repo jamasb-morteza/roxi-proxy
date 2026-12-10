@@ -7,11 +7,16 @@ daemon's read-only health probe. The service opens the durable ownership
 journal before it publishes its Unix socket. The only accepted peer UID is
 the configured desktop user, checked using Linux SO_PEERCRED.
 
-This is not a production routing release. The current host adapter refuses
-all route mutations and all recovery of non-empty ownership records. The IPC
-protocol continues to return mutation_disabled; the service unit grants no
-Linux capabilities. Do not add CAP_NET_ADMIN, enable route mutation, or use
-the isolated fixture backend against the host network as a workaround.
+This is not a production routing release. RP-06B.06 replaces the disabled
+adapter with HostRecoveryBackend. Previous-boot ownership entries can be
+retired without touching current kernel resources. Same-boot recovery
+requires independently checked root-provisioned scope/namespace anchors
+and can establish a namespace-local deny-only guard, but unresolved entries
+still stop startup. The IPC protocol continues to return mutation_disabled;
+the status service unit grants no Linux capabilities and cannot enter or
+modify network namespaces. Do not widen its capabilities, enable route
+mutation, or use the isolated fixture backend against the host network as
+a workaround.
 
 ## Runtime contract
 
@@ -56,20 +61,27 @@ by the per-user installer.
 1. The service validates and exclusively locks the private journal.
 2. RouteLifecycle::open durably records recovery intent before asking the
    backend to inspect any resource.
-3. The current DisabledHostBackend can open an empty journal but cannot
-   mutate or reconcile host routes.
-4. A journal containing an unresolved route therefore prevents socket
-   publication and leaves the durable recovery record intact.
+3. HostRecoveryBackend verifies the controller UID map, host namespace
+   identity, root-owned state-directory ancestry and configured desktop UID.
+   A previous-boot record is retired, retaining its generation high-water
+   mark, without a kernel mutation.
+4. Same-boot records require an exact root-provisioned scope and pinned
+   namespace anchor. A successful deny-only quarantine is not proof of
+   route withdrawal; an unresolved record prevents socket publication
+   and leaves the durable recovery intent intact.
 5. The service publishes its socket only after journal initialization succeeds.
 6. The daemon accepts only a root-owned status response that explicitly
    reports routing and mutation as disabled.
 
 ## Remaining P0 work
 
-- Implement a production-specific host backend with independently attested
-  process, cgroup, namespace, boot and kernel-resource ownership.
-- Implement idempotent recovery against host nftables and policy routing,
-  including external-writer races and exact-resource replacement checks.
+- Provision root-owned, per-generation cgroups and nsfs anchors transactionally,
+  recording their identity before admitting a route. The recovery reader
+  exists, but this privileged provisioner and its lifecycle do not.
+- Implement selected-provider route install, activation, exact withdrawal
+  and release in the owned namespace. Add boot-local route identity and
+  recovery of all owned kernel resources; do not delete resources merely
+  because their numeric IDs match.
 - Bind admission to the reviewed application executable, launch contract,
   provider bridge and the exact daemon incarnation; same-UID peer checks are
   not sufficient authorization.
@@ -78,3 +90,45 @@ by the per-user installer.
   rollback and real systemd restart/SIGKILL acceptance.
 - Only after those gates pass, design a narrowly scoped capability policy and
   separately enable route mutation.
+
+
+## RP-06B.06 — private namespace recovery boundary
+
+The recovery adapter derives the cgroup path from the slot and generation:
+ /sys/fs/cgroup/roxiproxy.slice/roxiproxy-SLOT-GENERATION.scope.
+The netns anchor is STATE/netns/OWNERSHIP_MARKER, where OWNERSHIP_MARKER
+is the existing RouteSpec generation-bound digest. The directory must be
+root-owned, canonical and non-writable by other users, with mode 0700 for
+the anchor directory. The scope descriptor must be cgroup v2; the anchor
+descriptor must be nsfs and match the journal device/inode. Controller and
+PID 1 network namespaces are forbidden. A still-live original process must
+match all four UID fields, cgroup membership, start ticks, and net/user
+namespace identities. A missing or reused PID is never an entry target:
+only the pinned root-provisioned anchor may be used. The current code does
+not create or authorize these anchors; their provenance depends on a
+trusted privileged provisioner, still open.
+
+The guard creates a unique inet table named rp_recover_<generation digest>
+with three policy-drop base chains (input, output, forward), in one exclusive
+nft transaction inside the pinned namespace. It checks the complete JSON
+table shape and refuses any unexpected table, chain or rule. It never
+flushes or deletes tables, never uses caller-supplied shell commands and
+does not modify host route/rule tables. A missing guard can be recreated;
+a changed/same-name foreign object is preserved and recovery fails. The
+fixed command paths and bounded execution run against the pinned namespace
+descriptor via nsenter, not the old PID.
+
+The guard is namespace-local L3 containment, not complete egress isolation
+for arbitrary apps. It does not cover inherited external sockets, AF_PACKET,
+local IPC, XDP or malicious privileged writers. Root provisioning, continuous
+containment, exact route withdrawal, and the active routing contract remain
+P0. The current capability-free systemd unit is still status-only and will
+not perform same-boot kernel quarantine; it refuses readiness instead.
+
+Isolated acceptance exercises real nftables and dual-stack ICMP/TCP/UDP
+exchanges in a disposable nested network namespace, same-name foreign
+table preservation, repeat quarantine, changed guard refusal, missing guard
+recreation, retained unrelated table, and pinned namespace survival after
+the original process exits. Separate regular tests cover process identity
+mismatch and durable prior-boot release with monotonic generations; the
+full root-owned anchor/provisioning and systemd integration are not tested.

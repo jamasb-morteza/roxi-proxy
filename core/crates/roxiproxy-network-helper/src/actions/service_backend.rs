@@ -1,119 +1,105 @@
-use crate::{
-    contracts::{BackendError, RecoveryOutcome, RouteBackend},
-    models::RouteSpec,
+//! Durable journal integration against the actual host recovery adapter.
+use super::{
+    LifecycleError, RouteLifecycle,
+    ownership_journal::{JournalEntry, JournalIntent, JournalPayload, OwnershipJournal},
 };
+use crate::{
+    adapters::host_recovery::HostRecoveryBackend,
+    models::{Owner, RevisionFence, RouteKey, RouteOwner, RoutePhase, RouteSpec},
+};
+use std::{collections::BTreeMap, fs, os::unix::fs::PermissionsExt, path::Path};
 
-/// Temporary production adapter. It intentionally has no host mutation
-/// implementation; non-empty journals therefore stop service startup.
-pub(crate) struct DisabledHostBackend;
+fn directory() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    dir
+}
 
-impl RouteBackend for DisabledHostBackend {
-    fn block(&mut self, _spec: &RouteSpec) -> Result<(), BackendError> {
-        Err(BackendError)
+fn spec(old: bool, uid: u32) -> RouteSpec {
+    let raw = fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap();
+    let mut boot = [0; 16];
+    hex::decode_to_slice(raw.trim().replace('-', ""), &mut boot).unwrap();
+    if old {
+        boot[0] ^= 0x80;
     }
-    fn install(&mut self, _spec: &RouteSpec) -> Result<(), BackendError> {
-        Err(BackendError)
-    }
-    fn activate(&mut self, _spec: &RouteSpec) -> Result<(), BackendError> {
-        Err(BackendError)
-    }
-    fn remove_route(&mut self, _spec: &RouteSpec) -> Result<(), BackendError> {
-        Err(BackendError)
-    }
-    fn release_block_if_empty(&mut self, _spec: &RouteSpec) -> Result<(), BackendError> {
-        Err(BackendError)
-    }
-    fn reconcile_after_restart(
-        &mut self,
-        _spec: &RouteSpec,
-    ) -> Result<RecoveryOutcome, BackendError> {
-        Err(BackendError)
+    RouteSpec {
+        key: RouteKey {
+            slot: 7,
+            generation: 1,
+        },
+        owner: RouteOwner {
+            peer: Owner { uid, pid: 1234 },
+            start_ticks: 10,
+            scope_device: 11,
+            scope_inode: 12,
+            net_device: 13,
+            net_inode: 14,
+            user_device: 15,
+            user_inode: 16,
+            boot_id: boot,
+        },
+        revisions: RevisionFence {
+            application: 1,
+            group: None,
+            profile: 1,
+        },
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{
-        actions::ownership_journal::{JournalEntry, JournalIntent, JournalPayload},
-        actions::{OwnershipJournal, RouteLifecycle},
-        models::{Owner, RevisionFence, RouteKey, RouteOwner, RoutePhase},
-    };
-    use std::{collections::BTreeMap, fs, os::unix::fs::PermissionsExt};
+fn seed(path: &Path, route: RouteSpec) {
+    let mut journal = OwnershipJournal::open(path).unwrap();
+    let mut payload = JournalPayload::default();
+    payload
+        .generations
+        .insert(route.key.slot, route.key.generation);
+    payload.entries = BTreeMap::from([(
+        route.key.slot,
+        JournalEntry {
+            spec: route,
+            phase: RoutePhase::Active,
+            intent: JournalIntent::None,
+        },
+    )]);
+    journal.commit(payload).unwrap();
+}
 
-    fn private_dir() -> tempfile::TempDir {
-        let directory = tempfile::tempdir().unwrap();
-        fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700)).unwrap();
-        directory
-    }
+#[test]
+fn empty_journal_opens_without_mutation_grant() {
+    let dir = directory();
+    let backend = HostRecoveryBackend::for_tests(dir.path(), 1000);
+    let manager =
+        RouteLifecycle::open(backend, OwnershipJournal::open(dir.path()).unwrap()).unwrap();
+    assert_eq!(manager.next_generation(7), Some(1));
+}
 
-    fn spec() -> RouteSpec {
-        RouteSpec {
-            key: RouteKey {
-                slot: 7,
-                generation: 1,
-            },
-            owner: RouteOwner {
-                peer: Owner {
-                    uid: 1000,
-                    pid: 1234,
-                },
-                start_ticks: 10,
-                scope_device: 11,
-                scope_inode: 12,
-                net_device: 13,
-                net_inode: 14,
-                user_device: 15,
-                user_inode: 16,
-                boot_id: [1; 16],
-            },
-            revisions: RevisionFence {
-                application: 1,
-                group: None,
-                profile: 1,
-            },
-        }
-    }
+#[test]
+fn prior_boot_removes_only_journal_entry_and_keeps_generation() {
+    let dir = directory();
+    let route = spec(true, 1000);
+    seed(dir.path(), route);
+    let backend = HostRecoveryBackend::for_tests(dir.path(), 1000);
+    let manager =
+        RouteLifecycle::open(backend, OwnershipJournal::open(dir.path()).unwrap()).unwrap();
+    assert_eq!(manager.next_generation(7), Some(2));
+    assert!(manager.recovered_entries().is_empty());
+    drop(manager);
+    let journal = OwnershipJournal::open(dir.path()).unwrap();
+    assert!(journal.payload().entries.is_empty());
+    assert_eq!(journal.payload().generations.get(&7), Some(&1));
+}
 
-    #[test]
-    fn service_opens_a_durable_empty_journal_without_enabling_mutation() {
-        let directory = private_dir();
-        let journal = OwnershipJournal::open(directory.path()).unwrap();
-        let manager = RouteLifecycle::open(DisabledHostBackend, journal).unwrap();
-        assert_eq!(manager.next_generation(7), Some(1));
-        assert!(manager.recovered_entries().is_empty());
-    }
-
-    #[test]
-    fn service_fails_closed_and_keeps_unresolved_ownership_records() {
-        let directory = private_dir();
-        let route = spec();
-        {
-            let mut journal = OwnershipJournal::open(directory.path()).unwrap();
-            let mut payload = JournalPayload::default();
-            payload
-                .generations
-                .insert(route.key.slot, route.key.generation);
-            payload.entries = BTreeMap::from([(
-                route.key.slot,
-                JournalEntry {
-                    spec: route,
-                    phase: RoutePhase::Active,
-                    intent: JournalIntent::None,
-                },
-            )]);
-            journal.commit(payload).unwrap();
-        }
-
-        let journal = OwnershipJournal::open(directory.path()).unwrap();
-        assert!(matches!(
-            RouteLifecycle::open(DisabledHostBackend, journal),
-            Err(crate::actions::LifecycleError::RecoveryRequired)
-        ));
-
-        let journal = OwnershipJournal::open(directory.path()).unwrap();
-        let record = journal.payload().entries.get(&route.key.slot).unwrap();
-        assert_eq!(record.intent, JournalIntent::Recover);
-        assert_eq!(record.phase, RoutePhase::RecoveryRequired);
+#[test]
+fn unresolved_same_boot_and_wrong_user_preserve_recovery_intent() {
+    for route in [spec(false, 1000), spec(true, 1001)] {
+        let dir = directory();
+        seed(dir.path(), route);
+        let backend = HostRecoveryBackend::for_tests(dir.path(), 1000);
+        let result = RouteLifecycle::open(backend, OwnershipJournal::open(dir.path()).unwrap());
+        assert!(matches!(result, Err(LifecycleError::RecoveryRequired)));
+        let journal = OwnershipJournal::open(dir.path()).unwrap();
+        let entry = journal.payload().entries.get(&7).unwrap();
+        assert_eq!(entry.intent, JournalIntent::Recover);
+        assert_eq!(entry.phase, RoutePhase::RecoveryRequired);
+        assert_eq!(entry.spec, route);
     }
 }

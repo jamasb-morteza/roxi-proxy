@@ -10,3 +10,7 @@ mod service_socket;
 
 mod isolated_boundary;
 pub use isolated_boundary::IsolatedBoundary;
+
+mod host_attestation;
+mod host_quarantine;
+pub(crate) mod host_recovery;

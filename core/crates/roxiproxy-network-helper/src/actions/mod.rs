@@ -3,9 +3,9 @@ pub use dispatch::dispatch;
 mod ownership_journal;
 pub use ownership_journal::{JournalError, OwnershipJournal};
 mod route_lifecycle;
+#[cfg(test)]
 mod service_backend;
 pub use route_lifecycle::{LifecycleError, RouteLifecycle};
-pub(crate) use service_backend::DisabledHostBackend;
 
 mod supervise_fixture;
 pub use supervise_fixture::FixtureSupervisor;

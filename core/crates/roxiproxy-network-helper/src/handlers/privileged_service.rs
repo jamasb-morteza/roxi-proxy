@@ -1,6 +1,6 @@
 use crate::{
-    actions::{DisabledHostBackend, OwnershipJournal, RouteLifecycle},
-    adapters::ServiceSocket,
+    actions::{OwnershipJournal, RouteLifecycle},
+    adapters::{ServiceSocket, host_recovery::HostRecoveryBackend},
     handlers::serve_connection,
 };
 use std::{fs, os::unix::fs::MetadataExt, path::Path, process::ExitCode, time::Duration};
@@ -55,8 +55,9 @@ fn trusted_executable_at(executable: &Path, trusted_root: &Path, owner_uid: u32)
     true
 }
 
-/// Root-owned status service. The host backend deliberately refuses every
-/// mutation until production ownership attestation and recovery are shipped.
+/// Root-owned status service. Normal routing mutations remain disabled.
+/// Host recovery may release prior-boot records or attempt deny-only
+/// quarantine on a proven private namespace; incomplete recovery stops startup.
 pub async fn run(
     socket_path: &Path,
     state_directory: &Path,
@@ -76,6 +77,13 @@ pub async fn run(
         return ExitCode::FAILURE;
     }
 
+    let backend = match HostRecoveryBackend::new(state_directory, allowed_uid) {
+        Ok(backend) => backend,
+        Err(error) => {
+            eprintln!("roxiproxy-network-helper: host recovery boundary refused: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let journal = match OwnershipJournal::open(state_directory) {
         Ok(journal) => journal,
         Err(error) => {
@@ -83,7 +91,7 @@ pub async fn run(
             return ExitCode::FAILURE;
         }
     };
-    let _lifecycle = match RouteLifecycle::open(DisabledHostBackend, journal) {
+    let _lifecycle = match RouteLifecycle::open(backend, journal) {
         Ok(lifecycle) => lifecycle,
         Err(error) => {
             eprintln!("roxiproxy-network-helper: recovery startup refused: {error}");
