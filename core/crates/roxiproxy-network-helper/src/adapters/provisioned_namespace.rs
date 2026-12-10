@@ -105,6 +105,141 @@ impl ProvisionedNamespace {
         )
     }
 
+    /// QA only: use a disposable systemd delegated scope, never a host slice.
+    pub fn provision_bridge_fixture(state: &Path, key: RouteKey) -> Result<Self, BackendError> {
+        Self::provision_in(state, &Self::fixture_parent()?, key, None)
+    }
+
+    pub fn recover_bridge_fixture(state: &Path, key: RouteKey) -> Result<(), BackendError> {
+        Self::recover_in(state, &Self::fixture_parent()?, key)
+    }
+
+    fn fixture_parent() -> Result<PathBuf, BackendError> {
+        crate::actions::native_fixture_launcher::check_fixture_context()?;
+        let raw = fs::read_to_string("/proc/self/cgroup").map_err(|_| BackendError)?;
+        let parent = PathBuf::from("/sys/fs/cgroup")
+            .join(raw.trim().strip_prefix("0::/").ok_or(BackendError)?);
+        let name = parent
+            .file_name()
+            .and_then(|v| v.to_str())
+            .ok_or(BackendError)?;
+        if !name.starts_with("run-") || !name.ends_with(".scope") {
+            return Err(BackendError);
+        }
+        Ok(parent)
+    }
+
+    pub(crate) fn begin_fixture_bridge(&mut self) -> Result<(), BackendError> {
+        self.verify_fixture_boundary()?;
+        if self.record.phase != ProvisionPhase::Quarantined {
+            return Err(BackendError);
+        }
+        self.advance_fixture_phase(ProvisionPhase::BridgeStarting)
+    }
+
+    pub(crate) fn mark_fixture_bridge_ready(&mut self) -> Result<(), BackendError> {
+        self.verify_fixture_boundary()?;
+        self.advance_fixture_phase(ProvisionPhase::BridgeReady)
+    }
+
+    /// The bridge has been prepared, not authorized by the provider. The
+    /// daemon owns authentication and actual forwarding. No secret is logged.
+    fn advance_fixture_phase(&mut self, phase: ProvisionPhase) -> Result<(), BackendError> {
+        let next = ProvisionRecord {
+            phase,
+            ..self.record
+        };
+        self.ledger.advance(self.record, next)?;
+        self.record = next;
+        Ok(())
+    }
+
+    pub fn begin_fixture_revocation(&mut self) -> Result<(), BackendError> {
+        self.verify_fixture_boundary()?;
+        self.advance_fixture_phase(ProvisionPhase::BridgeRevoking)
+    }
+
+    pub(crate) fn fixture_namespace_target(&self) -> Result<String, BackendError> {
+        use std::os::fd::AsRawFd;
+        self.verify_fixture_boundary()?;
+        Ok(format!(
+            "--net=/proc/{}/fd/{}",
+            std::process::id(),
+            self.network.file.as_raw_fd()
+        ))
+    }
+
+    pub(crate) fn verify_fixture_boundary(&self) -> Result<(), BackendError> {
+        crate::actions::native_fixture_launcher::check_fixture_context()?;
+        if !matches!(
+            self.record.phase,
+            ProvisionPhase::Quarantined
+                | ProvisionPhase::BridgeStarting
+                | ProvisionPhase::BridgeReady
+                | ProvisionPhase::BridgeRevoking
+        ) || self.scope_path.parent() != Some(Self::fixture_parent()?.as_path())
+        {
+            return Err(BackendError);
+        }
+        check_scope(
+            &self.scope_path,
+            &self.scope,
+            self.record.scope.ok_or(BackendError)?,
+        )?;
+        self.network.verify()?;
+        self.network.quarantine(&self.marker)
+    }
+
+    /// The wrapper is our newly spawned, unreaped child, held at a trusted
+    /// entry gate before it can create the PID namespace or run any payload.
+    pub(crate) fn attach_fixture_wrapper(&self, wrapper: &Child) -> Result<(), BackendError> {
+        self.verify_fixture_boundary()?;
+        let pid = wrapper.id();
+        let status = fs::read_to_string(format!("/proc/{pid}/status")).map_err(|_| BackendError)?;
+        let parent = status
+            .lines()
+            .find_map(|line| line.strip_prefix("PPid:"))
+            .ok_or(BackendError)?
+            .trim();
+        if parent != std::process::id().to_string() {
+            return Err(BackendError);
+        }
+        fs::write(self.scope_path.join("cgroup.procs"), pid.to_string())
+            .map_err(|_| BackendError)?;
+        self.verify_fixture_membership(pid)
+    }
+
+    pub(crate) fn verify_fixture_membership(&self, pid: u32) -> Result<(), BackendError> {
+        check_scope(
+            &self.scope_path,
+            &self.scope,
+            self.record.scope.ok_or(BackendError)?,
+        )?;
+        let expected = self
+            .scope_path
+            .strip_prefix("/sys/fs/cgroup")
+            .map_err(|_| BackendError)?;
+        if fs::read_to_string(format!("/proc/{pid}/cgroup"))
+            .map_err(|_| BackendError)?
+            .trim()
+            != format!("0::/{}", expected.display())
+        {
+            return Err(BackendError);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn verify_fixture_peer(&self, pid: u32) -> Result<(), BackendError> {
+        self.verify_fixture_boundary()?;
+        self.verify_fixture_membership(pid)?;
+        if ns_identity(Path::new(&format!("/proc/{pid}/ns/net")))?
+            != self.record.network.ok_or(BackendError)?
+        {
+            return Err(BackendError);
+        }
+        Ok(())
+    }
+
     fn provision_in(
         state: &Path,
         parent: &Path,
@@ -265,12 +400,23 @@ impl ProvisionedNamespace {
             .into_iter()
             .find(|r| r.key == key)
             .ok_or(BackendError)?;
+        if record.phase == ProvisionPhase::Released
+            && record.boot_id == super::host_attestation::boot_id()?
+        {
+            return match fs::symlink_metadata(scope_path(parent, key)) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                _ => Err(BackendError),
+            };
+        }
         if record.boot_id != super::host_attestation::boot_id()?
             || !matches!(
                 record.phase,
                 ProvisionPhase::ScopeCreated
                     | ProvisionPhase::NamespaceCreated
                     | ProvisionPhase::Quarantined
+                    | ProvisionPhase::BridgeStarting
+                    | ProvisionPhase::BridgeReady
+                    | ProvisionPhase::BridgeRevoking
                     | ProvisionPhase::Releasing
             )
         {

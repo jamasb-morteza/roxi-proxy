@@ -1135,11 +1135,19 @@ async fn reviewed_transport_bridge_refuses_peer_and_consent_before_proxy_connect
 #[ignore = "requires explicit owned-bridge QA binary and unprivileged user namespaces"]
 async fn owned_namespace_bridge_real_native_transport_revocation() {
     for mode in ["revision", "supervisor", "cancel"] {
-        owned_namespace_session_case(mode).await;
+        owned_namespace_session_case(mode, false).await;
     }
 }
 
-async fn owned_namespace_session_case(mode: &str) {
+#[tokio::test]
+#[ignore = "requires provisioned bridge QA binary, mapped namespaces and delegated cgroup v2"]
+async fn provisioned_namespace_bridge_selected_provider_revocation() {
+    for mode in ["revision", "supervisor", "cancel", "scope"] {
+        owned_namespace_session_case(mode, true).await;
+    }
+}
+
+async fn owned_namespace_session_case(mode: &str, provisioned: bool) {
     use crate::engines::{
         actions::{observe_application_route, open_application_route},
         models::{ApplicationRoute, OwnedTransportSession},
@@ -1149,8 +1157,21 @@ async fn owned_namespace_session_case(mode: &str) {
     // enters a mapped user/net namespace. The daemon's private store policy
     // is unchanged. This path is explicit QA-only, not a production option.
     let binary = std::env::var("ROXI_QA_OWNED_BRIDGE_BIN").expect("QA fixture binary");
-    let owned = tokio::process::Command::new("/usr/bin/unshare")
-        .args(["-Urn", &binary])
+    use std::os::unix::fs::PermissionsExt;
+    let provision_state = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(
+        provision_state.path(),
+        std::fs::Permissions::from_mode(0o700),
+    )
+    .unwrap();
+    let mut launch = tokio::process::Command::new("/usr/bin/unshare");
+    launch.args(["-Urn", &binary]);
+    if provisioned {
+        launch
+            .arg("--provisioned-bridge")
+            .arg(provision_state.path());
+    }
+    let owned = launch
         .env(
             "ROXI_QA_PARENT_NET",
             std::fs::read_link("/proc/self/ns/net").unwrap(),
@@ -1166,7 +1187,11 @@ async fn owned_namespace_session_case(mode: &str) {
         .spawn()
         .unwrap();
     let supervisor_pid = owned.id().unwrap();
-    let owner = OwnedTransportSession::new(owned);
+    let owner = if provisioned {
+        OwnedTransportSession::new_provisioned_fixture(owned)
+    } else {
+        OwnedTransportSession::new(owned)
+    };
     let tls = TlsFixture::new();
     let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let destination = target.local_addr().unwrap();
@@ -1280,9 +1305,38 @@ async fn owned_namespace_session_case(mode: &str) {
         assert_eq!(ids.len(), 1);
         ids[0].parse().unwrap()
     }
-    let wrapper = child_of(supervisor_pid);
+    let wrapper = if provisioned {
+        let raw = std::fs::read_to_string(format!(
+            "/proc/{supervisor_pid}/task/{supervisor_pid}/children"
+        ))
+        .unwrap();
+        let children: Vec<u32> = raw
+            .split_whitespace()
+            .map(|pid| pid.parse().unwrap())
+            .collect();
+        assert_eq!(children.len(), 2);
+        // Keeper is a fixed sleep; only the wrapper has a PID namespace init.
+        *children
+            .iter()
+            .find(|pid| {
+                std::fs::read_to_string(format!("/proc/{pid}/task/{pid}/children"))
+                    .is_ok_and(|v| !v.trim().is_empty())
+            })
+            .unwrap()
+    } else {
+        child_of(supervisor_pid)
+    };
     let init = child_of(wrapper);
     let descendant = child_of(init);
+    let ledger_path = provision_state
+        .path()
+        .join("provisioning")
+        .join(format!("{supervisor_pid}-1.json"));
+    if provisioned {
+        let record: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&ledger_path).unwrap()).unwrap();
+        assert_eq!(record["record"]["phase"], "bridge_ready");
+    }
     match mode {
         "revision" => {
             let mut store = roxiproxy_core::providers::repositories::SqliteProfiles::open(
@@ -1305,11 +1359,24 @@ async fn owned_namespace_session_case(mode: &str) {
             .unwrap();
         }
         "cancel" => bridge.abort(),
+        "scope" if provisioned => {
+            // A live process leaving the attested scope invalidates the
+            // transport even when its executable/netns/PID are unchanged.
+            let cgroup = std::fs::read_to_string("/proc/self/cgroup").unwrap();
+            let parent = std::path::Path::new("/sys/fs/cgroup")
+                .join(cgroup.trim().strip_prefix("0::/").unwrap());
+            std::fs::write(parent.join("cgroup.procs"), init.to_string()).unwrap();
+        }
         _ => unreachable!(),
     }
     let finished = timeout(WAIT, bridge).await.unwrap();
     if mode == "cancel" {
         assert!(finished.unwrap_err().is_cancelled());
+    } else if mode == "scope" {
+        assert!(matches!(
+            finished.unwrap(),
+            Err(SupervisorError::IdentityMismatch)
+        ));
     } else {
         let _ = finished.unwrap();
     }
@@ -1341,6 +1408,44 @@ async fn owned_namespace_session_case(mode: &str) {
     timeout(WAIT, target_task).await.unwrap().unwrap();
     timeout(WAIT, proxy_task).await.unwrap().unwrap();
     assert!(!fixture.sentinel.exists());
+    if provisioned {
+        let cgroup = std::fs::read_to_string("/proc/self/cgroup").unwrap();
+        let scope = std::path::Path::new("/sys/fs/cgroup")
+            .join(cgroup.trim().strip_prefix("0::/").unwrap())
+            .join(format!("roxiproxy-{supervisor_pid}-1.scope"));
+        let deadline = tokio::time::Instant::now() + WAIT;
+        while scope.exists()
+            && !std::fs::read_to_string(scope.join("cgroup.events"))
+                .is_ok_and(|v| v.lines().any(|l| l == "populated 0"))
+        {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "scope still populated"
+            );
+            sleep(Duration::from_millis(10)).await;
+        }
+        let recovered = tokio::process::Command::new("/usr/bin/unshare")
+            .args(["-Urn", &binary, "--recover-provisioned-bridge"])
+            .arg(provision_state.path())
+            .arg(supervisor_pid.to_string())
+            .env(
+                "ROXI_QA_PARENT_NET",
+                std::fs::read_link("/proc/self/ns/net").unwrap(),
+            )
+            .env(
+                "ROXI_QA_PARENT_USER",
+                std::fs::read_link("/proc/self/ns/user").unwrap(),
+            )
+            .status()
+            .await
+            .unwrap();
+        assert!(recovered.success());
+        assert!(!scope.exists());
+        let record: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&ledger_path).unwrap()).unwrap();
+        assert_eq!(record["record"]["phase"], "released");
+        eprintln!("PASS: provisioned scope recovered after {mode}");
+    }
 }
 
 #[tokio::test]

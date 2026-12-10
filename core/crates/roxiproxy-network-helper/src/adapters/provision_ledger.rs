@@ -76,7 +76,11 @@ fn valid(record: &ProvisionRecord) -> bool {
         && match record.phase {
             ProvisionPhase::Preparing => !scope && !network,
             ProvisionPhase::ScopeCreated => scope && !network,
-            ProvisionPhase::NamespaceCreated | ProvisionPhase::Quarantined => scope && network,
+            ProvisionPhase::NamespaceCreated
+            | ProvisionPhase::Quarantined
+            | ProvisionPhase::BridgeStarting
+            | ProvisionPhase::BridgeReady
+            | ProvisionPhase::BridgeRevoking => scope && network,
             ProvisionPhase::Releasing | ProvisionPhase::Released => scope,
             ProvisionPhase::PriorBootRetired => scope || !network,
         }
@@ -237,10 +241,16 @@ impl ProvisionLedger {
                         ProvisionPhase::NamespaceCreated,
                         ProvisionPhase::Quarantined
                     )
+                    | (ProvisionPhase::Quarantined, ProvisionPhase::BridgeStarting)
+                    | (ProvisionPhase::BridgeStarting, ProvisionPhase::BridgeReady)
+                    | (ProvisionPhase::BridgeReady, ProvisionPhase::BridgeRevoking)
                     | (
                         ProvisionPhase::ScopeCreated
                             | ProvisionPhase::NamespaceCreated
-                            | ProvisionPhase::Quarantined,
+                            | ProvisionPhase::Quarantined
+                            | ProvisionPhase::BridgeStarting
+                            | ProvisionPhase::BridgeReady
+                            | ProvisionPhase::BridgeRevoking,
                         ProvisionPhase::Releasing
                     )
                     | (ProvisionPhase::Releasing, ProvisionPhase::Released)
@@ -249,6 +259,9 @@ impl ProvisionLedger {
                             | ProvisionPhase::ScopeCreated
                             | ProvisionPhase::NamespaceCreated
                             | ProvisionPhase::Quarantined
+                            | ProvisionPhase::BridgeStarting
+                            | ProvisionPhase::BridgeReady
+                            | ProvisionPhase::BridgeRevoking
                             | ProvisionPhase::Releasing,
                         ProvisionPhase::PriorBootRetired
                     )
@@ -401,5 +414,85 @@ mod tests {
             ProvisionPhase::PriorBootRetired
         );
         assert!(ledger.reserve(k).is_err());
+    }
+    #[test]
+    fn bridge_phases_are_one_shot_and_recovery_blocks_readiness() {
+        let d = state();
+        let ledger = ProvisionLedger::open(d.path()).unwrap();
+        let k = RouteKey {
+            slot: 9,
+            generation: 1,
+        };
+        let mut current = ledger.reserve(k).unwrap();
+        for next in [
+            ProvisionRecord {
+                phase: ProvisionPhase::ScopeCreated,
+                scope: Some((1, 2)),
+                ..current
+            },
+            ProvisionRecord {
+                phase: ProvisionPhase::NamespaceCreated,
+                scope: Some((1, 2)),
+                network: Some((3, 4)),
+                ..current
+            },
+            ProvisionRecord {
+                phase: ProvisionPhase::Quarantined,
+                scope: Some((1, 2)),
+                network: Some((3, 4)),
+                ..current
+            },
+            ProvisionRecord {
+                phase: ProvisionPhase::BridgeStarting,
+                scope: Some((1, 2)),
+                network: Some((3, 4)),
+                ..current
+            },
+            ProvisionRecord {
+                phase: ProvisionPhase::BridgeReady,
+                scope: Some((1, 2)),
+                network: Some((3, 4)),
+                ..current
+            },
+        ] {
+            ledger.advance(current, next).unwrap();
+            current = next;
+        }
+        assert!(
+            ledger
+                .advance(
+                    current,
+                    ProvisionRecord {
+                        phase: ProvisionPhase::BridgeStarting,
+                        ..current
+                    }
+                )
+                .is_err()
+        );
+        drop(ledger);
+        let reopened = ProvisionLedger::open(d.path()).unwrap();
+        assert_eq!(reopened.records().unwrap(), vec![current]);
+        assert!(reopened.require_clear().is_err());
+        let next = ProvisionRecord {
+            phase: ProvisionPhase::BridgeRevoking,
+            ..current
+        };
+        reopened.advance(current, next).unwrap();
+        let releasing = ProvisionRecord {
+            phase: ProvisionPhase::Releasing,
+            ..next
+        };
+        reopened.advance(next, releasing).unwrap();
+        reopened
+            .advance(
+                releasing,
+                ProvisionRecord {
+                    phase: ProvisionPhase::Released,
+                    ..releasing
+                },
+            )
+            .unwrap();
+        reopened.require_clear().unwrap();
+        assert!(reopened.reserve(k).is_err());
     }
 }

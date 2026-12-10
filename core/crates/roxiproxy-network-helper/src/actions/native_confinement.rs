@@ -98,16 +98,37 @@ pub(super) fn create_filter() -> Result<FilterFile, BackendError> {
 }
 
 pub fn native_bridge_entry(parent: u32, filter_path: &Path) -> Result<(), BackendError> {
+    bridge_entry(parent, filter_path, false)
+}
+pub fn provisioned_bridge_entry(parent: u32, filter_path: &Path) -> Result<(), BackendError> {
+    bridge_entry(parent, filter_path, true)
+}
+fn bridge_entry(parent: u32, filter_path: &Path, provisioned: bool) -> Result<(), BackendError> {
     super::native_fixture_launcher::prepare_native_entry(parent)?;
+    if provisioned {
+        use std::io::Read;
+        let mut gate = [0u8; 1];
+        std::io::stdin()
+            .read_exact(&mut gate)
+            .map_err(|_| BackendError)?;
+        if gate != *b"G" {
+            return Err(BackendError);
+        }
+        // Parent joins us to the reserved cgroup before this gate. No new
+        // network namespace may replace the provisioned one.
+    }
     // Reject a changed filter rather than silently using a weaker policy.
     // Path-based setpriv still requires a trusted same-UID launch owner.
     if std::fs::read(filter_path).map_err(|_| BackendError)? != filter() || filter().is_empty() {
         return Err(BackendError);
     }
     let exe = std::env::current_exe().map_err(|_| BackendError)?;
-    let _error = Command::new("/usr/bin/unshare")
+    let mut command = Command::new("/usr/bin/unshare");
+    if !provisioned {
+        command.arg("--net");
+    }
+    let _error = command
         .args([
-            "--net",
             "--pid",
             "--fork",
             "--kill-child=SIGKILL",

@@ -61,21 +61,36 @@ fn terminated(pid: u32, expected: u64) -> Result<bool, BackendError> {
 
 impl OwnedNamespace {
     pub fn launch() -> Result<Self, BackendError> {
-        Self::launch_inner("idle", false)
+        Self::launch_inner("idle", false, None)
     }
     pub(crate) fn launch_relay() -> Result<Self, BackendError> {
-        Self::launch_inner("relay", false)
+        Self::launch_inner("relay", false, None)
     }
     /// Fixed example-only native trampoline. No arbitrary app or argv grant.
     pub fn launch_native_fixture() -> Result<Self, BackendError> {
-        Self::launch_inner("idle", true)
+        Self::launch_inner("idle", true, None)
     }
     /// Fixed fixture which connects from inside the owned namespace over
     /// one filesystem Unix socket. No general application launch.
     pub fn launch_bridge_fixture() -> Result<Self, BackendError> {
-        Self::launch_inner("bridge", true)
+        Self::launch_inner("bridge", true, None)
     }
-    fn launch_inner(mode: &'static str, native: bool) -> Result<Self, BackendError> {
+    /// Fixed QA payload only; uses the already quarantined provisioned netns
+    /// and places the wrapper in its cgroup before allowing it to fork.
+    pub fn launch_provisioned_bridge_fixture(
+        provision: &mut crate::adapters::ProvisionedNamespace,
+    ) -> Result<Self, BackendError> {
+        provision.begin_fixture_bridge()?;
+        let owned = Self::launch_inner("bridge", true, Some(provision))?;
+        provision.mark_fixture_bridge_ready()?;
+        Ok(owned)
+    }
+
+    fn launch_inner(
+        mode: &'static str,
+        native: bool,
+        provision: Option<&crate::adapters::ProvisionedNamespace>,
+    ) -> Result<Self, BackendError> {
         super::native_fixture_launcher::check_fixture_context()?;
         // Exclusive cooperative launch lease on the outer network namespace
         // descriptor. No filesystem lock path or client-provided identifiers.
@@ -85,9 +100,20 @@ impl OwnedNamespace {
         // util-linux sets a parent-death signal on namespace init. If the
         // wrapper dies, init dies; PID namespace teardown kills descendants.
         let mut command = if native {
-            let mut command = Command::new(std::env::current_exe().map_err(|_| BackendError)?);
+            let exe = std::env::current_exe().map_err(|_| BackendError)?;
+            let mut command = if let Some(provision) = provision {
+                let mut cmd = Command::new("/usr/bin/nsenter");
+                cmd.arg(provision.fixture_namespace_target()?)
+                    .arg("--")
+                    .arg(&exe);
+                cmd
+            } else {
+                Command::new(&exe)
+            };
             command
-                .arg(if mode == "bridge" {
+                .arg(if provision.is_some() {
+                    "--provisioned-bridge-launch"
+                } else if mode == "bridge" {
                     "--native-bridge-launch"
                 } else {
                     "--native-fixture-launch"
@@ -127,8 +153,16 @@ impl OwnedNamespace {
             .stderr(Stdio::inherit())
             .spawn()
             .map_err(|_| BackendError)?;
-        let control = wrapper.stdin.take();
+        let mut control = wrapper.stdin.take();
         let result = (|| {
+            if let Some(provision) = provision {
+                provision.attach_fixture_wrapper(&wrapper)?;
+                control
+                    .as_mut()
+                    .ok_or(BackendError)?
+                    .write_all(b"G")
+                    .map_err(|_| BackendError)?;
+            }
             let stdout = wrapper.stdout.take().ok_or(BackendError)?;
             let (tx, rx) = mpsc::sync_channel(1);
             thread::spawn(move || {
@@ -169,6 +203,10 @@ impl OwnedNamespace {
             let pid = File::open(format!("/proc/{init_pid}/ns/pid")).map_err(|_| BackendError)?;
             if start_ticks(init_pid)? != init_start {
                 return Err(BackendError);
+            }
+            if let Some(provision) = provision {
+                provision.verify_fixture_peer(init_pid)?;
+                provision.verify_fixture_peer(wrapper.id())?;
             }
             Ok((init_pid, init_start, net, pid))
         })();

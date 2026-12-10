@@ -22,4 +22,4 @@ pub use native_fixture_launcher::native_fixture_entry;
 mod native_bridge_payload;
 pub use native_bridge_payload::{native_bridge_descendant, native_bridge_payload};
 mod native_confinement;
-pub use native_confinement::native_bridge_entry;
+pub use native_confinement::{native_bridge_entry, provisioned_bridge_entry};

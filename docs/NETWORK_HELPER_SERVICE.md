@@ -190,3 +190,57 @@ the authenticated selected-provider relay, prove exact route activation
 and withdrawal, and reconcile persistent anchors without relying on an
 untrusted PID. Existing host status service capabilities and mutation
 restrictions remain unchanged.
+
+## RP-06B.06B.02 — provisioned authenticated transport acceptance
+
+The example-only provisioned bridge joins the already pinned namespace
+descriptor via nsenter, rather than creating a replacement network
+namespace. The supervisor moves its own newly spawned wrapper into the
+reserved cgroup while the wrapper is held at a one-byte trusted entry
+gate. Only then may it create the private PID namespace and exec the
+fixed native payload with all capabilities dropped, no-new-privs and
+the existing seccomp filter. The init and wrapper are checked against
+the provisioned namespace and cgroup. The daemon independently derives
+the expected scope from its trusted supervisor, pins the cgroup v2
+directory identity, and verifies both memberships during transport
+admission and periodic observation. No external IPC selects a PID,
+executable, namespace or socket destination.
+
+The checksummed provision ledger extends the one-shot lifecycle:
+Quarantined -> BridgeStarting -> BridgeReady -> BridgeRevoking ->
+Releasing -> Released. BridgeStarting is persisted before spawn;
+BridgeReady records confinement readiness, **not** authenticated route
+authorization. The existing one-shot peer credential and HMAC handshake,
+reviewed destination and native provider route checks still own
+authentication and forwarding. No transport secret is persisted. An
+abrupt exit retains the durable phase and blocks readiness; recovery
+only retires the exact empty cgroup. Normal completion allows bounded
+orderly teardown before escalation. No fallback to a direct connection
+or arbitrary network destination is introduced.
+
+Actual isolated acceptance uses a disposable TLS target and HTTP CONNECT
+proxy via the real native engine, a mapped network/user namespace and
+a delegated systemd user scope. The fixed client exchanges payload
+through the selected provider. Four scenarios verify revocation and
+closure of the upstream and confined process tree: application revision
+change, supervisor SIGKILL, cancellation and migration of a live peer
+out of its attested cgroup. Recovery reopens the ledger, removes the
+exact empty scope, and observes Released. Repeated recovery after
+explicit release refuses same-name replacements.
+
+Reproduce on the ordinary development user (no host mutation):
+```sh
+cd core
+cargo build --offline --locked -p roxiproxy-network-helper --example owned_bridge
+ROXI_QA_OWNED_BRIDGE_BIN="$PWD/target/debug/examples/owned_bridge"   systemd-run --user --scope -p Delegate=yes   cargo test --offline --locked -p roxiproxy-daemon --lib   provisioned_namespace_bridge_selected_provider_revocation -- --ignored --nocapture
+```
+
+This is a fixed fixture transport, not production application routing.
+The review is used for selecting and revoking the native route, but
+the reviewed desktop executable itself is not executed. The namespace
+remains disconnected (only loopback and the deny-only nftables guard),
+with a one-shot authenticated filesystem Unix socket to the daemon.
+Persistent bind-mounted namespace anchors are still not available or
+tested, and no selected-provider host IP route, general application
+execution, or privileged service mutation has been enabled. A filesystem
+Unix socket allowlist and full arbitrary-app confinement are still open.

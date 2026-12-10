@@ -883,3 +883,24 @@ route is admitted by this API. Durable bind-mounted namespace anchors,
 reviewed application/relay binding and exact selected-provider route
 activation/withdrawal/recovery remain RP-06B.06B.02 P0. See
 NETWORK_HELPER_SERVICE.md for the lifecycle and constraints.
+
+## RP-06B.06B.02 — provisioned selected-provider bridge
+
+The existing authenticated fixed native bridge now reuses the actual
+provisioned namespace and reserved cgroup. A launch gate holds the
+wrapper until its membership is independently checked; the private
+PID namespace and confined native fixture are created only after the
+gate opens. The daemon pins the expected cgroup identity and checks the
+wrapper and peer memberships before and during the destination-scoped
+transport. Durable BridgeStarting/BridgeReady/BridgeRevoking records
+fence launch replay and preserve unresolved intent after crash.
+BridgeReady is preparation evidence, not provider authorization.
+
+Actual selected native HTTP CONNECT and TLS observation acceptance with
+a disposable proxy and target confirms revision-change, supervisor
+SIGKILL, cancellation and cgroup-departure revocation, with upstream
+closure, process-tree termination, and exact empty-scope reconciliation.
+No host routing is enabled. The fixed client is not a reviewed arbitrary
+desktop executable; durable namespace mount anchors, privileged
+selected-route installation and full process authorization remain
+RP-06B.06B.03 P0. See NETWORK_HELPER_SERVICE.md for reproduction.

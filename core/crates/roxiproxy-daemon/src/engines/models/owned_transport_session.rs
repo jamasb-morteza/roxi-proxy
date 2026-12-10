@@ -19,13 +19,26 @@ const HANDOFF_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub struct OwnedTransportSession {
     child: Child,
+    provisioned_fixture: bool,
 }
 
 impl OwnedTransportSession {
     /// The child must be launched by a trusted internal owner with piped
     /// stdin/stdout. Never accept executable paths or PIDs from IPC.
     pub fn new(child: Child) -> Self {
-        Self { child }
+        Self {
+            child,
+            provisioned_fixture: false,
+        }
+    }
+
+    /// The expected cgroup is independently derived from this QA supervisor.
+    #[cfg(test)]
+    pub(crate) fn new_provisioned_fixture(child: Child) -> Self {
+        Self {
+            child,
+            provisioned_fixture: true,
+        }
     }
 
     pub async fn run(
@@ -34,6 +47,19 @@ impl OwnedTransportSession {
         consent: bool,
     ) -> Result<(u64, u64), SupervisorError> {
         let result = self.run_inner(route, consent).await;
+        // On a prepared fixture's normal path, stdin closure requests
+        // ordered teardown; allow the controller to finish its durable
+        // release before escalating to SIGKILL. Cancellation still uses Drop.
+        if self.provisioned_fixture {
+            drop(self.child.stdin.take());
+            if let Ok(Ok(status)) = timeout(HANDOFF_TIMEOUT, self.child.wait()).await {
+                return if status.success() {
+                    result
+                } else {
+                    result.and(Err(SupervisorError::Stop))
+                };
+            }
+        }
         // Reap on all normal/error paths. Drop remains the cancellation
         // fallback, where synchronous confirmation is not possible.
         if self
@@ -99,7 +125,11 @@ impl OwnedTransportSession {
             .and_then(|s| s.parse().ok())
             .ok_or(SupervisorError::Invalid)?;
         let uid = rustix::process::geteuid().as_raw();
-        let peer = AttestedTransportPeer::capture(pid, uid, supervisor)?;
+        let peer = if self.provisioned_fixture {
+            AttestedTransportPeer::capture_provisioned(pid, uid, supervisor)?
+        } else {
+            AttestedTransportPeer::capture(pid, uid, supervisor)?
+        };
         let dir = tempfile::tempdir().map_err(|_| SupervisorError::Runtime)?;
         let path = dir.path().join("transport.sock");
         let listener = UnixListener::bind(&path).map_err(|_| SupervisorError::Runtime)?;

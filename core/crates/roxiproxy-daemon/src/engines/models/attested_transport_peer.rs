@@ -18,6 +18,7 @@ pub struct AttestedTransportPeer {
     pid_namespace: File,
     user: File,
     executable: File,
+    provisioned_scope: Option<(std::path::PathBuf, File)>,
 }
 fn invalid() -> SupervisorError {
     SupervisorError::IdentityMismatch
@@ -106,10 +107,46 @@ impl AttestedTransportPeer {
             pid_namespace,
             user,
             executable,
+            provisioned_scope: None,
         };
         peer.verify()?;
         Ok(peer)
     }
+    /// QA-only independent cgroup attestation for the provisioned bridge.
+    /// The scope is derived from the observed supervisor, not IPC input.
+    pub(crate) fn capture_provisioned(
+        pid: u32,
+        uid: u32,
+        supervisor: u32,
+    ) -> Result<Self, SupervisorError> {
+        let mut peer = Self::capture(pid, uid, supervisor)?;
+        let membership =
+            fs::read_to_string(format!("/proc/{supervisor}/cgroup")).map_err(|_| invalid())?;
+        let relative = membership.trim().strip_prefix("0::/").ok_or_else(invalid)?;
+        let parent = std::path::Path::new("/sys/fs/cgroup").join(relative);
+        let name = parent
+            .file_name()
+            .and_then(|v| v.to_str())
+            .ok_or_else(invalid)?;
+        if !name.starts_with("run-") || !name.ends_with(".scope") {
+            return Err(invalid());
+        }
+        let path = parent.join(format!("roxiproxy-{supervisor}-1.scope"));
+        let file = File::open(&path).map_err(|_| invalid())?;
+        let meta = file.metadata().map_err(|_| invalid())?;
+        if !meta.is_dir()
+            || meta.uid() != uid
+            || meta.mode() & 0o022 != 0
+            || rustix::fs::fstatfs(&file).map_err(|_| invalid())?.f_type as u64 != 0x63677270
+            || fs::canonicalize(&path).map_err(|_| invalid())? != path
+        {
+            return Err(invalid());
+        }
+        peer.provisioned_scope = Some((path, file));
+        peer.verify()?;
+        Ok(peer)
+    }
+
     pub fn pid(&self) -> u32 {
         self.pid
     }
@@ -146,6 +183,23 @@ impl AttestedTransportPeer {
             || identity(&ns(self.supervisor, "user")?)? != identity(&self.user)?
         {
             return Err(invalid());
+        }
+        if let Some((path, file)) = &self.provisioned_scope {
+            let expected = path.strip_prefix("/sys/fs/cgroup").map_err(|_| invalid())?;
+            if fs::canonicalize(path).map_err(|_| invalid())? != *path
+                || identity(file)? != identity(&File::open(path).map_err(|_| invalid())?)?
+            {
+                return Err(invalid());
+            }
+            for pid in [self.pid, self.wrapper] {
+                if fs::read_to_string(format!("/proc/{pid}/cgroup"))
+                    .map_err(|_| invalid())?
+                    .trim()
+                    != format!("0::/{}", expected.display())
+                {
+                    return Err(invalid());
+                }
+            }
         }
         let status =
             fs::read_to_string(format!("/proc/{}/status", self.pid)).map_err(|_| invalid())?;
