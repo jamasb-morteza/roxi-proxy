@@ -858,3 +858,28 @@ arbitrary privileged mutation. The root-owned anchor provisioner, complete
 selected-provider route backend, independent launch authorization, complete
 egress containment and real root/systemd restart acceptance remain open.
 See NETWORK_HELPER_SERVICE.md.
+
+## RP-06B.06B — durable namespace provisioning foundation
+
+Added the root-only inert ProvisionedNamespace library API, with an
+exclusive checksummed provisioning ledger separate from the route
+ownership journal. Durable generation reservation precedes resource
+allocation, and cgroup v2 and pinned netns identities are written at
+separate checkpoints before declaring Quarantined. A fixed capability-free
+keeper with parent-death SIGKILL holds an initially disconnected namespace.
+Only the exact newly created cgroup is used; no existing scope is adopted.
+Release records intent, stops only the keeper, verifies empty membership
+and removes the exact cgroup. Abandoned inert-scope recovery refuses
+populated/replaced/unknown resources. The status service holds the ledger
+lock and refuses incomplete same-boot provisions; prior-boot reservations
+retire without mutating new-boot kernel state.
+
+Two actual delegated cgroup/network namespace acceptance tests cover
+creation, quarantine, explicit teardown, live foreign members, collision,
+generation replay and supervisor SIGKILL with keeper death and exact
+empty-scope recovery. Previous quarantine regression also passes. No
+host network or installed plugin changed. No application or provider
+route is admitted by this API. Durable bind-mounted namespace anchors,
+reviewed application/relay binding and exact selected-provider route
+activation/withdrawal/recovery remain RP-06B.06B.02 P0. See
+NETWORK_HELPER_SERVICE.md for the lifecycle and constraints.

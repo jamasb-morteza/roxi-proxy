@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const CGROUP2_MAGIC: u64 = 0x63677270;
+pub(super) const CGROUP2_MAGIC: u64 = 0x63677270;
 const NSFS_MAGIC: u64 = 0x6e736673;
 
 pub(super) fn boot_id() -> Result<[u8; 16], BackendError> {

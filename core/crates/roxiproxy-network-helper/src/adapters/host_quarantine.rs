@@ -10,7 +10,7 @@ use std::{
 };
 
 impl PinnedNetwork {
-    fn command(
+    pub(super) fn command(
         &self,
         program: &str,
         args: &[&str],
@@ -64,7 +64,7 @@ impl PinnedNetwork {
         Ok(output)
     }
 
-    fn nft_json(&self, args: &[&str]) -> Result<Value, BackendError> {
+    pub(super) fn nft_json(&self, args: &[&str]) -> Result<Value, BackendError> {
         let mut full = vec!["-j"];
         full.extend_from_slice(args);
         let out = self.command("/usr/bin/nft", &full, None)?;

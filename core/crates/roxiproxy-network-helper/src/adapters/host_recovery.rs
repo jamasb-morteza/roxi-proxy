@@ -11,6 +11,7 @@ pub(crate) struct HostRecoveryBackend {
     state: PathBuf,
     allowed_uid: u32,
     boot: [u8; 16],
+    _provision_ledger: Option<super::provision_ledger::ProvisionLedger>,
 }
 
 impl HostRecoveryBackend {
@@ -20,10 +21,14 @@ impl HostRecoveryBackend {
         if allowed_uid == 0 || allowed_uid == u32::MAX {
             return Err(BackendError);
         }
+        let ledger = super::provision_ledger::ProvisionLedger::open(state)?;
+        ledger.retire_prior_boots()?;
+        ledger.require_clear()?;
         Ok(Self {
             state: state.into(),
             allowed_uid,
             boot: boot_id()?,
+            _provision_ledger: Some(ledger),
         })
     }
 
@@ -33,6 +38,7 @@ impl HostRecoveryBackend {
             state: state.into(),
             allowed_uid,
             boot: boot_id().unwrap(),
+            _provision_ledger: None,
         }
     }
 
@@ -123,6 +129,7 @@ mod tests {
             state: "/nonexistent".into(),
             allowed_uid: 1000,
             boot: current,
+            _provision_ledger: None,
         };
         assert_eq!(
             backend.reconcile_after_restart(&spec(old, 1000)),

@@ -76,8 +76,9 @@ by the per-user installer.
 ## Remaining P0 work
 
 - Provision root-owned, per-generation cgroups and nsfs anchors transactionally,
-  recording their identity before admitting a route. The recovery reader
-  exists, but this privileged provisioner and its lifecycle do not.
+  recording their identity before admitting a route. RP-06B.06B adds
+  an inert provisioner and separate ledger; the durable bind-mounted
+  namespace anchor and reviewed application/relay integration are open.
 - Implement selected-provider route install, activation, exact withdrawal
   and release in the owned namespace. Add boot-local route identity and
   recovery of all owned kernel resources; do not delete resources merely
@@ -132,3 +133,60 @@ recreation, retained unrelated table, and pinned namespace survival after
 the original process exits. Separate regular tests cover process identity
 mismatch and durable prior-boot release with monotonic generations; the
 full root-owned anchor/provisioning and systemd integration are not tested.
+
+
+## RP-06B.06B — transactional inert provisioning
+
+The root-only library action ProvisionedNamespace::provision requires an
+existing root-owned /sys/fs/cgroup/roxiproxy.slice and a private root state
+directory. It is not exposed through IPC and is not invoked by the status
+service. One cooperating controller holds an exclusive provisioning
+directory lock. Each slot/generation is reserved before allocating a
+cgroup or spawning the fixed keeper; records are checksummed, bounded,
+mode 0600, and synchronized with file/directory fsync. The ledger currently
+allows only one unfinished reservation at a time and at most 4096 records;
+released and prior-boot-retired entries fence generation replay.
+
+Phase transitions are Preparing -> ScopeCreated -> NamespaceCreated ->
+Quarantined -> Releasing -> Released. Scope and network device/inode
+identities are durably recorded at separate checkpoints. The keeper
+is a fixed non-forking sleep process with parent-death SIGKILL, dropped
+capabilities and no-new-privs. It starts in a fresh netns, never receives
+an app executable, arbitrary argv or provider credentials, and is moved
+to the exact newly created cgroup. The namespace has only loopback and
+a namespace-local deny-only nftables guard bound to its generation and
+identities. No host route or link is created.
+
+Explicit release revalidates the scope and guard, records release intent,
+terminates only the owned keeper, waits for populated 0, and removes only
+the exact empty cgroup (not recursively). Dropping an unreleased lease
+kills the keeper but leaves the durable record. A trusted root caller may
+invoke recover_abandoned for a recorded inert scope: exact identity and
+empty membership are required; a populated or replaced scope is refused,
+and unknown members are never killed. A crash before scope identity is
+recorded remains ambiguous and requires reconciliation, never guessed
+deletion. Old-boot reservations are retired without touching new-boot
+resources. The status service acquires the same lock for its lifetime
+and refuses publication if any same-boot provision remains unresolved.
+
+Acceptance used a mapped user/network namespace and delegated disposable
+systemd user scope, including an actual SIGKILL of the provisioning
+controller, parent-death keeper termination, restart of the ledger,
+foreign name collision preservation, foreign live member refusal,
+explicit release and replay refusal. The previous dual-stack ICMP/TCP/UDP
+quarantine test passed again. 329 regular workspace tests passed, zero
+failed (15 default-ignored); three kernel tests were run independently.
+Clippy and formatting passed.
+
+This is an inert provisioning boundary, not a production route grant.
+The namespace descriptor is pinned only for the lifetime of the controller;
+no durable bind mount or reviewed app process is created. The root
+provisioning API, real systemd deployment and persistent nsfs anchor
+lifecycle have not been accepted on the host. The remote execution
+environment refused the mount-teardown command needed for a safe
+persistent-anchor experiment; no workaround or host mount was attempted.
+The next gate is to bind a provisioned scope to a reviewed executable and
+the authenticated selected-provider relay, prove exact route activation
+and withdrawal, and reconcile persistent anchors without relying on an
+untrusted PID. Existing host status service capabilities and mutation
+restrictions remain unchanged.

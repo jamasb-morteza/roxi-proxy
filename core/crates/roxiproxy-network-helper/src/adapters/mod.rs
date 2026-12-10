@@ -14,3 +14,7 @@ pub use isolated_boundary::IsolatedBoundary;
 mod host_attestation;
 mod host_quarantine;
 pub(crate) mod host_recovery;
+
+pub(crate) mod provision_ledger;
+mod provisioned_namespace;
+pub use provisioned_namespace::ProvisionedNamespace;

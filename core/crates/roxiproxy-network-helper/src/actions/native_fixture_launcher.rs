@@ -7,7 +7,7 @@ use std::{
     process::Command,
 };
 
-pub(super) fn check_fixture_context() -> Result<(), BackendError> {
+pub(crate) fn check_fixture_context() -> Result<(), BackendError> {
     let map = fs::read_to_string("/proc/self/uid_map").map_err(|_| BackendError)?;
     let fields: Vec<_> = map.split_whitespace().collect();
     if fields.len() != 3
