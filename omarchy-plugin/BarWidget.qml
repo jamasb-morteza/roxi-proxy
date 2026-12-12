@@ -110,6 +110,11 @@ BarWidget {
     return action === "tun-on" || action === "tun-off"
   }
 
+  function localFilePath(url) {
+    const value = String(url)
+    return value.startsWith("file:///") ? decodeURIComponent(value.slice(7)) : ""
+  }
+
   function openFilePicker(purpose, engine) {
     restorePanelAfterPicker = restorePanelAfterPicker || panel.open
     panel.open = false
@@ -367,7 +372,15 @@ BarWidget {
           root.status = response.message || response.path || strings.t("saved")
           Qt.callLater(() => root.invoke("list", []))
         }
+        if (!pickerRequested && root.restorePanelAfterPicker) {
+          root.restorePanelAfterPicker = false
+          panel.open = true
+        }
       } catch (_) {
+        if (root.restorePanelAfterPicker) {
+          root.restorePanelAfterPicker = false
+          panel.open = true
+        }
         root.status = strings.t("failed")
         if (root.operation.startsWith("tun-") || root.operation.startsWith("desktop-") || root.operation === "iran-update") root.deviceError = "Device operation returned no valid result. Refresh to check actual status."
         root.connectAfterSave = false
@@ -383,7 +396,7 @@ BarWidget {
       ? ["Executable files (*)", "All files (*)"]
       : ["Proxy exports (*.json *.txt *.conf)", "All files (*)"]
     onAccepted: {
-      const selectedPath = selectedFile.toLocalFile()
+      const selectedPath = root.localFilePath(selectedFile)
       const purpose = root.pendingFilePurpose
       const engine = root.pendingFileEngine
       root.pendingFilePurpose = ""
@@ -409,7 +422,7 @@ BarWidget {
       ? "Select Throne data or installation folder"
       : "Select v2rayN data or installation folder"
     onAccepted: {
-      const selectedPath = selectedFolder.toLocalFile()
+      const selectedPath = root.localFilePath(selectedFolder)
       const action = root.pendingFolderAction
       root.pendingFolderAction = ""
       if (selectedPath && (action === "throne" || action === "v2rayn"))

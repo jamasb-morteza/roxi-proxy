@@ -50,6 +50,37 @@ class RecoveryDialogTests(unittest.TestCase):
         self.assertEqual(selected, alternative)
         self.assertFalse(any(self.runtime.iterdir()))
 
+    def test_response_publication_is_exclusive_under_concurrent_writers(self):
+        request_id = uuid4().hex
+        request_path, response_path = recovery_dialog._paths(request_id)
+        recovery_dialog._create_private_json(request_path, {
+            "request_id": request_id, "expires_at": 4_000_000_000,
+            "profiles": [{"id": "b" * 32}],
+        }, recovery_dialog.MAX_REQUEST_BYTES)
+        def resolve(selection):
+            try:
+                recovery_dialog.resolve_request(request_id, selection)
+                return selection
+            except FileExistsError:
+                return None
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            outcomes = list(executor.map(resolve, ["direct", "cancel"]))
+        winners = [value for value in outcomes if value is not None]
+        self.assertEqual(len(winners), 1)
+        self.assertEqual(recovery_dialog._read_private_json(response_path, recovery_dialog.MAX_RESPONSE_BYTES)["selection"], winners[0])
+        self.assertEqual(set(self.runtime.iterdir()), {request_path, response_path})
+
+    def test_mismatched_response_request_id_is_rejected(self):
+        def summon(payload):
+            _, response_path = recovery_dialog._paths(payload["request_id"])
+            recovery_dialog._create_private_json(response_path, {
+                "request_id": "c" * 32, "selection": "direct",
+            }, recovery_dialog.MAX_RESPONSE_BYTES)
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            recovery_dialog.request_choice(app_name="QA", connection_name="QA", reason="failed",
+                failed_profile_id="a" * 32, profiles=[], timeout=1, summon=summon)
+        self.assertFalse(any(self.runtime.iterdir()))
+
     def test_unlisted_profile_is_rejected(self):
         request_id = uuid4().hex
         request_path, _ = recovery_dialog._paths(request_id)

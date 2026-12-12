@@ -8,6 +8,7 @@ import re
 import shutil
 import stat
 import subprocess
+import tempfile
 import time
 from uuid import uuid4
 
@@ -80,16 +81,17 @@ def _create_private_json(path: Path, value: dict, max_bytes: int) -> None:
     payload = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     if len(payload) > max_bytes:
         raise ValueError("Recovery request exceeds its size limit.")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-    descriptor = os.open(path, flags, 0o600)
+    descriptor, name = tempfile.mkstemp(prefix=".recovery-", dir=path.parent)
+    temporary = Path(name)
     try:
         with os.fdopen(descriptor, "wb", closefd=True) as handle:
+            os.fchmod(handle.fileno(), 0o600)
             handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())
-    except BaseException:
-        path.unlink(missing_ok=True)
-        raise
+        os.link(temporary, path, follow_symlinks=False)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def _read_private_json(path: Path, max_bytes: int) -> dict:
@@ -182,6 +184,8 @@ def request_choice(
             except FileNotFoundError:
                 time.sleep(min(poll_interval, max(0, deadline - time.monotonic())))
                 continue
+            if response.get("request_id") != request_id:
+                raise ValueError("Recovery response does not match the request.")
             selection = response.get("selection")
             allowed = {"direct", "cancel"} | {
                 str(profile.get("id")) for profile in payload["profiles"]
