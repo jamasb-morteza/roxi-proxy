@@ -32,6 +32,28 @@ BarWidget {
   }
   property var cores: []
   property var lastProbes: ({})
+  property var engineRuntime: ({known: false, connections: {}, engines: {}})
+  Timer {
+    interval: 3000
+    repeat: true
+    running: root.opened && (root.activeTab === 1 || root.activeTab === 3)
+    triggeredOnStart: true
+    onTriggered: if (!enginePoll.running) enginePoll.running = true
+  }
+  Process {
+    id: enginePoll
+    command: [decodeURIComponent(Qt.resolvedUrl("proxyctl").toString().replace(/^file:\/\//, "")), "engine-status"]
+    stdout: StdioCollector { id: engineOutput }
+    onExited: {
+      try {
+        const response = JSON.parse(engineOutput.text)
+        if (response.ok) {
+          root.engineRuntime = response.engineRuntime
+          root.lastProbes = response.lastProbes || ({})
+        } else root.engineRuntime = ({known: false, connections: {}, engines: {}})
+      } catch (_) { root.engineRuntime = ({known: false, connections: {}, engines: {}}) }
+    }
+  }
   property var tunStatus: ({active: false, installed: false, rulesUpdated: 0})
   property bool tunLoaded: false
   property bool legacyRoutingOpen: false
@@ -138,6 +160,24 @@ BarWidget {
   readonly property var selectedApp: selectedAppGroup ? undefined : apps.find(item => item.id === app.currentValue)
   readonly property bool hasPair: !!selectedApp && profile.currentIndex >= 0
 
+  readonly property bool savedAppChoice: selectedApp?.routing?.configuredMode === "application_proxy" && !!selectedApp?.effectiveProfile &&
+    selectedApp.effectiveProfile === profile.currentValue &&
+    modeValue(selectedApp?.routing?.electron ?? selectedApp?.electron) === electron.value
+  readonly property bool savedGroupChoice: !!appGroupSettings[selectedAppGroup]?.profile &&
+    appGroupSettings[selectedAppGroup].profile === groupProxy.currentValue &&
+    modeValue(appGroupSettings[selectedAppGroup].electron) === groupElectron.value
+
+  function restoreSavedChoice() {
+    if (selectedAppGroup) {
+      const rule = appGroupSettings[selectedAppGroup]
+      groupProxy.currentValue = rule?.profile || profiles[0]?.id || ""
+      groupElectron.value = modeValue(rule?.electron)
+    } else if (selectedApp) {
+      profile.currentValue = selectedApp.effectiveProfile || selectedApp.profile || profiles[0]?.id || ""
+      electron.value = modeValue(selectedApp?.routing?.electron ?? selectedApp.electron)
+    }
+  }
+
   property var groups: ({apps: {}, profiles: {}})
   property string selectedAppGroup: ""
   property string selectedProxyGroup: ""
@@ -155,7 +195,7 @@ BarWidget {
 
   onSelectedAppGroupChanged: {
     const rule = appGroupSettings[selectedAppGroup]
-    if (rule?.profile) groupProxy.currentValue = rule.profile
+    groupProxy.currentValue = rule?.profile || root.profiles[0]?.id || ""
     groupElectron.value = modeValue(rule?.electron)
     groupAdvanced = false
   }
@@ -212,7 +252,7 @@ BarWidget {
   property var history: ({})
   property string configText: ""
   readonly property var samples: history[selectedProxyId] || []
-  readonly property var lastSample: samples.length ? samples[samples.length - 1] : null
+  readonly property var lastSample: lastProbes[selectedProxyId] || (samples.length ? samples[samples.length - 1] : null)
   readonly property var latencyBins: {
     const bins = [0, 0, 0, 0, 0]
     for (const sample of samples) {
@@ -261,12 +301,13 @@ BarWidget {
       const updated = Object.assign({}, root.history)
       updated[profileId] = (updated[profileId] || []).concat([sample]).slice(-30)
       root.history = updated
+      root.lastProbes = Object.assign({}, root.lastProbes, {[profileId]: sample})
     }
   }
 
   onSelectedAppChanged: {
     electron.value = modeValue(selectedApp?.routing?.electron ?? selectedApp?.electron)
-    if (selectedApp?.effectiveProfile) profile.currentValue = selectedApp.effectiveProfile
+    if (selectedApp) profile.currentValue = selectedApp.effectiveProfile || selectedApp.profile || root.profiles[0]?.id || ""
   }
 
   function close() { deletionPopover.close(); addAppPopover.close(); panel.open = false; configText = ""; pendingListDeletion = null }
@@ -329,7 +370,6 @@ BarWidget {
           if (root.operation === "add-app" || root.operation === "list") root.newlyAddedApp = ""
         } else if (root.operation === "list") {
           const oldApp = app.currentValue
-          const oldProfile = profile.currentValue
           root.groups = response.groups
           root.appGroupSettings = response.appGroupSettings
           root.subscriptions = response.subscriptions
@@ -339,6 +379,7 @@ BarWidget {
           root.profiles = response.profiles
           root.installed = response.installed
           root.cores = response.cores
+          root.engineRuntime = response.engineRuntime || root.engineRuntime
           root.tunStatus = response.tunStatus
           root.desktopProxy = response.desktopProxy
           root.syncDeviceMode()
@@ -356,13 +397,12 @@ BarWidget {
             root.selectedProxyId = root.profiles.length ? root.profiles[0].id : ""
           renameField.text = root.selectedProxy?.label || ""
           const appIndex = app.indexOfValue(oldApp)
-          const profileIndex = profile.indexOfValue(oldProfile)
           if (root.newlyAddedApp && app.indexOfValue(root.newlyAddedApp) >= 0) {
             root.selectedAppGroup = ""
             app.currentValue = root.newlyAddedApp
           } else if (appIndex >= 0) app.currentValue = oldApp
           root.newlyAddedApp = ""
-          if (profileIndex >= 0) profile.currentValue = oldProfile
+          root.restoreSavedChoice()
         } else if (root.operation === "tun-save" && root.connectAfterSave) {
           root.connectAfterSave = false
           Qt.callLater(() => root.invoke("tun-on", []))
@@ -915,7 +955,13 @@ BarWidget {
               spacing: Style.space(8)
               enabled: root.hasPair
               Action { selected: true; text: "Launch once"; onClicked: root.pair("once") }
-              Action { text: "Always use · App Proxy"; onClicked: root.pair("default") }
+              Action {
+                text: root.savedAppChoice ? "✓ Always use · Saved" : "Always use · App Proxy"
+                background: root.savedAppChoice ? Qt.rgba(0.54, 0.80, 0.53, 0.10) : "transparent"
+                foreground: root.savedAppChoice ? "#8acb88" : Commons.Color.popups.text
+                accent: root.savedAppChoice ? "#8acb88" : Commons.Color.accent
+                onClicked: if (!root.savedAppChoice) root.pair("default")
+              }
             }
             Label {
               Layout.fillWidth: true
@@ -926,7 +972,10 @@ BarWidget {
             Action {
               visible: !!root.selectedApp?.profile || root.selectedApp?.routing?.configuredMode !== "legacy" && !!root.selectedApp
               text: "Clear individual routing policy"
-              bordered: false
+              iconText: "󰆴"
+              foreground: "#ff7777"
+              accent: "#ff7777"
+              bordered: true
               onClicked: root.invoke("clear", [app.currentValue])
             }
             Action {
@@ -1014,14 +1063,19 @@ BarWidget {
             onClicked: { root.activeTab = 1; root.proxyPage = 2 }
           }
           Action {
-            selected: true
-            text: "Always use for this group"
+            selected: false
+            background: root.savedGroupChoice ? Qt.rgba(0.54, 0.80, 0.53, 0.10) : "transparent"
+            foreground: root.savedGroupChoice ? "#8acb88" : Commons.Color.popups.text
+            accent: root.savedGroupChoice ? "#8acb88" : Commons.Color.accent
+            text: root.savedGroupChoice ? "✓ Always use · Saved" : "Always use for this group"
             enabled: !worker.running && groupProxy.currentIndex >= 0
-            onClicked: root.invoke("group-default", [root.selectedAppGroup, groupProxy.currentValue, groupElectron.value])
+            onClicked: if (!root.savedGroupChoice) root.invoke("group-default", [root.selectedAppGroup, groupProxy.currentValue, groupElectron.value])
           }
           Action {
             visible: !!root.appGroupSettings[root.selectedAppGroup]?.profile
             text: "Remove shared connection"
+            foreground: "#ff7777"
+            accent: "#ff7777"
             bordered: false
             enabled: !worker.running
             onClicked: root.invoke("group-clear", [root.selectedAppGroup])
@@ -1122,6 +1176,8 @@ BarWidget {
             items: root.profiles
             groups: root.groups.profiles || ({})
             collection: "profiles"
+            lastProbes: root.lastProbes
+            checkingId: probeWorker.running ? probeWorker.profileId : ""
             search: proxySearch.text
             selectedItem: root.selectedProxyGroup ? "" : root.selectedProxyId
             selectedGroup: root.selectedProxyGroup || "__none"
@@ -1223,6 +1279,19 @@ BarWidget {
                 enabled: !!root.selectedProxy && !probeWorker.running && !worker.running
                 onClicked: root.probe()
               }
+            }
+            Label {
+              Layout.fillWidth: true
+              text: !root.engineRuntime.known ? "Engine status unknown" : root.engineRuntime.connections[root.selectedProxyId]?.running ? "Connection engine running" : "Engine starts automatically when needed"
+              font.pixelSize: Style.font.caption
+              opacity: 0.7
+            }
+            Label {
+              Layout.fillWidth: true
+              visible: !!root.lastSample
+              text: root.lastSample ? root.lastSample.message + " · " + Qt.formatDateTime(new Date(root.lastSample.checked_at * 1000), "yyyy-MM-dd HH:mm:ss") : ""
+              font.pixelSize: Style.font.caption
+              opacity: 0.75
             }
             Action {
               text: root.connectionAdvanced ? "▾ Test details" : "▸ Test details"
@@ -1769,7 +1838,11 @@ BarWidget {
                 font.bold: true
                 Layout.fillWidth: true
               }
-              Label { text: modelData.path ? "Available" : "Missing"; opacity: 0.65 }
+              Label {
+                text: !root.engineRuntime.known ? "Status unknown" : (root.engineRuntime.engines[modelData.engine] || 0) > 0
+                  ? "Running · " + root.engineRuntime.engines[modelData.engine] + " connections" : (modelData.path ? "Ready · starts on demand" : "Not installed")
+                opacity: 0.8
+              }
               Action {
                 Layout.fillWidth: false
                 text: "Choose executable…"

@@ -23,6 +23,8 @@ import launch_environment as launch_context
 import probe_store
 import recovery_dialog
 import routing_policy
+import engine_runtime
+import throne_import
 from application_detection import detect_desktop
 from application_detection.launch_mode import parse_mode, electron_enabled
 
@@ -118,15 +120,19 @@ def launcher(content, key, persistent):
 
 def runtime_proxy(profile_id, profile):
     engine, settings = profile["engine"], profile["config"]
+    unit = engine_runtime.unit_name(profile_id)
+    runtime = engine_runtime.runtime_directory()
+    runtime.mkdir(mode=0o700, exist_ok=True)
+    port_file = runtime / (profile_id + ".port")
+    if sp.run(["systemctl", "--user", "is-active", "--quiet", unit]).returncode == 0:
+        port = engine_runtime.stored_port(profile_id)
+        if engine_runtime.wait_ready(port, seconds=2):
+            return port
+        raise ValueError("The connection engine is running but its local SOCKS endpoint is not ready. Other connections were left untouched.")
     executable = core_manager.find_core(engine)
     if not executable:
-        raise ValueError(f"{engine} is required for this profile.")
-    runtime = Path(os.environ["XDG_RUNTIME_DIR"]) / "omarchy-app-proxy"
-    runtime.mkdir(mode=0o700, exist_ok=True)
-    unit = f"omarchy-app-proxy-{profile_id}.service"
-    port_file = runtime / (profile_id + ".port")
-    if port_file.exists() and sp.run(["systemctl", "--user", "is-active", "--quiet", unit]).returncode == 0:
-        return int(port_file.read_text())
+        raise ValueError(f"Install {engine} from Advanced to use this connection.")
+    port_file.unlink(missing_ok=True)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -151,15 +157,10 @@ def runtime_proxy(profile_id, profile):
              stdout=sp.DEVNULL, timeout=10)
     runs("systemd-run", "--user", "--quiet", "--collect", "--unit", unit, "--", *command)
     try:
-        until = time.monotonic() + 10
-        while time.monotonic() < until:
-            try:
-                with socket.create_connection(("127.0.0.1", port), timeout=.25):
-                    write(port_file, str(port))
-                    return port
-            except OSError:
-                time.sleep(.15)
-        raise ValueError("The local proxy did not start. Check its user service in journalctl.")
+        if engine_runtime.wait_ready(port):
+            write(port_file, str(port))
+            return port
+        raise ValueError(f"{engine} did not expose a working local SOCKS endpoint. Other connections remain running.")
     except BaseException:
         sp.run(["systemctl", "--user", "stop", unit], capture_output=True)
         raise
@@ -212,6 +213,10 @@ def proxy_details(profile):
                 or ("TLS" if config.get("tls", {}).get("enabled") else "Default")}
 
 
+def failed_probe(message):
+    return {"success": False, "latency_ms": None, "checked_at": int(time.time()), "message": message}
+
+
 def probe_profile(state_file, profile_id):
     from health import check_proxy
     with (ROOT / "lock").open("a") as lock:
@@ -220,13 +225,8 @@ def probe_profile(state_file, profile_id):
         try:
             port = runtime_proxy(profile_id, state["profiles"][profile_id])
         except (OSError, ValueError, KeyError, sp.SubprocessError):
-            sample = {"success": False, "latency_ms": None, "checked_at": int(time.time()),
-                      "message": "Proxy could not start. Check its core and configuration."}
-            probe_store.save(profile_id, sample)
-            return {"sample": sample}
-    sample = check_proxy(port)
-    probe_store.save(profile_id, sample)
-    return {"sample": sample}
+            return {"sample": probe_store.save(profile_id, failed_probe("Connection engine could not start."))}
+    return {"sample": probe_store.save(profile_id, check_proxy(port))}
 
 
 def effective_rule(state, app):
@@ -306,6 +306,22 @@ def _main(args):
         return recovery_dialog.resolve_request(argv[0], argv[1])
     if action == "probe":
         return probe_profile(state_file, argv[0])
+    if action == "last-probes":
+        state = json.loads(state_file.read_text()) if state_file.exists() else {"profiles": {}}
+        return {"lastProbes": probe_store.all_for(state["profiles"])}
+    if action == "engine-status":
+        state = json.loads(state_file.read_text()) if state_file.exists() else {"profiles": {}}
+        return {"engineRuntime": engine_runtime.statuses(state["profiles"]), "lastProbes": probe_store.all_for(state["profiles"])}
+    if action == "start-connection":
+        with (ROOT / "lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            state = json.loads(state_file.read_text())
+            profile = state["profiles"].get(argv[0])
+            if not profile:
+                raise ValueError("Connection not found.")
+            port = runtime_proxy(argv[0], profile)
+        return {"message": "Connection engine ready. Test connection to verify internet access.", "port": port,
+                "engineRuntime": engine_runtime.statuses(state["profiles"])}
     if action == "core-install":
         core_manager.install(argv[0])
         return {"message": "Installer opened in a terminal. Refresh after it finishes."}
@@ -417,6 +433,8 @@ def _main(args):
                 electron = electron_enabled(mode, desktop[1] if desktop else None)
             else:
                 profile, electron = argv[0], argv[1] == "true"
+                if not profile:
+                    raise ValueError("A one-shot connection is required.")
                 app_key = argv[2] if action == "run-app" else Path(argv[2]).name
             command = argv[1:] if action == "default-run" else argv[3:] if action == "run-app" else argv[2:]
             follow_system = action == "default-run" and rule["effectiveMode"] == "follow_system"
@@ -439,6 +457,7 @@ def _main(args):
             entries = desktop_entries()
             tun = system_tun.status()
             return {"cores": core_manager.status(), "tunStatus": tun, "desktopProxy": desktop_proxy.status(),
+                    "engineRuntime": engine_runtime.statuses(profiles),
                     "systemTun": state.get("systemTun", {}),
                     "groups": state.get("groups", {"apps": {}, "profiles": {}}),
                     "appGroupSettings": state.get("appGroupSettings", {}),
@@ -466,7 +485,12 @@ def _main(args):
                     if location:
                         raise ValueError(f"No {client} profile database found in this folder. Select the data folder containing the database, or import an exported file.")
                     return {"needsLocation": client}
-                imported, skipped = read_database(client, database)
+                if client == "throne":
+                    source_groups, source_rows = throne_import.read_snapshot(database)
+                    response = throne_import.merge(state, database, source_groups, source_rows)
+                    imported = []
+                else:
+                    imported, skipped = read_database(client, database)
                 state.setdefault("sources", {})[client] = str(database)
             elif action == "clipboard":
                 source = clipboard
@@ -485,37 +509,38 @@ def _main(args):
                 if len(source) > LIMIT:
                     raise ValueError("Proxy input exceeds 1 MiB.")
                 source = source.decode()
-            if imported is None:
-                imported = import_profiles(source)
-            if not imported or len(imported) > 250:
-                raise ValueError("Import between 1 and 250 profiles at a time.")
-            existing = {(p["engine"], json.dumps(p["config"], sort_keys=True)) for p in profiles.values()}
-            added = duplicates = 0
-            added_ids = []
-            for name, engine, config in imported:
-                identity = (engine, json.dumps(config, sort_keys=True))
-                if identity in existing:
-                    duplicates += 1
-                    continue
-                existing.add(identity)
-                added += 1
-                new_id = uuid4().hex
-                added_ids.append(new_id)
-                profiles[new_id] = {"name": str(argv[0] or name)[:100] if action == "add-proxy" else str(name)[:100],
-                                         "engine": engine, "config": config}
-            if action == "clipboard" and added_ids and (len(imported) > 1 or "://" not in source):
-                groups = state.setdefault("groups", {}).setdefault("profiles", {})
-                group_id = uuid4().hex
-                label = "Clipboard import"
-                number = 2
-                while label in groups.values():
-                    label = f"Clipboard import ({number})"
-                    number += 1
-                groups[group_id] = label
-                for pid in added_ids:
-                    profiles[pid]["group"] = group_id
-            response = {"imported": added, "duplicates": duplicates, "skipped": skipped,
-                        "message": f"Imported {added} profiles. {duplicates} duplicates skipped. {skipped} unsupported profiles."}
+            if not action.startswith("throne"):
+                if imported is None:
+                    imported = import_profiles(source)
+                if not imported or len(imported) > 250:
+                    raise ValueError("Import between 1 and 250 profiles at a time.")
+                existing = {(p["engine"], json.dumps(p["config"], sort_keys=True)) for p in profiles.values()}
+                added = duplicates = 0
+                added_ids = []
+                for name, engine, config in imported:
+                    identity = (engine, json.dumps(config, sort_keys=True))
+                    if identity in existing:
+                        duplicates += 1
+                        continue
+                    existing.add(identity)
+                    added += 1
+                    new_id = uuid4().hex
+                    added_ids.append(new_id)
+                    profiles[new_id] = {"name": str(argv[0] or name)[:100] if action == "add-proxy" else str(name)[:100],
+                                             "engine": engine, "config": config}
+                if action == "clipboard" and added_ids and (len(imported) > 1 or "://" not in source):
+                    groups = state.setdefault("groups", {}).setdefault("profiles", {})
+                    group_id = uuid4().hex
+                    label = "Clipboard import"
+                    number = 2
+                    while label in groups.values():
+                        label = f"Clipboard import ({number})"
+                        number += 1
+                    groups[group_id] = label
+                    for pid in added_ids:
+                        profiles[pid]["group"] = group_id
+                response = {"imported": added, "duplicates": duplicates, "skipped": skipped,
+                            "message": f"Imported {added} profiles. {duplicates} duplicates skipped. {skipped} unsupported profiles."}
         elif action == "tun-save":
             data = sys.stdin.buffer.read(131073)
             if len(data) > 131072:
@@ -607,7 +632,7 @@ def _main(args):
                     del apps[key]
         elif action == "once":
             key, pid, electron = argv
-            runtime_proxy(pid, profiles[pid])
+            profiles[pid]
             _, path = desktop_entries()[key]
             content = path.read_text()
             if content.startswith(MARKER):
@@ -746,7 +771,7 @@ def launch_environment(port, electron, command, explicit_direct=False, system_on
     proxy = f"socks5://127.0.0.1:{port}"
     env = os.environ.copy()
     for key in ("all_proxy", "http_proxy", "https_proxy"):
-        env[key] = env[key.upper()] = proxy
+        env[key] = env[key.upper()] = f"socks5h://127.0.0.1:{port}"
     env.pop("no_proxy", None)
     env.pop("NO_PROXY", None)
     if electron:

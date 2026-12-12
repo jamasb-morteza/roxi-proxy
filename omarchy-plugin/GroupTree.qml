@@ -8,6 +8,8 @@ import qs.Ui as Ui
 Controls.ScrollView {
   id: tree
   property var items: []
+  property var lastProbes: ({})
+  property string checkingId: ""
   property var groups: ({})
   property string collection: ""
   property string search: ""
@@ -226,7 +228,7 @@ Controls.ScrollView {
                   readonly property string collection: tree.collection
                   anchors.fill: parent
                   text: ""
-                  implicitHeight: Style.space(38)
+                  implicitHeight: Style.space(tree.collection === "profiles" ? 52 : 38)
                   selected: tree.selectedItem === modelData.id
                   leftAlign: true
                   bordered: false
@@ -254,15 +256,33 @@ Controls.ScrollView {
                           (Quickshell.iconPath(icon, true) || Quickshell.iconPath("application-x-executable", true))
                       }
                     }
-                    Text {
+                    Column {
                       width: parent.width - (appIcon.visible ? appIcon.width + parent.spacing : 0)
                       anchors.verticalCenter: parent.verticalCenter
-                      textFormat: Text.PlainText
-                      text: row.modelData.label
-                      color: Commons.Color.popups.text
-                      font.family: Style.font.family
-                      font.pixelSize: Style.font.body
-                      elide: Text.ElideRight
+                      spacing: Style.space(3)
+                      Text {
+                        width: parent.width
+                        textFormat: Text.PlainText
+                        text: row.modelData.label
+                        color: Commons.Color.popups.text
+                        font.family: Style.font.family
+                        font.pixelSize: Style.font.body
+                        elide: Text.ElideRight
+                      }
+                      Text {
+                        width: parent.width
+                        visible: tree.collection === "profiles"
+                        readonly property var sample: tree.lastProbes[row.itemId]
+                        text: tree.checkingId === row.itemId ? "Checking…" : sample ?
+                          (sample.success ? "OK · " + sample.latency_ms + " ms" : "Failed" + (sample.curl_exit ? " · " + sample.curl_exit : "")) +
+                          " · " + Qt.formatDateTime(new Date(sample.checked_at * 1000), "MM-dd HH:mm") : "Not checked"
+                        textFormat: Text.PlainText
+                        color: sample ? (sample.success ? "#8acb88" : "#ff7777") : Commons.Color.popups.text
+                        opacity: sample ? 0.95 : 0.55
+                        font.family: Style.font.family
+                        font.pixelSize: Style.font.caption
+                        elide: Text.ElideRight
+                      }
                     }
                   }
                   onClicked: { if (!itemRow.editing) { tree.cancelEdit(); tree.itemSelected(modelData.id) } }

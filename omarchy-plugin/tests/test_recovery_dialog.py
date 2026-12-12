@@ -132,6 +132,26 @@ class RecoveryDialogTests(unittest.TestCase):
         self.assertEqual(probe_store.PATH.stat().st_mode & 0o777, 0o600)
         self.assertEqual((root / "probe-history.lock").stat().st_mode & 0o777, 0o600)
 
+    def test_installed_probe_records_are_read_without_migration(self):
+        root = self.runtime / "compat"
+        probe_store.ROOT = root
+        probe_store.PATH = root / "probe-history.json"
+        legacy = root / "last-probes"
+        legacy.mkdir(parents=True)
+        key = "a" * 32
+        path = legacy / (key + ".json")
+        old = json.dumps({"success": True, "checked_at": 200, "latency_ms": 42, "message": "Connected"})
+        path.write_text(old)
+        self.assertEqual(probe_store.load(key)["checked_at"], 200)
+        probe_store.save(key, {"success": False, "checked_at": 100, "message": "Older"})
+        self.assertTrue(probe_store.load(key)["success"])
+        probe_store.save(key, {"success": False, "checked_at": 300, "message": "Newer"})
+        self.assertFalse(probe_store.load(key)["success"])
+        self.assertEqual(path.read_text(), old)
+        self.assertIsNone(probe_store.load("../bad"))
+        with self.assertRaises(ValueError):
+            probe_store.save("../bad", {})
+
     def test_concurrent_probe_writes_do_not_lose_other_profiles(self):
         root = self.runtime / "concurrent-config"
         probe_store.ROOT = root
