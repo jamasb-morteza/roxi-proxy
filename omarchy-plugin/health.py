@@ -1,4 +1,4 @@
-"""Bounded HTTPS connectivity checks through a selected local SOCKS endpoint."""
+"""Bounded HTTPS connectivity checks through a selected local SOCKS or HTTP endpoint."""
 import subprocess
 import time
 
@@ -18,12 +18,14 @@ def _failure_message(returncode, status, detail):
     return f"HTTPS check failed (curl exit {returncode})"
 
 
-def check_proxy(port):
+def check_proxy(port, scheme="socks5h"):
+    if scheme not in ("socks5h", "http") or type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError("Invalid local proxy endpoint.")
     started = time.monotonic()
     try:
         result = subprocess.run(
-            ["curl", "--silent", "--output", "/dev/null", "--write-out", "%{http_code}\n%{errormsg}",
-             "--proxy", f"socks5h://127.0.0.1:{port}", "--noproxy", "",
+            ["curl", "-q", "--silent", "--output", "/dev/null", "--write-out", "%{http_code}\n%{errormsg}",
+             "--proxy", f"{scheme}://127.0.0.1:{port}", "--noproxy", "",
              "--connect-timeout", "5", "--max-time", "8",
              "https://www.gstatic.com/generate_204"],
             capture_output=True, text=True, timeout=10)

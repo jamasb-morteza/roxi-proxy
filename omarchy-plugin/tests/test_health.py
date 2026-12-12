@@ -22,6 +22,19 @@ class HealthProbeTests(unittest.TestCase):
         self.assertIn("socks5h://127.0.0.1:12345", run.call_args.args[0])
 
     @patch("health.subprocess.run")
+    def test_http_probe_uses_exact_endpoint_and_ignores_curlrc(self, run):
+        run.return_value.returncode = 0
+        run.return_value.stdout = "204\n"
+        run.return_value.stderr = ""
+        self.assertTrue(health.check_proxy(12345, "http")["success"])
+        args = run.call_args.args[0]
+        self.assertEqual(args[:2], ["curl", "-q"])
+        self.assertIn("http://127.0.0.1:12345", args)
+        self.assertEqual(args[args.index("--noproxy") + 1], "")
+        with self.assertRaises(ValueError):
+            health.check_proxy(12345, "https")
+
+    @patch("health.subprocess.run")
     def test_timeout_is_specific_and_sanitized(self, run):
         run.return_value.returncode = 28
         run.return_value.stdout = "000\nOperation timed out after 8000 milliseconds"

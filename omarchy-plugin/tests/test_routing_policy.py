@@ -62,6 +62,50 @@ class PolicyTests(unittest.TestCase):
 
 
 class LauncherTests(unittest.TestCase):
+    def test_real_cli_refuses_socks_only_for_bundled_codex_without_start_or_probe(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = root / "config" / "omarchy-app-proxy"
+            tools = root / "bin"
+            recovery = root / "recovery"
+            for path in (config, tools, recovery):
+                path.mkdir(mode=0o700, parents=True)
+            profile = "a" * 32
+            (config / "state.json").write_text(json.dumps({
+                "profiles": {profile: {"name": "SSH QA", "engine": "ssh", "config": {}}},
+                "apps": {},
+            }))
+            for name in ("systemctl", "systemd-run", "curl"):
+                path = tools / name
+                path.write_text("#!/bin/sh\ntouch \"$QA_ENGINE_LOG\"; exit 99\n")
+                path.chmod(0o700)
+            notify = tools / "notify-send"
+            notify.write_text("#!/bin/sh\nexit 0\n")
+            notify.chmod(0o700)
+            shell = tools / "omarchy-shell"
+            shell.write_text(
+                "#!/usr/bin/python3\n"
+                "import json,os,subprocess,sys\n"
+                "from pathlib import Path\n"
+                "payload=json.loads(sys.argv[-1])\n"
+                "Path(os.environ['QA_REASON']).write_text(payload['reason'])\n"
+                "subprocess.run([os.environ['QA_PROXYCTL'],'resolve-recovery',payload['request_id'],'cancel'],check=True,stdout=subprocess.DEVNULL)\n"
+                "print('ok')\n")
+            shell.chmod(0o700)
+            helper = PLUGIN / "proxyctl"
+            env = os.environ | {"XDG_CONFIG_HOME": str(root / "config"),
+                "XDG_DATA_HOME": str(root / "data"), "XDG_DATA_DIRS": str(root / "empty"),
+                "PATH": str(tools) + ":/usr/bin", "ROXI_RECOVERY_RUNTIME_DIR": str(recovery),
+                "QA_ENGINE_LOG": str(root / "engine"), "QA_REASON": str(root / "reason"),
+                "QA_PROXYCTL": str(helper)}
+            result = subprocess.run([str(helper), "run", profile, "false",
+                "/usr/lib/chatgpt/resources/codex"], env=env, capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn("requires an HTTP-capable proxy", (root / "reason").read_text())
+            self.assertFalse((root / "engine").exists())
+            self.assertFalse((config / "probe-history.json").exists())
+            self.assertEqual(list(recovery.iterdir()), [])
+
     def test_real_cli_managed_wrapper_and_follow_system(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -166,6 +166,26 @@ def runtime_proxy(profile_id, profile):
         raise
 
 
+def application_runtime(profile_id, profile, command):
+    """Select the app-facing protocol before starting an engine."""
+    if profile is None:
+        return None, None, "The saved application connection no longer exists."
+    try:
+        scheme = launch_context.application_proxy_scheme(command, profile["engine"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None, None, "The application launcher or connection is unsupported."
+    if scheme is None:
+        return None, None, (
+            "ChatGPT/Codex requires an HTTP-capable proxy. Select a mixed sing-box "
+            "connection or explicitly use system routing."
+        )
+    try:
+        return runtime_proxy(profile_id, profile), scheme, None
+    except (OSError, ValueError, KeyError, TypeError, sp.SubprocessError):
+        return None, scheme, "The selected connection engine could not start or is not ready."
+
+
+
 def resolver():
     return {"dns": {"servers": [{"type": "local", "tag": "bootstrap"}]},
             "route": {"default_domain_resolver": "bootstrap"}}
@@ -440,19 +460,15 @@ def _main(args):
             follow_system = action == "default-run" and rule["effectiveMode"] == "follow_system"
             launch_failure = None
             port = None
+            scheme = "socks5h"
             if profile:
-                try:
-                    if profile not in profiles:
-                        raise ValueError("The saved application connection no longer exists.")
-                    port = runtime_proxy(profile, profiles[profile])
-                except (OSError, ValueError, KeyError, TypeError, sp.SubprocessError):
-                    launch_failure = "The selected connection engine could not start or is not ready."
+                port, scheme, launch_failure = application_runtime(profile, profiles.get(profile), command)
             app_entry = desktop_entries().get(argv[0] if action == "default-run" else app_key)
             fallback_key = argv[0] if action == "default-run" else app_key
             app_name = app_entry[0] if app_entry else str(apps.get(fallback_key, {}).get("label") or fallback_key)
             connection_name = profiles.get(profile, {}).get("name", "Removed connection") if profile else ""
             launch_data = (port, electron, command, profile, connection_name, app_name, copy.deepcopy(profiles),
-                           copy.deepcopy(state.get("groups", {}).get("profiles", {})), launch_failure, follow_system)
+                           copy.deepcopy(state.get("groups", {}).get("profiles", {})), launch_failure, follow_system, scheme)
         elif action == "list":
             entries = desktop_entries()
             tun = system_tun.status()
@@ -685,15 +701,20 @@ def _main(args):
                         write(path, content)
                 raise
             return response
-    port, electron, command, profile_id, connection_name, app_name, profiles_snapshot, groups_snapshot, launch_failure, follow_system = launch_data
+    port, electron, command, profile_id, connection_name, app_name, profiles_snapshot, groups_snapshot, launch_failure, follow_system, scheme = launch_data
     if profile_id:
         from health import check_proxy
         attempts = 0
         while True:
             sample = ({"success": False, "latency_ms": None, "checked_at": int(time.time()),
-                       "message": launch_failure} if launch_failure else check_proxy(port))
+                       "message": launch_failure} if launch_failure else check_proxy(port, scheme))
+            # App incompatibility is not a failed connection probe. Do not poison
+            # shared profile health or the ordering of recovery alternatives.
+            if scheme is not None:
+                if scheme == "http" and not launch_failure:
+                    sample["message"] = "HTTP proxy: " + sample["message"]
+                probe_store.save(profile_id, sample)
             launch_failure = None
-            probe_store.save(profile_id, sample)
             if sample.get("success"):
                 break
             attempts += 1
@@ -737,12 +758,7 @@ def _main(args):
                 selected_profile = latest_state.get("profiles", {}).get(selected)
                 if not selected_profile:
                     raise ValueError("The selected connection was removed before it could be tested.")
-                try:
-                    port = runtime_proxy(selected, selected_profile)
-                    launch_failure = None
-                except (OSError, ValueError, KeyError, TypeError, sp.SubprocessError):
-                    port = None
-                    launch_failure = "The selected connection engine could not start or is not ready."
+                port, scheme, launch_failure = application_runtime(selected, selected_profile, command)
                 profiles_snapshot = copy.deepcopy(latest_state["profiles"])
                 groups_snapshot = copy.deepcopy(latest_state.get("groups", {}).get("profiles", {}))
                 profile_id = selected
@@ -754,10 +770,10 @@ def _main(args):
             raise ValueError("Whole Device state is uncertain. Refresh or reconnect before launching.")
         launch_environment(None, electron, command, explicit_direct=True, system_only=not tun.get("active"))
     else:
-        launch_environment(port, electron, command)
+        launch_environment(port, electron, command, scheme=scheme)
 
 
-def launch_environment(port, electron, command, explicit_direct=False, system_only=False):
+def launch_environment(port, electron, command, explicit_direct=False, system_only=False, *, scheme="socks5h"):
     if port is not None or explicit_direct:
         command, known_electron = launch_context.normalize_antigravity(command)
         electron = electron or known_electron
@@ -768,22 +784,7 @@ def launch_environment(port, electron, command, explicit_direct=False, system_on
             env = os.environ.copy()
         os.execvpe(command[0], command, env)
 
-    proxy = f"socks5://127.0.0.1:{port}"
-    env = os.environ.copy()
-    for key in ("all_proxy", "http_proxy", "https_proxy"):
-        env[key] = env[key.upper()] = f"socks5h://127.0.0.1:{port}"
-    env.pop("no_proxy", None)
-    env.pop("NO_PROXY", None)
-    if electron:
-        executable_index = 0
-        if Path(command[0]).name == "env":
-            executable_index = 1
-            while executable_index < len(command) and re.match(r"[a-zA-Z_][a-zA-Z0-9_]*=", command[executable_index]):
-                executable_index += 1
-            if executable_index >= len(command) or command[executable_index].startswith("-"):
-                raise ValueError("This Electron launcher uses unsupported env switches.")
-        position = executable_index + 1
-        command[position:position] = [f"--proxy-server={proxy}", "--disable-quic"]
+    env, command = launch_context.prepare_proxy(port, command, electron, os.environ, scheme=scheme)
     os.execvpe(command[0], command, env)
 
 
