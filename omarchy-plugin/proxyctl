@@ -22,6 +22,7 @@ import desktop_proxy
 import launch_environment as launch_context
 import probe_store
 import recovery_dialog
+import routing_policy
 from application_detection import detect_desktop
 from application_detection.launch_mode import parse_mode, electron_enabled
 
@@ -100,7 +101,7 @@ def desktop_exec_arg(value):
 
 
 def launcher(content, key, persistent):
-    mode = "default-run" if persistent else "run"
+    mode = "default-run" if persistent else "run-app"
     prefix = f"{desktop_exec_arg(str(HELPER))} {mode} {key}"
     group = ""
     result = []
@@ -229,16 +230,15 @@ def probe_profile(state_file, profile_id):
 
 
 def effective_rule(state, app):
-    return state.get("appGroupSettings", {}).get(app.get("group")) or {
-        "profile": app.get("profile"), "electron": app.get("electron", False)}
+    return routing_policy.resolve(state, app)
 
 
 def sync_launchers(state, previous, force_key=None):
     changes = {}
     entries = desktop_entries()
     for key in previous["apps"].keys() | state["apps"].keys():
-        before = effective_rule(previous, previous["apps"].get(key, {})).get("profile")
-        after = effective_rule(state, state["apps"].get(key, {})).get("profile")
+        before = effective_rule(previous, previous["apps"].get(key, {})).get("managed")
+        after = effective_rule(state, state["apps"].get(key, {})).get("managed")
         if (not before and not after) or (before == after and key != force_key):
             continue
         target = DATA / key
@@ -406,17 +406,20 @@ def _main(args):
         previous = copy.deepcopy(state)
         profiles, apps = state["profiles"], state["apps"]
         # The wrapper must release the lock before replacing its own process.
-        if action in {"default-run", "run"}:
+        if action in {"default-run", "run", "run-app"}:
             rule = effective_rule(state, apps.get(argv[0], {}))
             if action == "default-run":
+                if rule["blocked"]:
+                    raise ValueError(rule["routingReason"])
                 profile = rule.get("profile")
                 mode = rule.get("electron", False)
-                desktop = desktop_entries().get(argv[0]) if profile and mode == "auto" else None
+                desktop = desktop_entries().get(argv[0]) if mode == "auto" else None
                 electron = electron_enabled(mode, desktop[1] if desktop else None)
             else:
                 profile, electron = argv[0], argv[1] == "true"
-                app_key = argv[2]
-            command = argv[1:] if action == "default-run" else argv[3:]
+                app_key = argv[2] if action == "run-app" else Path(argv[2]).name
+            command = argv[1:] if action == "default-run" else argv[3:] if action == "run-app" else argv[2:]
+            follow_system = action == "default-run" and rule["effectiveMode"] == "follow_system"
             launch_failure = None
             port = None
             if profile:
@@ -431,15 +434,16 @@ def _main(args):
             app_name = app_entry[0] if app_entry else str(apps.get(fallback_key, {}).get("label") or fallback_key)
             connection_name = profiles.get(profile, {}).get("name", "Removed connection") if profile else ""
             launch_data = (port, electron, command, profile, connection_name, app_name, copy.deepcopy(profiles),
-                           copy.deepcopy(state.get("groups", {}).get("profiles", {})), launch_failure)
+                           copy.deepcopy(state.get("groups", {}).get("profiles", {})), launch_failure, follow_system)
         elif action == "list":
             entries = desktop_entries()
-            return {"cores": core_manager.status(), "tunStatus": system_tun.status(), "desktopProxy": desktop_proxy.status(),
+            tun = system_tun.status()
+            return {"cores": core_manager.status(), "tunStatus": tun, "desktopProxy": desktop_proxy.status(),
                     "systemTun": state.get("systemTun", {}),
                     "groups": state.get("groups", {"apps": {}, "profiles": {}}),
                     "appGroupSettings": state.get("appGroupSettings", {}),
                     "subscriptions": {gid: {"updated_at": sub["updated_at"]} for gid, sub in state.get("subscriptions", {}).items()}, "profiles": [{"id": key, "label": p["name"], "engine": p["engine"], "group": p.get("group", ""), **proxy_details(p)} for key, p in profiles.items()],
-                    "apps": [{"id": key, **app_details(key, app, entries), "effectiveProfile": effective_rule(state, app).get("profile")} for key, app in apps.items()],
+                    "apps": [{"id": key, **app_details(key, app, entries), "effectiveProfile": effective_rule(state, app).get("profile"), "routing": routing_policy.resolve(state, app, tun)} for key, app in apps.items()],
                     "lastProbes": probe_store.all_for(profiles),
                     "installed": [installed_app_details(key, item) for key, item in
                                   sorted(entries.items(), key=lambda item: item[1][0].casefold())]}
@@ -585,15 +589,20 @@ def _main(args):
         elif action == "add-app":
             label, _ = desktop_entries()[argv[0]]
             apps.setdefault(argv[0], {"label": label})
+        elif action == "app-routing-mode":
+            if len(argv) != 2:
+                raise ValueError("Application and routing mode required.")
+            routing_policy.set_mode(state, apps[argv[0]], argv[1])
         elif action in {"default", "clear", "remove-app"}:
             key = argv[0]
             app = apps[key]
             if action == "default":
                 profiles[argv[1]]
-                app.update(profile=argv[1], electron=parse_mode(argv[2]))
+                app.update(profile=argv[1], electron=parse_mode(argv[2]), routingMode="application_proxy")
             else:
                 app.pop("profile", None)
                 app.pop("electron", None)
+                app.pop("routingMode", None)
                 if action == "remove-app":
                     del apps[key]
         elif action == "once":
@@ -634,7 +643,7 @@ def _main(args):
         else:
             raise ValueError("Unknown command.")
         if launch_data is None:
-            changes = sync_launchers(state, previous, argv[0] if action == "default" else None)
+            changes = sync_launchers(state, previous, argv[0] if action in {"default", "app-routing-mode"} else None)
             changes[state_file] = json.dumps(state, ensure_ascii=False)
             originals = {path: path.read_text() if path.exists() else None for path in changes}
             try:
@@ -651,7 +660,7 @@ def _main(args):
                         write(path, content)
                 raise
             return response
-    port, electron, command, profile_id, connection_name, app_name, profiles_snapshot, groups_snapshot, launch_failure = launch_data
+    port, electron, command, profile_id, connection_name, app_name, profiles_snapshot, groups_snapshot, launch_failure, follow_system = launch_data
     if profile_id:
         from health import check_proxy
         attempts = 0
@@ -713,13 +722,23 @@ def _main(args):
                 groups_snapshot = copy.deepcopy(latest_state.get("groups", {}).get("profiles", {}))
                 profile_id = selected
                 connection_name = selected_profile["name"]
-    launch_environment(port, electron, command)
+    if follow_system:
+        # Transparent TUN can carry Electron without another SOCKS instance.
+        tun = system_tun.status()
+        if not tun.get("known") or (tun.get("serviceActive") or tun.get("interfaceUp")) and not tun.get("active"):
+            raise ValueError("Whole Device state is uncertain. Refresh or reconnect before launching.")
+        launch_environment(None, electron, command, explicit_direct=True, system_only=not tun.get("active"))
+    else:
+        launch_environment(port, electron, command)
 
 
-def launch_environment(port, electron, command, explicit_direct=False):
+def launch_environment(port, electron, command, explicit_direct=False, system_only=False):
+    if port is not None or explicit_direct:
+        command, known_electron = launch_context.normalize_antigravity(command)
+        electron = electron or known_electron
     if port is None:
         if explicit_direct:
-            env, command = launch_context.prepare_direct(command, electron, os.environ)
+            env, command = launch_context.prepare_direct(command, electron, os.environ, system_only=system_only)
         else:
             env = os.environ.copy()
         os.execvpe(command[0], command, env)
@@ -750,6 +769,6 @@ except (OSError, ValueError, TypeError, IndexError, KeyError, sp.SubprocessError
         recovery_dialog.RecoveryUiUnavailable) as error:
     message = str(error) if type(error) is ValueError else "The operation failed. Check the input and installed dependencies."
     print(json.dumps({"ok": False, "error": message}))
-    if sys.argv[1:2] in (["run"], ["default-run"]) and shutil.which("notify-send"):
+    if sys.argv[1:2] in (["run"], ["run-app"], ["default-run"]) and shutil.which("notify-send"):
         sp.run(["notify-send", "RoxiProxy Plugin", message[:500]])
     sys.exit(1)

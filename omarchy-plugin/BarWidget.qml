@@ -265,7 +265,7 @@ BarWidget {
   }
 
   onSelectedAppChanged: {
-    electron.value = modeValue(appGroupSettings[selectedApp?.group]?.electron ?? selectedApp?.electron)
+    electron.value = modeValue(selectedApp?.routing?.electron ?? selectedApp?.electron)
     if (selectedApp?.effectiveProfile) profile.currentValue = selectedApp.effectiveProfile
   }
 
@@ -868,6 +868,35 @@ BarWidget {
             spacing: Style.space(12)
             visible: !!root.selectedApp
             enabled: !worker.running && !!root.selectedApp
+            Ui.PanelSectionHeader { text: "Routing policy"; foreground: Commons.Color.popups.text }
+            Label {
+              Layout.fillWidth: true
+              text: "Configured: " + (root.selectedApp?.routing?.configuredMode || "legacy") +
+                " · Effective: " + (root.selectedApp?.routing?.effectiveMode || "unknown") +
+                " · Source: " + (root.selectedApp?.routing?.policySource || "unknown")
+              wrapMode: Text.Wrap
+            }
+            Label {
+              Layout.fillWidth: true
+              text: root.selectedApp?.routing?.profile
+                ? "Effective app proxy: " + (root.profiles.find(p => p.id === root.selectedApp.routing.profile)?.label || "Missing profile")
+                : root.selectedApp?.routing?.systemProfileCandidate
+                  ? "Configured TUN candidate (not verified): " + (root.profiles.find(p => p.id === root.selectedApp.routing.systemProfileCandidate)?.label || "Unknown")
+                  : "No app-level proxy selected"
+              wrapMode: Text.Wrap
+            }
+            Label {
+              Layout.fillWidth: true
+              text: root.selectedApp?.routing?.routingReason || ""
+              wrapMode: Text.Wrap
+              opacity: 0.75
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              Action { text: "Automatic"; selected: root.selectedApp?.routing?.configuredMode === "automatic"; onClicked: root.invoke("app-routing-mode", [app.currentValue, "automatic"]) }
+              Action { text: "Follow System"; selected: root.selectedApp?.routing?.configuredMode === "follow_system"; onClicked: root.invoke("app-routing-mode", [app.currentValue, "follow_system"]) }
+            }
+            Label { Layout.fillWidth: true; text: "Direct bypass and Network Proxy are not available yet."; wrapMode: Text.Wrap; opacity: 0.65 }
             Ui.PanelSectionHeader { text: "Choose a connection"; foreground: Commons.Color.popups.text }
             Selection { id: profile; model: root.profiles; triggerLabel: currentText || "No connections yet" }
             Label {
@@ -886,17 +915,17 @@ BarWidget {
               spacing: Style.space(8)
               enabled: root.hasPair
               Action { selected: true; text: "Launch once"; onClicked: root.pair("once") }
-              Action { text: "Always use"; enabled: !root.appGroupSettings[root.selectedApp?.group]; onClicked: root.pair("default") }
+              Action { text: "Always use · App Proxy"; onClicked: root.pair("default") }
             }
             Label {
               Layout.fillWidth: true
-              text: root.appGroupSettings[root.selectedApp?.group] ? "This app uses its group's saved connection when opened normally." : "Always use saves the connection for the next launch. Close an already running app before relaunching it."
+              text: "Always use explicitly overrides the group. Automatic inherits the group. Close a running app before relaunching."
               font.pixelSize: Style.font.caption
               opacity: 0.7
             }
             Action {
-              visible: !!root.selectedApp?.profile && !root.appGroupSettings[root.selectedApp?.group]
-              text: "Remove saved connection"
+              visible: !!root.selectedApp?.profile || root.selectedApp?.routing?.configuredMode !== "legacy" && !!root.selectedApp
+              text: "Clear individual routing policy"
               bordered: false
               onClicked: root.invoke("clear", [app.currentValue])
             }
@@ -940,7 +969,7 @@ BarWidget {
               label: "Compatibility"
               options: root.launchModes
               value: "auto"
-              enabled: !root.appGroupSettings[root.selectedApp?.group]
+              enabled: true
               onChanged: function(selected) { value = selected }
             }
             Label {

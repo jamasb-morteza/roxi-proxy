@@ -1,6 +1,7 @@
 """Prepare a one-run application launch using the desktop's system routing."""
 from pathlib import Path
 import re
+import shutil
 
 _PROXY_ENVIRONMENT = {
     "ALL_PROXY", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "FTP_PROXY", "SOCKS_PROXY",
@@ -44,7 +45,17 @@ def _strip_electron_proxy_arguments(command: list[str]) -> list[str]:
     return result
 
 
-def prepare_direct(command: list[str], electron: bool, environment: dict[str, str]):
+def normalize_antigravity(command):
+    if command:
+        path = Path(shutil.which(command[0]) or command[0]).resolve()
+        binary = Path("/opt/Antigravity/antigravity")
+        wrapper = Path.home() / ".local/bin/antigravity-smart-launcher.sh"
+        if path in (wrapper.resolve(), binary.resolve()):
+            return _strip_electron_proxy_arguments([str(binary), *command[1:]]), True
+    return list(command), False
+
+
+def prepare_direct(command: list[str], electron: bool, environment: dict[str, str], *, system_only=False):
     """Remove inherited proxy settings; Electron also needs its proxy flags removed.
 
     This is only an application-level override. An active Whole Device TUN remains
@@ -66,5 +77,6 @@ def prepare_direct(command: list[str], electron: bool, environment: dict[str, st
                 executable_index += 1
             if executable_index >= len(clean_command) or clean_command[executable_index].startswith("-"):
                 raise ValueError("This Electron launcher uses unsupported env switches.")
-        clean_command.insert(executable_index + 1, "--no-proxy-server")
+        if not system_only:
+            clean_command.insert(executable_index + 1, "--no-proxy-server")
     return clean_environment, clean_command
