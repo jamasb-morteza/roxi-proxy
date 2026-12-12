@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs as Dialogs
 import Quickshell
 import Quickshell.Io
 import qs.Commons
@@ -83,6 +84,10 @@ BarWidget {
   }
   property bool connectAfterSave: false
   property string importMethod: "link"
+  property string pendingFilePurpose: ""
+  property string pendingFileEngine: ""
+  property string pendingFolderAction: ""
+  property bool restorePanelAfterPicker: false
   function modeValue(value) { return value === undefined || value === null || value === "auto" ? "auto" : String(value) }
   readonly property var launchModes: [
     {value: "auto", label: "Automatic (recommended)"},
@@ -102,7 +107,22 @@ BarWidget {
   }
 
   function modalOperation(action) {
-    return action.endsWith("-choose") || action === "tun-on" || action === "tun-off"
+    return action === "tun-on" || action === "tun-off"
+  }
+
+  function openFilePicker(purpose, engine) {
+    restorePanelAfterPicker = restorePanelAfterPicker || panel.open
+    panel.open = false
+    pendingFilePurpose = purpose
+    pendingFileEngine = engine || ""
+    Qt.callLater(() => nativeFileDialog.open())
+  }
+
+  function openFolderPicker(action) {
+    restorePanelAfterPicker = restorePanelAfterPicker || panel.open
+    panel.open = false
+    pendingFolderAction = action
+    Qt.callLater(() => nativeFolderDialog.open())
   }
 
   property string status: ""
@@ -285,9 +305,15 @@ BarWidget {
       if (root.modalOperation(root.operation) || root.operation === "tun-setup") panel.open = true
       try {
         const response = JSON.parse(output.text)
-        if (response.needsLocation) {
-          root.status = "Select the " + response.needsLocation + " data or installation folder."
-          Qt.callLater(() => root.invoke(response.needsLocation + "-choose", []))
+        let pickerRequested = false
+        if (response.needsLocation || response.needsFolder) {
+          const folderAction = response.needsLocation || response.needsFolder
+          root.status = "Select the " + folderAction + " data or installation folder."
+          pickerRequested = true
+          Qt.callLater(() => root.openFolderPicker(folderAction))
+        } else if (response.needsFile) {
+          pickerRequested = true
+          Qt.callLater(() => root.openFilePicker(response.needsFile.purpose || "proxy-import", response.needsFile.engine || ""))
         } else if (!response.ok) {
           root.status = response.error
           if (root.operation.startsWith("tun-") || root.operation.startsWith("desktop-") || root.operation === "iran-update") {
@@ -346,6 +372,54 @@ BarWidget {
         if (root.operation.startsWith("tun-") || root.operation.startsWith("desktop-") || root.operation === "iran-update") root.deviceError = "Device operation returned no valid result. Refresh to check actual status."
         root.connectAfterSave = false
       }
+    }
+  }
+
+  Dialogs.FileDialog {
+    id: nativeFileDialog
+    title: root.pendingFilePurpose === "core" ? "Select connection core executable" : "Select proxy export file"
+    fileMode: Dialogs.FileDialog.OpenFile
+    nameFilters: root.pendingFilePurpose === "core"
+      ? ["Executable files (*)", "All files (*)"]
+      : ["Proxy exports (*.json *.txt *.conf)", "All files (*)"]
+    onAccepted: {
+      const selectedPath = selectedFile.toLocalFile()
+      const purpose = root.pendingFilePurpose
+      const engine = root.pendingFileEngine
+      root.pendingFilePurpose = ""
+      root.pendingFileEngine = ""
+      if (!selectedPath) {
+        if (root.restorePanelAfterPicker) { root.restorePanelAfterPicker = false; panel.open = true }
+        return
+      }
+      if (purpose === "core") root.invoke("core-choose", [engine, selectedPath])
+      else root.invoke("import", [selectedPath])
+    }
+    onRejected: {
+      root.pendingFilePurpose = ""
+      root.pendingFileEngine = ""
+      root.status = "File selection canceled."
+      if (root.restorePanelAfterPicker) { root.restorePanelAfterPicker = false; panel.open = true }
+    }
+  }
+
+  Dialogs.FolderDialog {
+    id: nativeFolderDialog
+    title: root.pendingFolderAction === "throne"
+      ? "Select Throne data or installation folder"
+      : "Select v2rayN data or installation folder"
+    onAccepted: {
+      const selectedPath = selectedFolder.toLocalFile()
+      const action = root.pendingFolderAction
+      root.pendingFolderAction = ""
+      if (selectedPath && (action === "throne" || action === "v2rayn"))
+        root.invoke(action, [selectedPath])
+      else if (root.restorePanelAfterPicker) { root.restorePanelAfterPicker = false; panel.open = true }
+    }
+    onRejected: {
+      root.pendingFolderAction = ""
+      root.status = "Folder selection canceled."
+      if (root.restorePanelAfterPicker) { root.restorePanelAfterPicker = false; panel.open = true }
     }
   }
 
@@ -1347,7 +1421,7 @@ BarWidget {
               RowLayout {
                 Layout.fillWidth: true
                 Field { id: importPath; placeholderText: "File path" }
-                Action { Layout.fillWidth: false; text: "Browse…"; onClicked: root.invoke("import-choose", []) }
+                Action { Layout.fillWidth: false; text: "Browse…"; onClicked: root.openFilePicker("proxy-import") }
               }
               Action { selected: true; text: "Import file"; enabled: importPath.length > 0; onClicked: root.invoke("import", [importPath.text]) }
             }
@@ -1658,7 +1732,7 @@ BarWidget {
                 Layout.fillWidth: false
                 text: "Choose executable…"
                 enabled: !worker.running && !nativeEngines.busy
-                onClicked: root.invoke("core-choose", [modelData.engine])
+                onClicked: root.openFilePicker("core", modelData.engine)
               }
               Action {
                 Layout.fillWidth: false

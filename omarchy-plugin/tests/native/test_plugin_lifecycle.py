@@ -53,6 +53,10 @@ def inner(root):
             until(lambda rows: any(p["id"] == ID and p["enabled"] for p in rows))
             assert (target / "manifest.json").is_file()
             assert (target / "bin/roxiproxy-bootstrap").is_file()
+            manifest = json.loads((target / "manifest.json").read_text())
+            assert "bar-widget" in manifest["kinds"] and "panel" in manifest["kinds"]
+            assert manifest["entryPoints"]["panel"] == "native/views/LaunchRecoveryPanel.qml"
+            assert (target / manifest["entryPoints"]["panel"]).is_file()
             command("omarchy-plugin-validate", str(target), timeout=5)
             print("Actual add, manifest validation, registry discovery and enable: PASS", flush=True)
             duplicate = subprocess.run(["omarchy-plugin-add", repo, "--yes"], capture_output=True, text=True, timeout=15)

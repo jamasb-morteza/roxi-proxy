@@ -6,10 +6,12 @@
   "author": "jamasb",
   "description": "Per-application proxy profiles and network routing tools for Omarchy",
   "kinds": [
-    "bar-widget"
+    "bar-widget",
+    "panel"
   ],
   "entryPoints": {
-    "barWidget": "BarWidget.qml"
+    "barWidget": "BarWidget.qml",
+    "panel": "native/views/LaunchRecoveryPanel.qml"
   },
   "barWidget": {
     "displayName": "RoxiProxy Plugin",

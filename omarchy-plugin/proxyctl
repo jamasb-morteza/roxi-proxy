@@ -19,6 +19,9 @@ from subscriptions import subscription_url, download, apply_subscription
 import core_manager
 import system_tun
 import desktop_proxy
+import launch_environment as launch_context
+import probe_store
+import recovery_dialog
 from application_detection import detect_desktop
 from application_detection.launch_mode import parse_mode, electron_enabled
 
@@ -215,10 +218,14 @@ def probe_profile(state_file, profile_id):
         state = json.loads(state_file.read_text())
         try:
             port = runtime_proxy(profile_id, state["profiles"][profile_id])
-        except (OSError, ValueError, sp.SubprocessError):
-            return {"sample": {"success": False, "latency_ms": None, "checked_at": int(time.time()),
-                               "message": "Proxy could not start. Check its core and configuration."}}
-    return {"sample": check_proxy(port)}
+        except (OSError, ValueError, KeyError, sp.SubprocessError):
+            sample = {"success": False, "latency_ms": None, "checked_at": int(time.time()),
+                      "message": "Proxy could not start. Check its core and configuration."}
+            probe_store.save(profile_id, sample)
+            return {"sample": sample}
+    sample = check_proxy(port)
+    probe_store.save(profile_id, sample)
+    return {"sample": sample}
 
 
 def effective_rule(state, app):
@@ -293,6 +300,10 @@ def _main(args):
         if not entry:
             raise ValueError("Application launcher not found.")
         return {"detection": detect_desktop(entry[1])}
+    if action == "resolve-recovery":
+        if len(argv) != 2:
+            raise ValueError("Recovery request id and selection are required.")
+        return recovery_dialog.resolve_request(argv[0], argv[1])
     if action == "probe":
         return probe_profile(state_file, argv[0])
     if action == "core-install":
@@ -302,13 +313,11 @@ def _main(args):
         engine = argv[0]
         if engine not in {"sing-box", "xray", "ssh"}:
             raise ValueError("Unsupported core.")
-        selection = sp.run(["zenity", "--file-selection", "--title", f"Select {engine} executable"],
-                           capture_output=True, text=True)
-        if selection.returncode == 1:
-            return {"message": "Selection cancelled."}
-        if selection.returncode:
-            raise ValueError("Could not open the core file chooser.")
-        path = Path(selection.stdout.strip()).resolve(strict=True)
+        if len(argv) < 2 or not argv[1]:
+            return {"needsFile": {"purpose": "core", "engine": engine}}
+        if len(argv) != 2:
+            raise ValueError("Select one executable path.")
+        path = Path(argv[1]).expanduser().resolve(strict=True)
         if not path.is_file() or not os.access(path, os.X_OK):
             raise ValueError("Select an executable file.")
         version = sp.run([str(path), "-V" if engine == "ssh" else "version"],
@@ -406,9 +415,23 @@ def _main(args):
                 electron = electron_enabled(mode, desktop[1] if desktop else None)
             else:
                 profile, electron = argv[0], argv[1] == "true"
-            command = argv[1:] if action == "default-run" else argv[2:]
-            port = runtime_proxy(profile, profiles[profile]) if profile else None
-            launch_data = (port, electron, command)
+                app_key = argv[2]
+            command = argv[1:] if action == "default-run" else argv[3:]
+            launch_failure = None
+            port = None
+            if profile:
+                try:
+                    if profile not in profiles:
+                        raise ValueError("The saved application connection no longer exists.")
+                    port = runtime_proxy(profile, profiles[profile])
+                except (OSError, ValueError, KeyError, TypeError, sp.SubprocessError):
+                    launch_failure = "The selected connection engine could not start or is not ready."
+            app_entry = desktop_entries().get(argv[0] if action == "default-run" else app_key)
+            fallback_key = argv[0] if action == "default-run" else app_key
+            app_name = app_entry[0] if app_entry else str(apps.get(fallback_key, {}).get("label") or fallback_key)
+            connection_name = profiles.get(profile, {}).get("name", "Removed connection") if profile else ""
+            launch_data = (port, electron, command, profile, connection_name, app_name, copy.deepcopy(profiles),
+                           copy.deepcopy(state.get("groups", {}).get("profiles", {})), launch_failure)
         elif action == "list":
             entries = desktop_entries()
             return {"cores": core_manager.status(), "tunStatus": system_tun.status(), "desktopProxy": desktop_proxy.status(),
@@ -417,6 +440,7 @@ def _main(args):
                     "appGroupSettings": state.get("appGroupSettings", {}),
                     "subscriptions": {gid: {"updated_at": sub["updated_at"]} for gid, sub in state.get("subscriptions", {}).items()}, "profiles": [{"id": key, "label": p["name"], "engine": p["engine"], "group": p.get("group", ""), **proxy_details(p)} for key, p in profiles.items()],
                     "apps": [{"id": key, **app_details(key, app, entries), "effectiveProfile": effective_rule(state, app).get("profile")} for key, app in apps.items()],
+                    "lastProbes": probe_store.all_for(profiles),
                     "installed": [installed_app_details(key, item) for key, item in
                                   sorted(entries.items(), key=lambda item: item[1][0].casefold())]}
         elif fetched_url:
@@ -431,15 +455,8 @@ def _main(args):
             if action.startswith(("throne", "v2rayn")):
                 client = action.split("-")[0]
                 location = argv[0] if argv else state.get("sources", {}).get(client)
-                if action.endswith("-choose"):
-                    selection = sp.run(["zenity", "--file-selection", "--directory",
-                                        "--title", f"Select {client} data or installation folder"],
-                                       capture_output=True, text=True)
-                    if selection.returncode == 1:
-                        return {"message": "Import cancelled."}
-                    if selection.returncode:
-                        raise ValueError("Could not open the folder chooser. Install zenity.")
-                    location = selection.stdout.strip()
+                if action.endswith("-choose") and not argv:
+                    return {"needsFolder": client}
                 database = find_database(client, location)
                 if database is None:
                     if location:
@@ -450,15 +467,10 @@ def _main(args):
             elif action == "clipboard":
                 source = clipboard
             elif action in {"import", "import-choose"}:
-                if action == "import-choose":
-                    selection = sp.run(["zenity", "--file-selection", "--title", "Select proxy export file",
-                                        "--file-filter", "Proxy exports | *.json *.txt *.conf",
-                                        "--file-filter", "All files | *"], capture_output=True, text=True)
-                    if selection.returncode == 1:
-                        return {"message": "Import cancelled."}
-                    if selection.returncode:
-                        raise ValueError("Could not open the file chooser. Install zenity.")
-                    argv = [selection.stdout.strip()]
+                if action == "import-choose" and not argv:
+                    return {"needsFile": {"purpose": "proxy-import"}}
+                if not argv:
+                    raise ValueError("Select a proxy export file first.")
                 with Path(argv[0]).expanduser().open("rb") as handle:
                     raw = handle.read(LIMIT + 1)
                 if len(raw) > LIMIT:
@@ -594,7 +606,7 @@ def _main(args):
                 pattern = re.escape(desktop_exec_arg(str(HELPER))) + r" default-run [^ ]+ "
                 content = re.sub(r"^Exec=" + pattern, "Exec=", content, flags=re.M)
             electron = str(electron_enabled(parse_mode(electron), path)).lower()
-            content = launcher(content, pid + " " + electron, False)
+            content = launcher(content, pid + " " + electron + " " + desktop_exec_arg(key), False)
             with tempfile.TemporaryDirectory() as folder:
                 file = Path(folder) / key
                 file.write_text(content)
@@ -639,13 +651,79 @@ def _main(args):
                         write(path, content)
                 raise
             return response
-    port, electron, command = launch_data
+    port, electron, command, profile_id, connection_name, app_name, profiles_snapshot, groups_snapshot, launch_failure = launch_data
+    if profile_id:
+        from health import check_proxy
+        attempts = 0
+        while True:
+            sample = ({"success": False, "latency_ms": None, "checked_at": int(time.time()),
+                       "message": launch_failure} if launch_failure else check_proxy(port))
+            launch_failure = None
+            probe_store.save(profile_id, sample)
+            if sample.get("success"):
+                break
+            attempts += 1
+            if attempts > 5:
+                raise ValueError("The selected connections repeatedly failed their HTTPS checks. Launch canceled.")
+            choices = []
+            latest = probe_store.all_for(profiles_snapshot)
+            for candidate_id, candidate in profiles_snapshot.items():
+                choices.append({
+                    "id": candidate_id,
+                    "name": str(candidate.get("name") or "Unnamed connection"),
+                    "engine": str(candidate.get("engine") or "Unknown"),
+                    "group": groups_snapshot.get(candidate.get("group"), "Ungrouped"),
+                    "last_probe": latest.get(candidate_id),
+                })
+            choices.sort(key=lambda item: (
+                0 if (item.get("last_probe") or {}).get("success") is True
+                else 1 if item.get("last_probe") else 2,
+                -int((item.get("last_probe") or {}).get("checked_at") or 0),
+                str(item.get("group") or "").casefold(),
+                str(item.get("name") or "").casefold(),
+            ))
+            try:
+                selected = recovery_dialog.request_choice(
+                    app_name=app_name,
+                    connection_name=connection_name,
+                    reason=str(sample.get("message") or "HTTPS connectivity check failed."),
+                    failed_profile_id=profile_id,
+                    profiles=choices,
+                )
+            except recovery_dialog.RecoveryUiUnavailable as error:
+                raise ValueError(str(error)) from error
+            if selected in (None, "cancel"):
+                raise ValueError("Launch canceled. No fallback connection was selected.")
+            if selected == "direct":
+                launch_environment(None, electron, command, explicit_direct=True)
+                return
+            with (ROOT / "lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                latest_state = json.loads(state_file.read_text())
+                selected_profile = latest_state.get("profiles", {}).get(selected)
+                if not selected_profile:
+                    raise ValueError("The selected connection was removed before it could be tested.")
+                try:
+                    port = runtime_proxy(selected, selected_profile)
+                    launch_failure = None
+                except (OSError, ValueError, KeyError, TypeError, sp.SubprocessError):
+                    port = None
+                    launch_failure = "The selected connection engine could not start or is not ready."
+                profiles_snapshot = copy.deepcopy(latest_state["profiles"])
+                groups_snapshot = copy.deepcopy(latest_state.get("groups", {}).get("profiles", {}))
+                profile_id = selected
+                connection_name = selected_profile["name"]
     launch_environment(port, electron, command)
 
 
-def launch_environment(port, electron, command):
+def launch_environment(port, electron, command, explicit_direct=False):
     if port is None:
-        os.execvpe(command[0], command, os.environ.copy())
+        if explicit_direct:
+            env, command = launch_context.prepare_direct(command, electron, os.environ)
+        else:
+            env = os.environ.copy()
+        os.execvpe(command[0], command, env)
+
     proxy = f"socks5://127.0.0.1:{port}"
     env = os.environ.copy()
     for key in ("all_proxy", "http_proxy", "https_proxy"):
@@ -668,9 +746,10 @@ def launch_environment(port, electron, command):
 try:
     result = main(sys.argv[1:])
     print(json.dumps({"ok": True, **result}))
-except (OSError, ValueError, TypeError, IndexError, KeyError, sp.SubprocessError) as error:
+except (OSError, ValueError, TypeError, IndexError, KeyError, sp.SubprocessError,
+        recovery_dialog.RecoveryUiUnavailable) as error:
     message = str(error) if type(error) is ValueError else "The operation failed. Check the input and installed dependencies."
     print(json.dumps({"ok": False, "error": message}))
     if sys.argv[1:2] in (["run"], ["default-run"]) and shutil.which("notify-send"):
-        sp.run(["notify-send", "RoxiProxy Plugin", "Could not launch the app through its proxy."])
+        sp.run(["notify-send", "RoxiProxy Plugin", message[:500]])
     sys.exit(1)
