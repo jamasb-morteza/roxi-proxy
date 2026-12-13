@@ -92,3 +92,13 @@ pub use preview_application_preflight::{
 mod pin_reviewed_executable;
 #[cfg(target_os = "linux")]
 pub use pin_reviewed_executable::pin_reviewed_executable;
+
+#[cfg(target_os = "linux")]
+mod observe_application_traffic;
+#[cfg(target_os = "linux")]
+pub use observe_application_traffic::observe_application_traffic;
+
+#[cfg(target_os = "linux")]
+mod probe_telegram_transport;
+#[cfg(target_os = "linux")]
+pub use probe_telegram_transport::probe_telegram_transport;

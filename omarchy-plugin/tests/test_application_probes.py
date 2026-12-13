@@ -72,7 +72,9 @@ class CurlProbeTests(unittest.TestCase):
         run.return_value = SimpleNamespace(returncode=0, stdout="200\n0\n000\n0.1", stderr="")
         sample = application_probes.check_target("https://auth.openai.com/", require_tun=True)
         self.assertTrue(sample["success"])
-        self.assertTrue(sample["routed_via_tun"])
+        self.assertFalse(sample["routed_via_tun"])
+        self.assertTrue(sample["tun_activity_observed"])
+        self.assertIn("path is unverified", sample["message"])
 
     @patch("application_probes.tun_counters", side_effect=[(100, 200), (100, 200)])
     @patch("application_probes.subprocess.run")
@@ -81,6 +83,7 @@ class CurlProbeTests(unittest.TestCase):
         sample = application_probes.check_target("https://auth.openai.com/", require_tun=True)
         self.assertFalse(sample["success"])
         self.assertFalse(sample["routed_via_tun"])
+        self.assertFalse(sample["tun_activity_observed"])
         self.assertIn("not attested", sample["message"])
 
 

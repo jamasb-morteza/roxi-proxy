@@ -1,4 +1,4 @@
-"""Application-specific HTTPS probes with explicit route attestation.
+"""Application-specific HTTPS probes; shared TUN counters are activity only.
 
 These probes establish unauthenticated endpoint reachability only. They do not
 validate login, account authorization, every app API, UDP/QUIC, or child-process
@@ -107,7 +107,7 @@ def check_target(url, *, port=None, scheme=None, require_tun=False):
         return {
             "name": host, "host": host, "success": False,
             "http_status": 0, "tls_verified": False, "latency_ms": None,
-            "routed_via_tun": False, "message": "TUN interface counters are unavailable; route cannot be attested.",
+            "routed_via_tun": False, "tun_activity_observed": False, "message": "TUN interface counters are unavailable; route cannot be attested.",
         }
     environment = {key: value for key, value in os.environ.items()
                    if key.upper() not in PROXY_ENVIRONMENT}
@@ -140,15 +140,17 @@ def check_target(url, *, port=None, scheme=None, require_tun=False):
         tls_verified = result.returncode == 0 and tls_code == 0
         proxy_connected = port is None or scheme != "http" or connect_status == 200
         reachable = result.returncode == 0 and tls_verified and proxy_connected and 200 <= status < 500
-        routed_via_tun = False
+        tun_activity_observed = False
         if require_tun:
             after = tun_counters()
-            routed_via_tun = sum(after) > sum(before)
-            if not routed_via_tun:
+            tun_activity_observed = sum(after) > sum(before)
+            if not tun_activity_observed:
                 reachable = False
         if reachable:
             message = f"HTTPS reachable (HTTP {status})."
-        elif require_tun and not routed_via_tun:
+            if require_tun:
+                message += " Shared TUN activity observed; this request path is unverified."
+        elif require_tun and not tun_activity_observed:
             message = "Endpoint responded, but no traffic was observed on omapp0; TUN route is not attested."
         else:
             message = _message(result.returncode, status, tls_verified, connect_status)
@@ -156,13 +158,13 @@ def check_target(url, *, port=None, scheme=None, require_tun=False):
             "name": host, "host": host, "success": reachable,
             "http_status": status, "tls_verified": tls_verified,
             "latency_ms": latency if latency >= 0 else None,
-            "routed_via_tun": routed_via_tun, "message": message,
+            "routed_via_tun": False, "tun_activity_observed": tun_activity_observed, "message": message,
         }
     except (OSError, subprocess.SubprocessError):
         return {
             "name": host, "host": host, "success": False,
             "http_status": 0, "tls_verified": False, "latency_ms": None,
-            "routed_via_tun": False, "message": "Could not complete the bounded HTTPS probe.",
+            "routed_via_tun": False, "tun_activity_observed": False, "message": "Could not complete the bounded HTTPS probe.",
         }
 
 
@@ -266,5 +268,5 @@ def probe_application(app_id, state, installed_entries, tun_status, runtime_prox
         "route_mode": route.get("effectiveMode", "unknown"),
         "route_source": route.get("policySource", "unknown"),
         "transport": transport, "profile_id": profile_id,
-        "scope": spec["scope"], "targets": targets,
+        "scope": ("Shared TUN counters are not per-request route evidence. " if require_tun else "") + spec["scope"], "targets": targets,
     }

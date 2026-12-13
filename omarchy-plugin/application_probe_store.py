@@ -40,7 +40,8 @@ def _target(value):
         "http_status": status if 0 <= status <= 599 else 0,
         "tls_verified": value.get("tls_verified") is True,
         "latency_ms": latency,
-        "routed_via_tun": value.get("routed_via_tun") is True,
+        "routed_via_tun": False,  # Historical true values only measured shared interface activity.
+        "tun_activity_observed": value.get("tun_activity_observed", value.get("routed_via_tun")) is True,
         "message": str(value.get("message") or "Probe completed")[:160],
     }
 

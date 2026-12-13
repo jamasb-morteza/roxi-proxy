@@ -64,6 +64,29 @@ pub enum Command {
         #[command(subcommand)]
         command: ProfileAdminCommand,
     },
+    /// Observe live same-user descendant sockets and stable TCP byte deltas (read-only).
+    #[cfg(target_os = "linux")]
+    ApplicationTraffic {
+        pid: u32,
+        #[arg(long)]
+        start_ticks: u64,
+        #[arg(long)]
+        local_proxy_port: Option<u16>,
+        #[arg(long, default_value_t = 1000)]
+        interval_ms: u64,
+    },
+    /// Send one unauthenticated MTProto transport challenge through a selected local SOCKS5 port.
+    #[cfg(target_os = "linux")]
+    TelegramTransport {
+        #[arg(long)]
+        local_proxy_port: u16,
+        #[arg(long)]
+        dc: std::net::Ipv4Addr,
+        #[arg(long, default_value_t = 5000)]
+        timeout_ms: u64,
+        #[arg(long)]
+        consent: bool,
+    },
     /// Discover desktop applications and manage explicit per-app proxy policies.
     #[cfg(target_os = "linux")]
     Application {

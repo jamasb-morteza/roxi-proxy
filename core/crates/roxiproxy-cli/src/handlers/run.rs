@@ -111,6 +111,36 @@ pub fn run() -> ExitCode {
             emit(actions::profile_admin::run(&paths, command), cli.json)
         }
         #[cfg(target_os = "linux")]
+        Command::ApplicationTraffic {
+            pid,
+            start_ticks,
+            local_proxy_port,
+            interval_ms,
+        } => run_async(
+            roxiproxy_core::providers::actions::observe_application_traffic(
+                pid,
+                start_ticks,
+                local_proxy_port,
+                interval_ms,
+            ),
+            cli.json,
+        ),
+        #[cfg(target_os = "linux")]
+        Command::TelegramTransport {
+            local_proxy_port,
+            dc,
+            timeout_ms,
+            consent,
+        } => run_async(
+            roxiproxy_core::providers::actions::probe_telegram_transport(
+                local_proxy_port,
+                dc,
+                timeout_ms,
+                consent,
+            ),
+            cli.json,
+        ),
+        #[cfg(target_os = "linux")]
         Command::Application {
             command:
                 crate::commands::ApplicationAdminCommand::Preflight {

@@ -7,3 +7,5 @@ pub use process_tree::{application_processes, process_start_time};
 
 mod process_identity;
 pub use process_identity::ProcessIdentity;
+
+pub(crate) mod traffic;

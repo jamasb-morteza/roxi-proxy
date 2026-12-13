@@ -47,6 +47,14 @@ class ApplicationProbeStoreTests(unittest.TestCase):
         self.assertNotIn("url", raw["chatgpt.desktop"]["targets"][0])
         self.assertNotIn("password", raw["chatgpt.desktop"])
 
+    def test_old_interface_delta_is_not_route_attestation(self):
+        old = self.sample()
+        old["targets"][0]["routed_via_tun"] = True
+        store.PATH.write_text(json.dumps({"chatgpt.desktop": old}))
+        target = store.load("chatgpt.desktop")["targets"][0]
+        self.assertFalse(target["routed_via_tun"])
+        self.assertTrue(target["tun_activity_observed"])
+
     def test_stale_result_does_not_overwrite_newer_result(self):
         store.save("chatgpt.desktop", self.sample(200))
         older = self.sample(100) | {"success": False}

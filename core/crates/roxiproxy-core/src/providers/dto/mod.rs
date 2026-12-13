@@ -59,3 +59,8 @@ mod application_route_capabilities;
 pub use application_route_capabilities::{
     ApplicationRouteCapabilities, CompatibilityCandidate, RouteCoverage,
 };
+
+mod application_traffic;
+pub use application_traffic::{
+    ApplicationTrafficReport, SocketPath, TelegramTransportReport, TrafficProcess, TrafficSocket,
+};
