@@ -67,20 +67,32 @@ fn terminal(phase: ProvisionPhase) -> bool {
 fn valid(record: &ProvisionRecord) -> bool {
     let scope = record.scope.is_some();
     let network = record.network.is_some();
-    record.version == 1
+    let anchored = record.anchor.is_some();
+    let mounted = record.anchor.is_some_and(|a| a.mount.is_some());
+    record.anchor.is_none_or(|a| {
+        a.directory.1 != 0
+            && a.placeholder.1 != 0
+            && a.mount_namespace.1 != 0
+            && a.parent_mount != 0
+            && a.mount.is_none_or(|id| id != 0 && id != a.parent_mount)
+            && scope
+            && network
+    }) && record.version == 1
         && record.boot_id != [0; 16]
         && record.key.slot != 0
         && record.key.generation != 0
         && !record.scope.is_some_and(|(_, i)| i == 0)
         && !record.network.is_some_and(|(_, i)| i == 0)
         && match record.phase {
-            ProvisionPhase::Preparing => !scope && !network,
-            ProvisionPhase::ScopeCreated => scope && !network,
-            ProvisionPhase::NamespaceCreated
-            | ProvisionPhase::Quarantined
+            ProvisionPhase::Preparing => !scope && !network && !anchored,
+            ProvisionPhase::ScopeCreated => scope && !network && !anchored,
+            ProvisionPhase::NamespaceCreated => scope && network && !anchored,
+            ProvisionPhase::AnchorPrepared => scope && network && anchored && !mounted,
+            ProvisionPhase::AnchorMounted => scope && network && mounted,
+            ProvisionPhase::Quarantined
             | ProvisionPhase::BridgeStarting
             | ProvisionPhase::BridgeReady
-            | ProvisionPhase::BridgeRevoking => scope && network,
+            | ProvisionPhase::BridgeRevoking => scope && network && (!anchored || mounted),
             ProvisionPhase::Releasing | ProvisionPhase::Released => scope,
             ProvisionPhase::PriorBootRetired => scope || !network,
         }
@@ -206,6 +218,7 @@ impl ProvisionLedger {
             phase: ProvisionPhase::Preparing,
             scope: None,
             network: None,
+            anchor: None,
         };
         let path = self.directory.join(record_name(key));
         let mut file = std::fs::OpenOptions::new()
@@ -241,12 +254,23 @@ impl ProvisionLedger {
                         ProvisionPhase::NamespaceCreated,
                         ProvisionPhase::Quarantined
                     )
+                    | (
+                        ProvisionPhase::NamespaceCreated,
+                        ProvisionPhase::AnchorPrepared
+                    )
+                    | (
+                        ProvisionPhase::AnchorPrepared,
+                        ProvisionPhase::AnchorMounted
+                    )
+                    | (ProvisionPhase::AnchorMounted, ProvisionPhase::Quarantined)
                     | (ProvisionPhase::Quarantined, ProvisionPhase::BridgeStarting)
                     | (ProvisionPhase::BridgeStarting, ProvisionPhase::BridgeReady)
                     | (ProvisionPhase::BridgeReady, ProvisionPhase::BridgeRevoking)
                     | (
                         ProvisionPhase::ScopeCreated
                             | ProvisionPhase::NamespaceCreated
+                            | ProvisionPhase::AnchorPrepared
+                            | ProvisionPhase::AnchorMounted
                             | ProvisionPhase::Quarantined
                             | ProvisionPhase::BridgeStarting
                             | ProvisionPhase::BridgeReady
@@ -258,6 +282,8 @@ impl ProvisionLedger {
                         ProvisionPhase::Preparing
                             | ProvisionPhase::ScopeCreated
                             | ProvisionPhase::NamespaceCreated
+                            | ProvisionPhase::AnchorPrepared
+                            | ProvisionPhase::AnchorMounted
                             | ProvisionPhase::Quarantined
                             | ProvisionPhase::BridgeStarting
                             | ProvisionPhase::BridgeReady
@@ -273,6 +299,17 @@ impl ProvisionLedger {
             || (next.phase == ProvisionPhase::PriorBootRetired && previous.boot_id == boot_id()?)
             || (previous.scope.is_some() && previous.scope != next.scope)
             || (previous.network.is_some() && previous.network != next.network)
+            || match (previous.anchor, next.anchor) {
+                (None, None) => false,
+                (None, Some(_)) => next.phase != ProvisionPhase::AnchorPrepared,
+                (Some(a), Some(b)) if next.phase == ProvisionPhase::AnchorMounted => {
+                    a.mount.is_some()
+                        || b.mount.is_none()
+                        || a != crate::models::AnchorIdentity { mount: None, ..b }
+                }
+                (Some(a), Some(b)) => a != b,
+                (Some(_), None) => true,
+            }
         {
             return Err(BackendError);
         }
@@ -297,6 +334,136 @@ mod tests {
         fs::set_permissions(d.path(), fs::Permissions::from_mode(0o700)).unwrap();
         d
     }
+    #[test]
+    fn anchor_checkpoints_are_monotonic_and_legacy_checksum_remains_valid() {
+        let d = state();
+        let ledger = ProvisionLedger::open(d.path()).unwrap();
+        let initial = ledger
+            .reserve(RouteKey {
+                slot: 41,
+                generation: 1,
+            })
+            .unwrap();
+        let raw = serde_json::to_value(initial).unwrap();
+        assert!(raw.get("anchor").is_none());
+        // Old records serialize byte-for-byte as before (including checksum).
+        let legacy = serde_json::json!({
+            "version":1,"key":{"slot":41,"generation":1},"boot_id":initial.boot_id,
+            "phase":"preparing","scope":null,"network":null
+        });
+        let old: ProvisionRecord = serde_json::from_value(legacy).unwrap();
+        assert_eq!(encode(old).unwrap(), encode(initial).unwrap());
+        let scope = ProvisionRecord {
+            phase: ProvisionPhase::ScopeCreated,
+            scope: Some((1, 2)),
+            ..initial
+        };
+        ledger.advance(initial, scope).unwrap();
+        let ns = ProvisionRecord {
+            phase: ProvisionPhase::NamespaceCreated,
+            network: Some((3, 4)),
+            ..scope
+        };
+        ledger.advance(scope, ns).unwrap();
+        let a = crate::models::AnchorIdentity {
+            directory: (5, 6),
+            placeholder: (5, 7),
+            mount_namespace: (3, 8),
+            parent_mount: 9,
+            mount: None,
+        };
+        let prepared = ProvisionRecord {
+            phase: ProvisionPhase::AnchorPrepared,
+            anchor: Some(a),
+            ..ns
+        };
+        ledger.advance(ns, prepared).unwrap();
+        assert!(
+            ledger
+                .advance(
+                    prepared,
+                    ProvisionRecord {
+                        phase: ProvisionPhase::Quarantined,
+                        ..prepared
+                    }
+                )
+                .is_err()
+        );
+        let mounted = ProvisionRecord {
+            phase: ProvisionPhase::AnchorMounted,
+            anchor: Some(crate::models::AnchorIdentity {
+                mount: Some(10),
+                ..a
+            }),
+            ..prepared
+        };
+        assert!(
+            ledger
+                .advance(
+                    prepared,
+                    ProvisionRecord {
+                        anchor: Some(crate::models::AnchorIdentity {
+                            mount: Some(9),
+                            ..a
+                        }),
+                        ..mounted
+                    }
+                )
+                .is_err()
+        );
+        assert!(
+            ledger
+                .advance(
+                    prepared,
+                    ProvisionRecord {
+                        anchor: Some(crate::models::AnchorIdentity {
+                            directory: (5, 11),
+                            mount: Some(10),
+                            ..a
+                        }),
+                        ..mounted
+                    }
+                )
+                .is_err()
+        );
+        ledger.advance(prepared, mounted).unwrap();
+        let ready = ProvisionRecord {
+            phase: ProvisionPhase::Quarantined,
+            ..mounted
+        };
+        assert!(
+            ledger
+                .advance(
+                    mounted,
+                    ProvisionRecord {
+                        anchor: None,
+                        ..ready
+                    }
+                )
+                .is_err()
+        );
+        ledger.advance(mounted, ready).unwrap();
+        drop(ledger);
+        let ledger = ProvisionLedger::open(d.path()).unwrap();
+        assert_eq!(ledger.records().unwrap(), vec![ready]);
+        assert!(ledger.require_clear().is_err());
+        let releasing = ProvisionRecord {
+            phase: ProvisionPhase::Releasing,
+            ..ready
+        };
+        ledger.advance(ready, releasing).unwrap();
+        ledger
+            .advance(
+                releasing,
+                ProvisionRecord {
+                    phase: ProvisionPhase::Released,
+                    ..releasing
+                },
+            )
+            .unwrap();
+        ledger.require_clear().unwrap();
+    }
+
     #[test]
     fn incomplete_reservation_survives_restart_and_blocks_service() {
         let d = state();

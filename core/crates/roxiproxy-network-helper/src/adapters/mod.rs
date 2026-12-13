@@ -21,3 +21,5 @@ pub use provisioned_namespace::ProvisionedNamespace;
 
 pub(crate) mod fixture_flow_capture;
 pub(crate) mod flow_packets;
+
+mod namespace_anchor;

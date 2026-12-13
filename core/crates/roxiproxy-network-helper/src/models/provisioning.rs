@@ -9,6 +9,8 @@ pub enum ProvisionPhase {
     Preparing,
     ScopeCreated,
     NamespaceCreated,
+    AnchorPrepared,
+    AnchorMounted,
     Quarantined,
     BridgeStarting,
     BridgeReady,
@@ -20,6 +22,16 @@ pub enum ProvisionPhase {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct AnchorIdentity {
+    pub directory: (u64, u64),
+    pub placeholder: (u64, u64),
+    pub mount_namespace: (u64, u64),
+    pub parent_mount: u64,
+    pub mount: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ProvisionRecord {
     pub version: u16,
     pub key: RouteKey,
@@ -27,4 +39,6 @@ pub struct ProvisionRecord {
     pub phase: ProvisionPhase,
     pub scope: Option<(u64, u64)>,
     pub network: Option<(u64, u64)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<AnchorIdentity>,
 }

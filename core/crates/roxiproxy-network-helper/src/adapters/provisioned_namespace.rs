@@ -1,10 +1,11 @@
 //! Provision a private, initially empty and quarantined kernel boundary.
-//! No application execution or persistent mount is authorized by this API.
+//! No application execution or provider routing is authorized by this API.
 use super::{
     host_attestation::{
         CGROUP2_MAGIC, PinnedNetwork, identity, ns_identity, require_host_controller,
         trusted_directory,
     },
+    namespace_anchor::AnchorLocation,
     provision_ledger::{ProvisionLedger, private_directory},
 };
 use crate::{
@@ -40,6 +41,7 @@ pub struct ProvisionedNamespace {
     network: PinnedNetwork,
     keeper: Keeper,
     marker: String,
+    anchor: Option<AnchorLocation>,
 }
 
 fn scope_path(parent: &Path, key: RouteKey) -> PathBuf {
@@ -97,11 +99,12 @@ impl ProvisionedNamespace {
         trusted_directory(state)?;
         let parent = Path::new("/sys/fs/cgroup/roxiproxy.slice");
         trusted_directory(parent)?;
-        Self::provision_in(
+        Self::provision_in_mode(
             state,
             parent,
             key,
             Some(ns_identity(Path::new("/proc/1/ns/net"))?),
+            Some(false),
         )
     }
 
@@ -187,6 +190,12 @@ impl ProvisionedNamespace {
             self.record.scope.ok_or(BackendError)?,
         )?;
         self.network.verify()?;
+        if let Some(anchor) = &self.anchor {
+            anchor.open(
+                self.record.anchor.ok_or(BackendError)?,
+                self.record.network.ok_or(BackendError)?,
+            )?;
+        }
         self.network.quarantine(&self.marker)
     }
 
@@ -246,7 +255,22 @@ impl ProvisionedNamespace {
         key: RouteKey,
         initial: Option<(u64, u64)>,
     ) -> Result<Self, BackendError> {
+        Self::provision_in_mode(state, parent, key, initial, None)
+    }
+
+    // Some(false): trusted host anchor; Some(true): isolated QA anchor.
+    // Existing fixed bridge fixtures retain their descriptor-only boundary.
+    fn provision_in_mode(
+        state: &Path,
+        parent: &Path,
+        key: RouteKey,
+        initial: Option<(u64, u64)>,
+        anchored: Option<bool>,
+    ) -> Result<Self, BackendError> {
         private_directory(state)?;
+        if let Some(fixture) = anchored {
+            AnchorLocation::preflight(state, fixture)?;
+        }
         let parent_fd = File::open(parent).map_err(|_| BackendError)?;
         let parent_id = cgroup_identity(&parent_fd)?;
         check_scope(parent, &parent_fd, parent_id)?;
@@ -254,6 +278,7 @@ impl ProvisionedNamespace {
         // A durable reservation precedes every kernel creation. Collisions
         // are never adopted or deleted, even if a pathname looks familiar.
         let record = ledger.reserve(key)?;
+        AnchorLocation::require_absent(state, record)?;
         let scope_path = scope_path(parent, key);
         check_scope(parent, &parent_fd, parent_id)?;
         fs::create_dir(&scope_path).map_err(|_| BackendError)?;
@@ -365,6 +390,31 @@ impl ProvisionedNamespace {
         }
         let marker = marker(record);
         network.quarantine(&marker)?;
+        let mut record = record;
+        let anchor = if let Some(fixture) = anchored {
+            let location = AnchorLocation::new(state, record, fixture)?;
+            let prepared = ProvisionRecord {
+                phase: ProvisionPhase::AnchorPrepared,
+                anchor: Some(location.prepare()?),
+                ..record
+            };
+            ledger.advance(record, prepared)?;
+            record = prepared;
+            let mounted = ProvisionRecord {
+                phase: ProvisionPhase::AnchorMounted,
+                anchor: Some(location.attach(
+                    prepared.anchor.ok_or(BackendError)?,
+                    &network,
+                    prepared.network.ok_or(BackendError)?,
+                )?),
+                ..record
+            };
+            ledger.advance(record, mounted)?;
+            record = mounted;
+            Some(location)
+        } else {
+            None
+        };
         let updated = ProvisionRecord {
             phase: ProvisionPhase::Quarantined,
             scope: Some(scope_id),
@@ -380,6 +430,7 @@ impl ProvisionedNamespace {
             network,
             keeper,
             marker,
+            anchor,
         })
     }
 
@@ -403,6 +454,7 @@ impl ProvisionedNamespace {
         if record.phase == ProvisionPhase::Released
             && record.boot_id == super::host_attestation::boot_id()?
         {
+            AnchorLocation::require_absent(state, record)?;
             return match fs::symlink_metadata(scope_path(parent, key)) {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
                 _ => Err(BackendError),
@@ -413,6 +465,8 @@ impl ProvisionedNamespace {
                 record.phase,
                 ProvisionPhase::ScopeCreated
                     | ProvisionPhase::NamespaceCreated
+                    | ProvisionPhase::AnchorPrepared
+                    | ProvisionPhase::AnchorMounted
                     | ProvisionPhase::Quarantined
                     | ProvisionPhase::BridgeStarting
                     | ProvisionPhase::BridgeReady
@@ -442,6 +496,16 @@ impl ProvisionedNamespace {
                 return Err(BackendError);
             }
         }
+        let anchor = if record.anchor.is_some() {
+            Some(AnchorLocation::new(
+                state,
+                record,
+                parent != Path::new("/sys/fs/cgroup/roxiproxy.slice"),
+            )?)
+        } else {
+            AnchorLocation::require_absent(state, record)?;
+            None
+        };
         if record.phase != ProvisionPhase::Releasing {
             let next = ProvisionRecord {
                 phase: ProvisionPhase::Releasing,
@@ -449,6 +513,13 @@ impl ProvisionedNamespace {
             };
             ledger.advance(record, next)?;
             record = next;
+        }
+        if let Some(anchor) = anchor {
+            anchor.remove(
+                record.anchor.ok_or(BackendError)?,
+                record.network.ok_or(BackendError)?,
+                &marker(record),
+            )?;
         }
         if let Some(scope) = scope.as_ref() {
             check_scope(&path, scope, expected)?;
@@ -475,6 +546,12 @@ impl ProvisionedNamespace {
         let id = self.record.scope.ok_or(BackendError)?;
         check_scope(&self.scope_path, &self.scope, id)?;
         self.network.quarantine(&self.marker)?;
+        if let Some(anchor) = &self.anchor {
+            anchor.open(
+                self.record.anchor.ok_or(BackendError)?,
+                self.record.network.ok_or(BackendError)?,
+            )?;
+        }
         let next = ProvisionRecord {
             phase: ProvisionPhase::Releasing,
             ..self.record
@@ -499,6 +576,13 @@ impl ProvisionedNamespace {
             thread::sleep(Duration::from_millis(10));
         }
         check_scope(&self.scope_path, &self.scope, id)?;
+        if let Some(anchor) = &self.anchor {
+            anchor.remove(
+                self.record.anchor.ok_or(BackendError)?,
+                self.record.network.ok_or(BackendError)?,
+                &self.marker,
+            )?;
+        }
         // Never recursively remove a scope or kill unknown members.
         fs::remove_dir(&self.scope_path).map_err(|_| BackendError)?;
         self.ledger.advance(
@@ -608,6 +692,130 @@ mod tests {
         let ledger = ProvisionLedger::open(state.path()).unwrap();
         assert!(ledger.require_clear().is_err());
     }
+    #[test]
+    #[ignore = "requires isolated mapped user/network/mount namespace and delegated cgroup v2 scope"]
+    fn actual_durable_anchor_survives_controller_sigkill() {
+        crate::actions::native_fixture_launcher::check_fixture_context().unwrap();
+        let parent = ProvisionedNamespace::fixture_parent().unwrap();
+        let key = RouteKey {
+            slot: 31,
+            generation: 1,
+        };
+        if let Some(state) = std::env::var_os("ROXI_QA_ANCHOR_CRASH_STATE") {
+            let state = PathBuf::from(state);
+            let lease =
+                ProvisionedNamespace::provision_in_mode(&state, &parent, key, None, Some(true))
+                    .unwrap();
+            assert_eq!(lease.record().phase, ProvisionPhase::Quarantined);
+            assert!(lease.record().anchor.unwrap().mount.is_some());
+            fs::write(state.join("qa-ready"), b"ready").unwrap();
+            loop {
+                thread::sleep(Duration::from_secs(1));
+            }
+        }
+        let state = tempfile::tempdir().unwrap();
+        fs::set_permissions(state.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        AnchorLocation::preflight(state.path(), true).unwrap();
+        // Explicit ordinary release.
+        let released_key = RouteKey {
+            slot: 32,
+            generation: 1,
+        };
+        let released = ProvisionedNamespace::provision_in_mode(
+            state.path(),
+            &parent,
+            released_key,
+            None,
+            Some(true),
+        )
+        .unwrap();
+        let rec = released.record();
+        let anchor = AnchorLocation::new(state.path(), rec, true).unwrap();
+        anchor
+            .open(rec.anchor.unwrap(), rec.network.unwrap())
+            .unwrap();
+        released.release().unwrap();
+        AnchorLocation::require_absent(state.path(), rec).unwrap();
+        ProvisionedNamespace::recover_in(state.path(), &parent, released_key).unwrap();
+        // Use another slot to avoid replaying a retired generation.
+        let mut controller=Keeper(Command::new(std::env::current_exe().unwrap())
+            .args(["--exact","adapters::provisioned_namespace::tests::actual_durable_anchor_survives_controller_sigkill","--ignored","--nocapture"])
+            .env("ROXI_QA_ANCHOR_CRASH_STATE",state.path()).stdin(Stdio::null()).stdout(Stdio::inherit()).stderr(Stdio::inherit()).spawn().unwrap());
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while !state.path().join("qa-ready").exists() {
+            assert!(Instant::now() < deadline && controller.0.try_wait().unwrap().is_none());
+            thread::sleep(Duration::from_millis(10));
+        }
+        controller.0.kill().unwrap();
+        controller.0.wait().unwrap();
+        let path = scope_path(&parent, key);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !scope_empty(&path).unwrap() {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(10));
+        }
+        let ledger = ProvisionLedger::open(state.path()).unwrap();
+        let rec = ledger
+            .records()
+            .unwrap()
+            .into_iter()
+            .find(|r| r.key == key)
+            .unwrap();
+        assert_eq!(rec.phase, ProvisionPhase::Quarantined);
+        assert!(ledger.require_clear().is_err());
+        let anchor = AnchorLocation::new(state.path(), rec, true).unwrap();
+        let a = rec.anchor.unwrap();
+        let net = anchor.open(a, rec.network.unwrap()).unwrap();
+        net.quarantine(&marker(rec)).unwrap();
+        // A changed unique mount ID cannot authorize opening or removal.
+        let wrong = crate::models::AnchorIdentity {
+            mount: Some(a.mount.unwrap() + 1),
+            ..a
+        };
+        assert!(anchor.open(wrong, rec.network.unwrap()).is_err());
+        // Crash after the mount syscall but before its identity was durable.
+        // Do not adopt the mounted namespace by pathname or inode alone.
+        let uncertain = crate::models::AnchorIdentity { mount: None, ..a };
+        assert!(
+            anchor
+                .remove(uncertain, rec.network.unwrap(), &marker(rec))
+                .is_err()
+        );
+        anchor.open(a, rec.network.unwrap()).unwrap();
+
+        assert!(
+            anchor
+                .remove(wrong, rec.network.unwrap(), &marker(rec))
+                .is_err()
+        );
+        // A live unrelated member prevents any cleanup.
+        let mut unrelated = Keeper(Command::new("/usr/bin/sleep").arg("30").spawn().unwrap());
+        fs::write(path.join("cgroup.procs"), unrelated.0.id().to_string()).unwrap();
+        drop(ledger);
+        assert!(ProvisionedNamespace::recover_in(state.path(), &parent, key).is_err());
+        assert!(unrelated.0.try_wait().unwrap().is_none());
+        anchor.open(a, rec.network.unwrap()).unwrap();
+        unrelated.0.kill().unwrap();
+        unrelated.0.wait().unwrap();
+        drop(net);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !scope_empty(&path).unwrap() {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(10));
+        }
+        ProvisionedNamespace::recover_in(state.path(), &parent, key).unwrap();
+        assert!(!path.exists());
+        AnchorLocation::require_absent(state.path(), rec).unwrap();
+        let ledger = ProvisionLedger::open(state.path()).unwrap();
+        ledger.require_clear().unwrap();
+        assert!(ledger.reserve(key).is_err());
+        drop(ledger);
+        ProvisionedNamespace::recover_in(state.path(), &parent, key).unwrap();
+        println!(
+            "durable nsfs identity survived actual controller SIGKILL; unrelated member and wrong mount rejected; empty scope recovered"
+        );
+    }
+
     #[test]
     #[ignore = "requires isolated mapped user/network namespace and delegated cgroup v2 scope"]
     fn actual_provision_supervisor_sigkill_recovery() {

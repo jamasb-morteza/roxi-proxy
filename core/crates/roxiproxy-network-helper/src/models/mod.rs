@@ -4,4 +4,4 @@ mod route;
 pub use route::{Admission, RevisionFence, RouteKey, RouteOwner, RoutePhase, RouteSpec};
 
 mod provisioning;
-pub use provisioning::{ProvisionPhase, ProvisionRecord};
+pub use provisioning::{AnchorIdentity, ProvisionPhase, ProvisionRecord};

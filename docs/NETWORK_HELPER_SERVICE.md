@@ -244,3 +244,16 @@ Persistent bind-mounted namespace anchors are still not available or
 tested, and no selected-provider host IP route, general application
 execution, or privileged service mutation has been enabled. A filesystem
 Unix socket allowlist and full arbitrary-app confinement are still open.
+
+
+## RP-06B.06B.03A — durable namespace anchor
+
+The inert root provisioner now checkpoints an exclusive, boot/generation
+nsfs bind anchor and its unique mount identity before publishing
+Quarantined. The opt-in mapped-user private mount namespace test verifies
+that the namespace and deny-only guard survive controller SIGKILL and
+that only the independently matched empty scope/anchor can be released.
+See NATIVE_NAMESPACE_ANCHORS.md for the precise lifecycle, fail-closed
+crash gaps, kernel and mount prerequisites and remaining production gates.
+The previous descriptor-only bridge fixture remains unchanged. No
+privileged service mutation or selected-provider route admission exists.
