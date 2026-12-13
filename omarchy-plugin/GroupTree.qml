@@ -9,7 +9,9 @@ Controls.ScrollView {
   id: tree
   property var items: []
   property var lastProbes: ({})
+  property var lastAppProbes: ({})
   property string checkingId: ""
+  property string checkingAppId: ""
   property var groups: ({})
   property string collection: ""
   property string search: ""
@@ -228,7 +230,7 @@ Controls.ScrollView {
                   readonly property string collection: tree.collection
                   anchors.fill: parent
                   text: ""
-                  implicitHeight: Style.space(tree.collection === "profiles" ? 52 : 38)
+                  implicitHeight: Style.space(tree.collection === "profiles" ? 52 : tree.collection === "apps" ? 48 : 38)
                   selected: tree.selectedItem === modelData.id
                   leftAlign: true
                   bordered: false
@@ -271,13 +273,19 @@ Controls.ScrollView {
                       }
                       Text {
                         width: parent.width
-                        visible: tree.collection === "profiles"
-                        readonly property var sample: tree.lastProbes[row.itemId]
-                        text: tree.checkingId === row.itemId ? "Checking…" : sample ?
-                          (sample.success ? "OK · " + sample.latency_ms + " ms" : "Failed" + (sample.curl_exit ? " · " + sample.curl_exit : "")) +
+                        visible: tree.collection === "profiles" || tree.collection === "apps"
+                        readonly property var sample: tree.collection === "profiles"
+                          ? tree.lastProbes[row.itemId] : tree.lastAppProbes[row.itemId]
+                        readonly property bool checking: tree.collection === "profiles"
+                          ? tree.checkingId === row.itemId : tree.checkingAppId === row.itemId
+                        text: checking ? "Checking…" : sample ?
+                          (sample.supported === false ? "Native probe unavailable" :
+                           sample.success ? (tree.collection === "profiles" ? "OK · " + sample.latency_ms + " ms" :
+                             "Reachable · " + sample.transport) : "Failed") +
                           " · " + Qt.formatDateTime(new Date(sample.checked_at * 1000), "MM-dd HH:mm") : "Not checked"
                         textFormat: Text.PlainText
-                        color: sample ? (sample.success ? "#8acb88" : "#ff7777") : Commons.Color.popups.text
+                        color: sample ? (sample.supported === false ? Commons.Color.popups.text :
+                          sample.success ? "#8acb88" : "#ff7777") : Commons.Color.popups.text
                         opacity: sample ? 0.95 : 0.55
                         font.family: Style.font.family
                         font.pixelSize: Style.font.caption

@@ -1,6 +1,6 @@
 # Real Application Compatibility & End-to-End Routing Acceptance — P0
 
-Date: 2026-12-12. Host: morteza-omarchi. Status: PARTIAL — legacy source and isolated real transport verified; live app/provider and Rust production gates remain open.
+Date: 2026-12-13. Host: morteza-omarchi. Status: PARTIAL — legacy source, isolated real transport and application-specific live endpoint routes verified; authenticated GUI and Rust production gates remain open.
 
 ## Actual workstation findings
 
@@ -26,7 +26,7 @@ Opt-in private Bubblewrap net/PID/user/etc namespaces with loopback only, synthe
 - Exact selected HTTP CONNECT/TLS health probe validated a disposable certificate and observed HTTP 204. Refusal by the upstream failed the probe.
 - Actual source proxyctl one-shot launch independently completed the mixed listener SOCKS readiness, exact HTTP/TLS preflight, persisted HTTP-specific success and exec of actual Codex. Six more deliberately denied POSTs observed. The systemctl active-status response was a fixture; actual systemd ownership/service activation was not certified by this test.
 - Optional packaged Electron headless attempt: ChatGPT and Antigravity exposed CDP; ChatGPT had a page but Page.navigate WebSocket failed; Antigravity Target.createTarget WebSocket failed. No marked app request was observed. Neither application's GUI, authentication, browser OAuth, app-specific background/extension requests nor Telegram traffic is accepted. Chromium's separate success is not a substitute.
-- No live app was restarted, installed plugin files or real user state changed, no actual TUN activated and no real account contacted. No packet-capture claim or full DNS/IPv6/UDP/kill-switch coverage.
+- For this original 2026-12-12 isolated QA run, no live app was restarted, no installed plugin files or user routing state were changed, no TUN was activated and no real account was contacted. The separate 2026-12-13 deployment and live-route evidence is recorded below. No packet-capture claim or full DNS/IPv6/UDP/kill-switch coverage is made.
 
 Reproduce from repository root (requires installed Chromium, sing-box, curl, openssl and bundled Codex on Omarchy; optional Electron probe requires Node):
 
@@ -41,7 +41,19 @@ bwrap --unshare-all --die-with-parent --new-session \
 
 Append --electron for the bounded packaged-app diagnostic. Chromium/Electron --no-sandbox is only used inside the isolated QA namespace because nested Chromium sandboxing is unavailable; do not copy it into production launchers.
 
+## Application-specific live endpoint probes — 2026-12-13
+
+- The system TUN was already active before this test (app-proxy-tun.service, omapp0). No TUN activation, restart, profile switch or route-policy edit was performed during acceptance.
+- ChatGPT was added to the RoxiProxy application inventory because its desktop entry was installed but absent from the app list. No per-app profile or routing mode was assigned; its existing route remained the already-active global Whole Device policy. The two fixed unauthenticated endpoints (api.openai.com/v1/models and auth.openai.com) both passed TLS verification and returned HTTP 401 and 200 respectively. The probe independently observed an omapp0 RX/TX byte-counter increase for each request: 2/2.
+- Antigravity used its existing saved application-proxy selection and the exact active local SOCKS5 endpoint. antigravity.google, cloudcode-pa.googleapis.com and accounts.google.com all passed TLS verification and returned HTTP 200, 404 and 200 respectively: 3/3. No profile selection or engine was changed.
+- Telegram Desktop is explicitly reported as unsupported by this probe because it uses native MTProto/DC transport. No HTTPS substitute is treated as proof of Telegram connectivity.
+- Results are persisted in a private, bounded application-probe-history.json store. Only app ID, target hostname, HTTP status, TLS outcome, latency and route metadata are stored; response bodies, credentials and account data are not.
+- Fresh-profile process acceptance was also run without credentials or the user's existing application data. The packaged ChatGPT executable started headless in a temporary HOME/XDG/CODEX_HOME; its process tree included the bundled Codex child and established outbound sockets while omapp0 counters increased by 454 RX / 5,454 TX bytes. This is concurrent interface-level evidence, not per-process packet attribution. Owl did not support CDP Target.createTarget, so renderer navigation was not certified.
+- Antigravity was started through the installed proxyctl default-run path with a temporary HOME/XDG/user-data-dir. Its process tree opened two established connections to the exact selected local SOCKS5 listener. This verifies the app process uses the selected local proxy; the endpoint probes above separately verify remote TLS reachability through that listener.
+- The user's existing ChatGPT and Antigravity sessions were not restarted or interacted with. Temporary QA process groups and profiles were terminated and removed.
+- The fixed endpoint probes are live unauthenticated requests through the resolved route, not requests generated by the authenticated application renderer. TUN byte counters attest that each probe used omapp0, but do not establish per-process attribution or certify every app child, singleton, API, OAuth flow, DNS/UDP/QUIC path or kill switch.
+
 ## Remaining P0
 
-1. Controlled deployment of the source patch with backup/rollback and explicit live provider/app test selection; do not modify saved rules implicitly. Complete real GUI/account and app-specific request path, independent renderer/child/singleton coverage and Telegram native traffic. HTTP bridge for SOCKS-only engines needs an owned, verified lifecycle if required.
-2. Actual physical/TUN packet-path, DNS/IPv6/UDP, OAuth/LAN and restart/failover/revoke tests after production gates. Native Rust RP-06B.06B.03, guarded launch and RP-06D.02 remain open. No legacy observation waives these gates.
+1. Complete real authenticated GUI/account and app-originated request acceptance: independent renderer/network-service/Codex child/singleton coverage, browser OAuth, and Telegram native MTProto/DC transport. Application probes only attest the fixed unauthenticated endpoints listed above.
+2. Actual physical/TUN packet-path attribution, DNS/IPv6/UDP/QUIC, OAuth/LAN and restart/failover/revoke tests after production gates. Native Rust RP-06B.06B.03, guarded launch and RP-06D.02 remain open. No legacy observation waives these gates.

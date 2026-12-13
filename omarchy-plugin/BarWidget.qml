@@ -32,6 +32,8 @@ BarWidget {
   }
   property var cores: []
   property var lastProbes: ({})
+  property var lastAppProbes: ({})
+  property string checkingAppId: ""
   property var engineRuntime: ({known: false, connections: {}, engines: {}})
   Timer {
     interval: 3000
@@ -50,6 +52,7 @@ BarWidget {
         if (response.ok) {
           root.engineRuntime = response.engineRuntime
           root.lastProbes = response.lastProbes || ({})
+          root.lastAppProbes = response.lastAppProbes || root.lastAppProbes
         } else root.engineRuntime = ({known: false, connections: {}, engines: {}})
       } catch (_) { root.engineRuntime = ({known: false, connections: {}, engines: {}}) }
     }
@@ -83,7 +86,7 @@ BarWidget {
   readonly property var deviceBest: DevicePolicy.best(deviceCandidates,lastProbes,history,deviceClock)
   readonly property var deviceChoice: deviceAuto ? deviceBest : deviceCandidates.find(p => p.id === systemProxy.currentValue)
   readonly property var deviceSample: DevicePolicy.latest(deviceCandidates.find(p=>p.id===systemProxy.currentValue),lastProbes,history)
-  readonly property bool deviceBusy: worker.running || probeWorker.running || connectAfterSave
+  readonly property bool deviceBusy: worker.running || probeWorker.running || appProbeWorker.running || connectAfterSave
   readonly property string deviceHint: !tunLoaded ? "Refresh to load saved connections." :
       !deviceCandidates.length ? "Import a connection in the Connections tab first." :
       deviceAuto && !deviceBest ? "No successful probe in the last 5 minutes. Select a connection and run Probe." :
@@ -158,6 +161,7 @@ BarWidget {
   property bool legacyRefreshNeeded: false
   property string secretInput: ""
   readonly property var selectedApp: selectedAppGroup ? undefined : apps.find(item => item.id === app.currentValue)
+  readonly property var selectedAppProbe: selectedApp ? (lastAppProbes[selectedApp.id] || null) : null
   readonly property bool hasPair: !!selectedApp && profile.currentIndex >= 0
 
   readonly property bool savedAppChoice: selectedApp?.routing?.configuredMode === "application_proxy" && !!selectedApp?.effectiveProfile &&
@@ -273,10 +277,21 @@ BarWidget {
   }
 
   function probe() {
-    if (!selectedProxy || probeWorker.running || worker.running) return
+    if (!selectedProxy || probeWorker.running || appProbeWorker.running || worker.running) return
     probeWorker.profileId = selectedProxyId
     probeWorker.command = [decodeURIComponent(Qt.resolvedUrl("proxyctl").toString().replace(/^file:\/\//, "")), "probe", selectedProxyId]
     probeWorker.running = true
+  }
+
+  function probeSelectedApplication() {
+    if (!selectedApp || appProbeWorker.running || worker.running || probeWorker.running) return
+    checkingAppId = selectedApp.id
+    appProbeWorker.appId = selectedApp.id
+    appProbeWorker.command = [
+      decodeURIComponent(Qt.resolvedUrl("proxyctl").toString().replace(/^file:\/\//, "")),
+      "probe-app", selectedApp.id
+    ]
+    appProbeWorker.running = true
   }
 
   Timer {
@@ -284,6 +299,37 @@ BarWidget {
     repeat: true
     running: root.monitoring && root.opened && root.activeTab === 1
     onTriggered: root.probe()
+  }
+
+  Process {
+    id: appProbeWorker
+    property string appId: ""
+    stdout: StdioCollector { id: appProbeOutput }
+    onExited: {
+      const key = appId
+      checkingAppId = ""
+      let sample
+      try {
+        const response = JSON.parse(appProbeOutput.text)
+        sample = response.sample || {
+          supported: true, success: false, status: "failed",
+          checked_at: Date.now() / 1000, latency_ms: null,
+          message: response.error || "Application route check failed.",
+          route_mode: "unknown", route_source: "unknown", transport: "unavailable",
+          targets: []
+        }
+      } catch (_) {
+        sample = {
+          supported: true, success: false, status: "failed",
+          checked_at: Date.now() / 1000, latency_ms: null,
+          message: "Application route check returned an invalid response.",
+          route_mode: "unknown", route_source: "unknown", transport: "unavailable",
+          targets: []
+        }
+      }
+      root.lastAppProbes = Object.assign({}, root.lastAppProbes, {[key]: sample})
+      root.status = sample.message || "Application route check completed."
+    }
   }
 
   Process {
@@ -320,7 +366,7 @@ BarWidget {
     else invoke("list", [])
   }
   function invoke(action, args, input) {
-    if (worker.running) return
+    if (worker.running || appProbeWorker.running) return
     operation = action
     if (action.startsWith("tun-") || action.startsWith("desktop-") || action === "iran-update") deviceError = ""
     if (modalOperation(action) || action === "core-install" || action === "tun-setup") panel.open = false
@@ -384,6 +430,7 @@ BarWidget {
           root.desktopProxy = response.desktopProxy
           root.syncDeviceMode()
           root.lastProbes = response.lastProbes || root.lastProbes
+          root.lastAppProbes = response.lastAppProbes || root.lastAppProbes
           if (!root.tunLoaded) {
             systemProxy.currentValue = response.systemTun.profile || root.profiles[0]?.id || ""
             routingMode.value = response.systemTun.mode || "global"
@@ -836,8 +883,8 @@ BarWidget {
           }
 
           GroupTree {
-            enabled: !worker.running
-            deletionEnabled: !worker.running
+            enabled: !worker.running && !appProbeWorker.running
+            deletionEnabled: !worker.running && !appProbeWorker.running
             onDeleteRequested: function(kind, id, anchor) { root.requestListDeletion("apps", kind, id, anchor) }
             onRenameRequested: function(kind, id, name) {
               deletionPopover.close()
@@ -849,6 +896,8 @@ BarWidget {
             items: root.apps
             groups: root.groups.apps || ({})
             collection: "apps"
+            lastAppProbes: root.lastAppProbes
+            checkingAppId: root.checkingAppId
             search: appSearch.text
             selectedItem: root.selectedAppGroup ? "" : app.currentValue
             selectedGroup: root.selectedAppGroup || "__none"
@@ -937,6 +986,67 @@ BarWidget {
               Action { text: "Follow System"; selected: root.selectedApp?.routing?.configuredMode === "follow_system"; onClicked: root.invoke("app-routing-mode", [app.currentValue, "follow_system"]) }
             }
             Label { Layout.fillWidth: true; text: "Direct bypass and Network Proxy are not available yet."; wrapMode: Text.Wrap; opacity: 0.65 }
+            Ui.PanelSeparator { Layout.fillWidth: true }
+            Ui.PanelSectionHeader { text: "Application connectivity"; foreground: Commons.Color.popups.text }
+            RowLayout {
+              Layout.fillWidth: true
+              Action {
+                text: appProbeWorker.running && appProbeWorker.appId === root.selectedApp?.id
+                  ? "Checking application route…" : "Check application route"
+                enabled: !!root.selectedApp && !appProbeWorker.running && !worker.running && !probeWorker.running
+                selected: false
+                onClicked: root.probeSelectedApplication()
+              }
+              Label {
+                Layout.fillWidth: true
+                text: root.selectedAppProbe
+                  ? (root.selectedAppProbe.supported === false ? "Not supported" :
+                     root.selectedAppProbe.success ? "Reachable" : "Failed")
+                  : "Not checked"
+                color: root.selectedAppProbe?.supported === false ? Commons.Color.popups.text :
+                  root.selectedAppProbe?.success ? "#8acb88" : root.selectedAppProbe ? "#ff7777" : Commons.Color.popups.text
+                opacity: root.selectedAppProbe ? 1 : 0.6
+                font.pixelSize: Style.font.caption
+                elide: Text.ElideRight
+              }
+            }
+            Label {
+              Layout.fillWidth: true
+              visible: !!root.selectedAppProbe
+              text: root.selectedAppProbe
+                ? root.selectedAppProbe.message + (root.selectedAppProbe.transport && root.selectedAppProbe.transport !== "unavailable"
+                    ? " · " + root.selectedAppProbe.transport : "") : ""
+              wrapMode: Text.Wrap
+              font.pixelSize: Style.font.caption
+            }
+            Repeater {
+              model: root.selectedAppProbe?.targets || []
+              delegate: RowLayout {
+                required property var modelData
+                Layout.fillWidth: true
+                Label {
+                  Layout.fillWidth: true
+                  text: modelData.name
+                  font.pixelSize: Style.font.caption
+                  elide: Text.ElideRight
+                }
+                Label {
+                  text: modelData.success ? "HTTP " + modelData.http_status + " · " + modelData.latency_ms + " ms" : modelData.message
+                  color: modelData.success ? "#8acb88" : "#ff7777"
+                  font.pixelSize: Style.font.caption
+                  elide: Text.ElideRight
+                }
+              }
+            }
+            Label {
+              Layout.fillWidth: true
+              visible: !!root.selectedAppProbe?.scope
+              text: root.selectedAppProbe?.scope || ""
+              wrapMode: Text.Wrap
+              font.pixelSize: Style.font.caption
+              opacity: 0.6
+            }
+            Ui.PanelSeparator { Layout.fillWidth: true }
             Ui.PanelSectionHeader { text: "Choose a connection"; foreground: Commons.Color.popups.text }
             Selection { id: profile; model: root.profiles; triggerLabel: currentText || "No connections yet" }
             Label {

@@ -21,6 +21,8 @@ import system_tun
 import desktop_proxy
 import launch_environment as launch_context
 import probe_store
+import application_probe_store
+import application_probes
 import recovery_dialog
 import routing_policy
 import engine_runtime
@@ -249,6 +251,38 @@ def probe_profile(state_file, profile_id):
     return {"sample": probe_store.save(profile_id, check_proxy(port))}
 
 
+def probe_application_route(state_file, app_id):
+    entries = desktop_entries()
+    if app_id not in entries:
+        raise ValueError("Application launcher not found.")
+    selected_profile_id, selected_port, startup_error = None, None, None
+    with (ROOT / "lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        state = json.loads(state_file.read_text())
+        tun = system_tun.status()
+        route = routing_policy.resolve(state, state.get("apps", {}).get(app_id, {}), tun)
+        spec = application_probes.APPLICATIONS.get(app_id, {})
+        if spec.get("supported") is not False and not route.get("blocked") and route.get("effectiveMode") == "application_proxy":
+            selected_profile_id = route.get("profile")
+            profile = state.get("profiles", {}).get(selected_profile_id)
+            if profile is not None:
+                try:
+                    selected_port = runtime_proxy(selected_profile_id, profile)
+                except (OSError, ValueError, KeyError, TypeError, sp.SubprocessError):
+                    startup_error = "The selected application proxy could not start or is not ready."
+
+    def selected_runtime_proxy(profile_id, _profile):
+        if startup_error or selected_port is None or profile_id != selected_profile_id:
+            raise ValueError(startup_error or "The application proxy selection changed before the probe.")
+        return selected_port
+
+    sample = application_probes.probe_application(
+        app_id, state, entries, tun, selected_runtime_proxy,
+        launch_context.application_proxy_scheme,
+    )
+    return {"sample": application_probe_store.save(app_id, sample)}
+
+
 def effective_rule(state, app):
     return routing_policy.resolve(state, app)
 
@@ -326,12 +360,18 @@ def _main(args):
         return recovery_dialog.resolve_request(argv[0], argv[1])
     if action == "probe":
         return probe_profile(state_file, argv[0])
+    if action == "probe-app":
+        if len(argv) != 1:
+            raise ValueError("Application id required.")
+        return probe_application_route(state_file, argv[0])
     if action == "last-probes":
         state = json.loads(state_file.read_text()) if state_file.exists() else {"profiles": {}}
         return {"lastProbes": probe_store.all_for(state["profiles"])}
     if action == "engine-status":
         state = json.loads(state_file.read_text()) if state_file.exists() else {"profiles": {}}
-        return {"engineRuntime": engine_runtime.statuses(state["profiles"]), "lastProbes": probe_store.all_for(state["profiles"])}
+        return {"engineRuntime": engine_runtime.statuses(state["profiles"]),
+                "lastProbes": probe_store.all_for(state["profiles"]),
+                "lastAppProbes": application_probe_store.all_for(desktop_entries())}
     if action == "start-connection":
         with (ROOT / "lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -480,6 +520,7 @@ def _main(args):
                     "subscriptions": {gid: {"updated_at": sub["updated_at"]} for gid, sub in state.get("subscriptions", {}).items()}, "profiles": [{"id": key, "label": p["name"], "engine": p["engine"], "group": p.get("group", ""), **proxy_details(p)} for key, p in profiles.items()],
                     "apps": [{"id": key, **app_details(key, app, entries), "effectiveProfile": effective_rule(state, app).get("profile"), "routing": routing_policy.resolve(state, app, tun)} for key, app in apps.items()],
                     "lastProbes": probe_store.all_for(profiles),
+                    "lastAppProbes": application_probe_store.all_for(entries),
                     "installed": [installed_app_details(key, item) for key, item in
                                   sorted(entries.items(), key=lambda item: item[1][0].casefold())]}
         elif fetched_url:
@@ -788,13 +829,14 @@ def launch_environment(port, electron, command, explicit_direct=False, system_on
     os.execvpe(command[0], command, env)
 
 
-try:
-    result = main(sys.argv[1:])
-    print(json.dumps({"ok": True, **result}))
-except (OSError, ValueError, TypeError, IndexError, KeyError, sp.SubprocessError,
-        recovery_dialog.RecoveryUiUnavailable) as error:
-    message = str(error) if type(error) is ValueError else "The operation failed. Check the input and installed dependencies."
-    print(json.dumps({"ok": False, "error": message}))
-    if sys.argv[1:2] in (["run"], ["run-app"], ["default-run"]) and shutil.which("notify-send"):
-        sp.run(["notify-send", "RoxiProxy Plugin", message[:500]])
-    sys.exit(1)
+if __name__ == "__main__":
+    try:
+        result = main(sys.argv[1:])
+        print(json.dumps({"ok": True, **result}))
+    except (OSError, ValueError, TypeError, IndexError, KeyError, sp.SubprocessError,
+            recovery_dialog.RecoveryUiUnavailable) as error:
+        message = str(error) if type(error) is ValueError else "The operation failed. Check the input and installed dependencies."
+        print(json.dumps({"ok": False, "error": message}))
+        if sys.argv[1:2] in (["run"], ["run-app"], ["default-run"]) and shutil.which("notify-send"):
+            sp.run(["notify-send", "RoxiProxy Plugin", message[:500]])
+        sys.exit(1)

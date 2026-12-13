@@ -10,8 +10,9 @@ import subprocess
 import tempfile
 
 SOURCE = Path(__file__).resolve().parents[1] / "omarchy-plugin"
-FILES = ("BarWidget.qml", "GroupTree.qml", "proxyctl", "launch_environment.py",
-         "engine_runtime.py", "routing_policy.py", "probe_store.py", "throne_import.py")
+FILES = ("application_probes.py", "application_probe_store.py", "BarWidget.qml",
+         "GroupTree.qml", "proxyctl", "launch_environment.py", "engine_runtime.py",
+         "routing_policy.py", "probe_store.py", "throne_import.py")
 LIVE = Path.home() / ".config/omarchy/plugins/jamasb.app-proxy"
 BASE = Path.home() / ".local/state/roxiproxy/deployments"
 
@@ -116,13 +117,15 @@ def main():
         result = json.loads(command(str(LIVE / "proxyctl"), "list", timeout=35))
         assert result["ok"] and result["engineRuntime"]["known"]
         assert all("routing" in app for app in result["apps"])
+        assert isinstance(result.get("lastAppProbes"), dict), "Application probe inventory unavailable"
         assert snapshot() == before, "User state or launcher changed"
         assert services() == running, "Service state/PID changed"
         print("Installed legacy file parity:", len(FILES), flush=True)
         print("User config/launchers unchanged:", len(before), flush=True)
         print("Services unchanged (including PIDs):", len(running), flush=True)
         print("Profiles:", len(result["profiles"]), "Apps:", len(result["apps"]),
-              "Probe records:", len(result["lastProbes"]), flush=True)
+              "Profile probes:", len(result["lastProbes"]),
+              "Application probes:", len(result["lastAppProbes"]), flush=True)
         for app in result["apps"]:
             print("Route:", app["label"], app["routing"]["configuredMode"],
                   app["routing"]["effectiveMode"], app["routing"]["policySource"], flush=True)
