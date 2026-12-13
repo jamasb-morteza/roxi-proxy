@@ -18,3 +18,6 @@ pub(crate) mod host_recovery;
 pub(crate) mod provision_ledger;
 mod provisioned_namespace;
 pub use provisioned_namespace::ProvisionedNamespace;
+
+pub(crate) mod fixture_flow_capture;
+pub(crate) mod flow_packets;

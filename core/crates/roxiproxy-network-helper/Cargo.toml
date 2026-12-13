@@ -9,6 +9,7 @@ workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 roxiproxy-ipc.workspace = true
+roxiproxy-core.workspace = true
 tokio.workspace = true
 rustix = { workspace = true, features = ["net"] }
 thiserror.workspace = true

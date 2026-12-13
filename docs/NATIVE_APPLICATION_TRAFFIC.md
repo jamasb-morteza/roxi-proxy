@@ -42,6 +42,10 @@ Build with cargo build -p roxiproxy-cli --locked --offline. Obtain PID/start tic
 
 The supplied port is explicit diagnostic input, not a native-owned listener or stored profile binding. The installed legacy inventory was consulted separately for the live test.
 
+## Follow-up kernel evidence
+
+RP-06D.04B adds real private-namespace loopback/veth/TUN per-flow observation and child attribution, not production egress. See NATIVE_FLOW_EVIDENCE.md. The original host socket observations remain unverified for physical/TUN path.
+
 ## Remaining P0
 
 - Managed application scope/namespace with verified listener identity, actual packet-path evidence correlated to socket tuples/cookies on physical and TUN interfaces, no privilege escalation or modification of live rules during development. Existing root helper production gates remain required.

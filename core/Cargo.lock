@@ -615,6 +615,7 @@ version = "0.1.0"
 dependencies = [
  "hex",
  "ring",
+ "roxiproxy-core",
  "roxiproxy-ipc",
  "rustix",
  "serde",
