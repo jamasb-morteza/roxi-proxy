@@ -186,6 +186,7 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 ## RP-07 — legacy migration and UX [P0, TODO]
 - Read-only discovery of old data, schema validation and migration preview. Backup before write, atomic conversion, keep legacy untouched until approval. Detect already migrated records; preserve IDs and group relationships.
 - Lightweight UX: Add Application next to Add Group, icon list, plain-language errors, advanced networking opt-in.
+- App detail overflow correction: routing, connectivity, and app settings now use a clipped, independently scrollable viewport inside the bounded Apps pane. QML compilation and native widget integration pass; installed plugin reload is part of this fix.
 - Acceptance: parity checklist, old settings remain recoverable, no accidental credential exposure; test both clean install and migration.
 
 ## RP-08 — distribution and upgrade [P0, TODO]
