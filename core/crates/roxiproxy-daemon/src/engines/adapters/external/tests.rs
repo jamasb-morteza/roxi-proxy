@@ -36,6 +36,15 @@ fn credential(auth: Value, wire: Value, security: Value) -> Credential {
     )
     .unwrap()
 }
+fn credential_v2(auth: Value, wire: Value, security: Value) -> Credential {
+    Credential::new(
+        serde_json::to_vec(
+            &json!({"schema_version":2,"auth":auth,"transport":wire,"security":security}),
+        )
+        .unwrap(),
+    )
+    .unwrap()
+}
 const UUID: &str = "f7af8e27-47c3-4f89-847b-9ecfaeb2a462";
 fn cases() -> Vec<(Protocol, Transport, Security, Value, Value, Value)> {
     vec![
@@ -218,6 +227,140 @@ fn rejects_mismatched_metadata_unknown_fields_and_insecure_tls() {
     );
     plain.spec.host = "server.test".into();
     assert!(ExternalLaunch::new(plain, credential(auth, wire, json!({"kind":"none"})), 0).is_err());
+}
+
+#[test]
+fn xray_vless_mlkem_is_preserved_and_malformed_encryption_is_rejected() {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+
+    let encryption = format!(
+        "mlkem768x25519plus.native.1rtt.{}",
+        URL_SAFE_NO_PAD.encode([0x42; 1184])
+    );
+    let mut p = profile(
+        EngineId::Xray,
+        Protocol::Vless,
+        Transport::Tcp,
+        Security::None,
+    );
+    p.spec.host = "server.example".into();
+    assert!(
+        ExternalLaunch::new(
+            p.clone(),
+            credential(
+                json!({"kind":"vless","uuid":UUID,"encryption":encryption}),
+                json!({"kind":"tcp"}),
+                json!({"kind":"none"}),
+            ),
+            0,
+        )
+        .is_err()
+    );
+    let launch = ExternalLaunch::new(
+        p.clone(),
+        credential_v2(
+            json!({"kind":"vless","uuid":UUID,"encryption":encryption}),
+            json!({"kind":"tcp"}),
+            json!({"kind":"none"}),
+        ),
+        0,
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    launch
+        .args("127.0.0.1:12345".parse().unwrap(), dir.path())
+        .unwrap();
+    let config: Value =
+        serde_json::from_slice(&fs::read(dir.path().join("config.json")).unwrap()).unwrap();
+    assert_eq!(config["outbounds"][0]["settings"]["encryption"], encryption);
+
+    for malformed in [
+        "mlkem768x25519plus.native.0rtt.",
+        "mlkem768x25519plus.unknown.0rtt.QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI",
+        "mlkem768x25519plus.native.0rtt.%%%",
+    ] {
+        assert!(
+            ExternalLaunch::new(
+                p.clone(),
+                credential_v2(
+                    json!({"kind":"vless","uuid":UUID,"encryption":malformed}),
+                    json!({"kind":"tcp"}),
+                    json!({"kind":"none"}),
+                ),
+                0,
+            )
+            .is_err()
+        );
+    }
+    assert!(
+        ExternalLaunch::new(
+            profile(
+                EngineId::SingBox,
+                Protocol::Vless,
+                Transport::Tcp,
+                Security::None,
+            ),
+            credential_v2(
+                json!({"kind":"vless","uuid":UUID,"encryption":encryption}),
+                json!({"kind":"tcp"}),
+                json!({"kind":"none"}),
+            ),
+            0,
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn external_vless_tls_fingerprint_is_preserved_for_both_engines() {
+    for engine in [EngineId::SingBox, EngineId::Xray] {
+        let profile = profile(engine, Protocol::Vless, Transport::Tcp, Security::Tls);
+        assert!(
+            ExternalLaunch::new(
+                profile.clone(),
+                credential(
+                    json!({"kind":"vless","uuid":UUID}),
+                    json!({"kind":"tcp"}),
+                    json!({
+                        "kind":"tls",
+                        "server_name":"server.test",
+                        "fingerprint":"firefox"
+                    }),
+                ),
+                0,
+            )
+            .is_err()
+        );
+        let launch = ExternalLaunch::new(
+            profile,
+            credential_v2(
+                json!({"kind":"vless","uuid":UUID}),
+                json!({"kind":"tcp"}),
+                json!({
+                    "kind":"tls",
+                    "server_name":"server.test",
+                    "fingerprint":"firefox"
+                }),
+            ),
+            0,
+        )
+        .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        launch
+            .args("127.0.0.1:12345".parse().unwrap(), dir.path())
+            .unwrap();
+        let config: Value =
+            serde_json::from_slice(&fs::read(dir.path().join("config.json")).unwrap()).unwrap();
+        let outbound = &config["outbounds"][0];
+        if engine == EngineId::Xray {
+            assert_eq!(
+                outbound["streamSettings"]["tlsSettings"]["fingerprint"],
+                "firefox"
+            );
+        } else {
+            assert_eq!(outbound["tls"]["utls"]["fingerprint"], "firefox");
+        }
+    }
 }
 #[test]
 #[ignore = "opt-in configuration-only validation with installed sing-box"]

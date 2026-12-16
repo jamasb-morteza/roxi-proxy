@@ -440,6 +440,15 @@ pub enum SubscriptionAdminCommand {
         #[arg(long)]
         consent: bool,
     },
+    /// Preview VLESS subscription links or fetch an HTTPS URL read from stdin.
+    PreviewImport,
+    /// Apply an exact reviewed VLESS subscription import.
+    ApplyImport {
+        #[arg(long)]
+        review_token: String,
+        #[arg(long)]
+        consent: bool,
+    },
     /// Explicitly upgrade an existing v2 profile store to v3.
     Init {
         #[arg(long)]

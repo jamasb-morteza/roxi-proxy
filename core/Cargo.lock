@@ -527,6 +527,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -547,6 +548,8 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "toml",
+ "ureq",
+ "url",
  "webpki-roots",
  "zeroize",
 ]

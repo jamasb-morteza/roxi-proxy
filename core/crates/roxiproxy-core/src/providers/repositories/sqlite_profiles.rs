@@ -7,6 +7,7 @@ mod probe_history;
 mod refresh_policy;
 mod session_probe_history;
 mod subscription_history;
+mod subscription_import;
 mod subscription_refresh;
 mod subscriptions;
 use crate::providers::{

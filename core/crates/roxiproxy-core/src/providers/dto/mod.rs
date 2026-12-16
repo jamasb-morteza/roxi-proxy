@@ -29,6 +29,11 @@ pub use subscription_refresh::{
     RefreshRow, RefreshState, SubscriptionRefreshEntry, SubscriptionRefreshInput,
     SubscriptionRefreshPreview, SubscriptionRefreshReceipt,
 };
+mod subscription_import;
+pub use subscription_import::{
+    ImportedSubscriptionProfile, MAX_SUBSCRIPTION_IMPORT_BYTES, SubscriptionImportPreview,
+    SubscriptionImportReceipt, SubscriptionImportRow, SubscriptionImportState,
+};
 mod subscription_history;
 pub use subscription_history::{RefreshAttempt, SubscriptionHistory};
 mod refresh_schedule;

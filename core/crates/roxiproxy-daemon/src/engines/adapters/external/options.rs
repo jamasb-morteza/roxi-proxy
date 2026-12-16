@@ -2,6 +2,7 @@ use crate::engines::errors::SupervisorError;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use roxiproxy_core::providers::models::{
     Credential, Destination, EngineId, Profile, Protocol, Security, Transport,
+    validate_vless_encryption,
 };
 use serde::Deserialize;
 
@@ -16,10 +17,21 @@ pub(super) struct Options {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Auth {
-    Vmess { uuid: String },
-    Vless { uuid: String, flow: Option<Flow> },
-    Trojan { password: String },
-    Shadowsocks { password: String, method: Cipher },
+    Vmess {
+        uuid: String,
+    },
+    Vless {
+        uuid: String,
+        flow: Option<Flow>,
+        encryption: Option<String>,
+    },
+    Trojan {
+        password: String,
+    },
+    Shadowsocks {
+        password: String,
+        method: Cipher,
+    },
 }
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -58,6 +70,7 @@ pub(super) enum Protection {
     Tls {
         server_name: String,
         alpn: Option<Vec<String>>,
+        fingerprint: Option<Fingerprint>,
     },
     Reality {
         server_name: String,
@@ -106,15 +119,39 @@ impl Options {
             return Err(SupervisorError::Invalid);
         }
         let o: Self = serde_json::from_slice(c.expose()).map_err(|_| SupervisorError::Invalid)?;
-        if o.schema_version != 1 {
+        if !matches!(o.schema_version, 1 | 2) {
+            return Err(SupervisorError::Invalid);
+        }
+        let version_two_fields = matches!(
+            &o.auth,
+            Auth::Vless {
+                encryption: Some(_),
+                ..
+            }
+        ) || matches!(
+            &o.security,
+            Protection::Tls {
+                fingerprint: Some(_),
+                ..
+            }
+        );
+        if o.schema_version == 1 && version_two_fields {
             return Err(SupervisorError::Invalid);
         }
         let auth = match &o.auth {
             Auth::Vmess { uuid: s } => p.spec.protocol == Protocol::Vmess && uuid(s),
-            Auth::Vless { uuid: s, flow } => {
+            Auth::Vless {
+                uuid: s,
+                flow,
+                encryption,
+            } => {
                 p.spec.protocol == Protocol::Vless
                     && uuid(s)
+                    && encryption.as_ref().is_none_or(|value| {
+                        p.spec.engine == EngineId::Xray && validate_vless_encryption(value).is_ok()
+                    })
                     && (flow.is_none()
+                        || encryption.is_some()
                         || p.spec.transport == Transport::Tcp && p.spec.security != Security::None)
             }
             Auth::Trojan { password: s } => p.spec.protocol == Protocol::Trojan && password(s),
@@ -147,12 +184,21 @@ impl Options {
             Protection::None => {
                 p.spec.security == Security::None
                     && (!matches!(p.spec.protocol, Protocol::Vless | Protocol::Trojan)
+                        || matches!(
+                            &o.auth,
+                            Auth::Vless {
+                                encryption: Some(_),
+                                ..
+                            }
+                        )
                         || p.spec
                             .host
                             .parse::<std::net::IpAddr>()
                             .is_ok_and(|ip| ip.is_loopback()))
             }
-            Protection::Tls { server_name, alpn } => {
+            Protection::Tls {
+                server_name, alpn, ..
+            } => {
                 p.spec.security == Security::Tls
                     && name(server_name)
                     && alpn.as_ref().is_none_or(|a| {
@@ -190,7 +236,15 @@ impl Drop for Auth {
     fn drop(&mut self) {
         use zeroize::Zeroize;
         match self {
-            Self::Vmess { uuid } | Self::Vless { uuid, .. } => uuid.zeroize(),
+            Self::Vmess { uuid } => uuid.zeroize(),
+            Self::Vless {
+                uuid, encryption, ..
+            } => {
+                uuid.zeroize();
+                if let Some(encryption) = encryption {
+                    encryption.zeroize();
+                }
+            }
             Self::Trojan { password } | Self::Shadowsocks { password, .. } => password.zeroize(),
         }
     }

@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 pub(super) fn config(p: &Profile, o: &Options, endpoint: SocketAddr) -> Value {
     let mut outbound = match &o.auth {
         Auth::Vmess { uuid } => json!({"type":"vmess","uuid":uuid,"security":"auto","alter_id":0}),
-        Auth::Vless { uuid, flow } => {
+        Auth::Vless { uuid, flow, .. } => {
             let mut v = json!({"type":"vless","uuid":uuid});
             if flow.is_some() {
                 v["flow"] = json!("xtls-rprx-vision")
@@ -41,10 +41,17 @@ pub(super) fn config(p: &Profile, o: &Options, endpoint: SocketAddr) -> Value {
     }
     match &o.security {
         Protection::None => (),
-        Protection::Tls { server_name, alpn } => {
+        Protection::Tls {
+            server_name,
+            alpn,
+            fingerprint,
+        } => {
             outbound["tls"] = json!({"enabled":true,"server_name":server_name,"insecure":false});
             if let Some(alpn) = alpn {
                 outbound["tls"]["alpn"] = json!(alpn);
+            }
+            if let Some(fingerprint) = fingerprint {
+                outbound["tls"]["utls"] = json!({"enabled":true,"fingerprint":fingerprint.name()});
             }
         }
         Protection::Reality {

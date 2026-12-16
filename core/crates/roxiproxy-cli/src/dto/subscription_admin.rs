@@ -1,6 +1,7 @@
 use roxiproxy_core::providers::dto::{
     DetachedReferences, RefreshSchedule, SavedRefreshPolicy, SubscriptionHistory,
-    SubscriptionMetadata, SubscriptionPage, SubscriptionRefreshPreview, SubscriptionRefreshReceipt,
+    SubscriptionImportPreview, SubscriptionImportReceipt, SubscriptionMetadata, SubscriptionPage,
+    SubscriptionRefreshPreview, SubscriptionRefreshReceipt,
 };
 use serde::Serialize;
 
@@ -18,6 +19,8 @@ pub enum SubscriptionAdminResponse {
     Detached(DetachedReferences),
     RefreshPreview(SubscriptionRefreshPreview),
     Refreshed(SubscriptionRefreshReceipt),
+    ImportPreview(SubscriptionImportPreview),
+    Imported(SubscriptionImportReceipt),
     Deleted {
         id: String,
         revision: u64,

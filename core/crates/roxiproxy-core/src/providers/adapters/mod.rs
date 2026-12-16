@@ -7,4 +7,6 @@ pub(crate) use private_files::{
 };
 mod metadata_source;
 pub mod native;
+mod subscription_source;
 pub(crate) use metadata_source::read_metadata_source;
+pub(crate) use subscription_source::read_subscription_source;

@@ -6,8 +6,12 @@ use std::net::SocketAddr;
 pub(super) fn config(p: &Profile, o: &Options, endpoint: SocketAddr) -> Value {
     let (protocol, mut settings) = match &o.auth {
         Auth::Vmess { uuid } => ("vmess", json!({"id":uuid,"security":"auto"})),
-        Auth::Vless { uuid, flow } => {
-            let mut v = json!({"id":uuid,"encryption":"none"});
+        Auth::Vless {
+            uuid,
+            flow,
+            encryption,
+        } => {
+            let mut v = json!({"id":uuid,"encryption":encryption.as_deref().unwrap_or("none")});
             if flow.is_some() {
                 v["flow"] = json!("xtls-rprx-vision")
             }
@@ -38,11 +42,18 @@ pub(super) fn config(p: &Profile, o: &Options, endpoint: SocketAddr) -> Value {
     }
     match &o.security {
         Protection::None => (),
-        Protection::Tls { server_name, alpn } => {
+        Protection::Tls {
+            server_name,
+            alpn,
+            fingerprint,
+        } => {
             stream["security"] = json!("tls");
             stream["tlsSettings"] = json!({"serverName":server_name,"allowInsecure":false});
             if let Some(alpn) = alpn {
                 stream["tlsSettings"]["alpn"] = json!(alpn);
+            }
+            if let Some(fingerprint) = fingerprint {
+                stream["tlsSettings"]["fingerprint"] = json!(fingerprint.name());
             }
         }
         Protection::Reality {

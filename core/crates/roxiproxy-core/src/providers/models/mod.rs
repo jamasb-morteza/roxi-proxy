@@ -4,6 +4,10 @@ mod secret;
 pub use profile::*;
 pub use registry::*;
 pub use secret::Credential;
+#[cfg(target_os = "linux")]
+mod vless_encryption;
+#[cfg(target_os = "linux")]
+pub use vless_encryption::validate_vless_encryption;
 mod destination;
 pub use destination::Destination;
 mod profile_group;

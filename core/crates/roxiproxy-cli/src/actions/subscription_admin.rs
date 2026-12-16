@@ -6,15 +6,15 @@ use roxiproxy_core::{
     paths::AppPaths,
     providers::{
         actions::{
-            apply_subscription_file, apply_subscription_refresh, assess_refresh_schedule,
-            assess_saved_refresh_policy, create_subscription, delete_subscription,
-            detached_references, initialize_detached_references, initialize_refresh_policy,
-            initialize_subscription_history, initialize_subscriptions, list_subscriptions,
-            preview_subscription_file, preview_subscription_refresh, rename_subscription,
-            replace_subscription_references, saved_refresh_policy, set_refresh_policy,
-            show_subscription, subscription_history,
+            apply_subscription_file, apply_subscription_import, apply_subscription_refresh,
+            assess_refresh_schedule, assess_saved_refresh_policy, create_subscription,
+            delete_subscription, detached_references, initialize_detached_references,
+            initialize_refresh_policy, initialize_subscription_history, initialize_subscriptions,
+            list_subscriptions, preview_subscription_file, preview_subscription_import,
+            preview_subscription_refresh, rename_subscription, replace_subscription_references,
+            saved_refresh_policy, set_refresh_policy, show_subscription, subscription_history,
         },
-        dto::MAX_PREVIEW_BYTES,
+        dto::{MAX_PREVIEW_BYTES, MAX_SUBSCRIPTION_IMPORT_BYTES},
         errors::ProviderError,
         models::{
             MAX_SUBSCRIPTION_REFERENCES, ProfileId, RefreshPolicy, SubscriptionId,
@@ -22,6 +22,7 @@ use roxiproxy_core::{
         },
     },
 };
+use zeroize::Zeroizing;
 
 fn read_snapshot() -> Result<Vec<u8>, ProviderError> {
     use std::io::Read;
@@ -32,6 +33,25 @@ fn read_snapshot() -> Result<Vec<u8>, ProviderError> {
         .read_to_end(&mut raw)
         .map_err(|_| ProviderError::InvalidField("refresh_snapshot"))?;
     Ok(raw)
+}
+fn read_import_source() -> Result<Zeroizing<String>, ProviderError> {
+    use std::io::Read;
+    let mut raw = Zeroizing::new(Vec::new());
+    std::io::stdin()
+        .lock()
+        .take(MAX_SUBSCRIPTION_IMPORT_BYTES as u64 + 1)
+        .read_to_end(&mut raw)
+        .map_err(|_| ProviderError::InvalidField("subscription"))?;
+    if raw.len() > MAX_SUBSCRIPTION_IMPORT_BYTES {
+        return Err(ProviderError::InvalidField("subscription_size"));
+    }
+    match String::from_utf8(std::mem::take(&mut *raw)) {
+        Ok(source) => Ok(Zeroizing::new(source)),
+        Err(error) => {
+            let _bytes = Zeroizing::new(error.into_bytes());
+            Err(ProviderError::InvalidField("subscription"))
+        }
+    }
 }
 pub fn run(
     paths: &AppPaths,
@@ -114,6 +134,19 @@ pub fn run(
                 }
             })
         }
+        PreviewImport => SubscriptionAdminResponse::ImportPreview(preview_subscription_import(
+            data,
+            &read_import_source()?,
+        )?),
+        ApplyImport {
+            review_token,
+            consent,
+        } => SubscriptionAdminResponse::Imported(apply_subscription_import(
+            data,
+            &read_import_source()?,
+            &review_token,
+            consent,
+        )?),
         Init { consent } => SubscriptionAdminResponse::Initialized {
             schema_version: initialize_subscriptions(data, consent)?,
         },

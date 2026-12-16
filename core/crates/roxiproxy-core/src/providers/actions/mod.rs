@@ -53,6 +53,10 @@ mod refresh_subscription_file;
 #[cfg(target_os = "linux")]
 pub use refresh_subscription_file::{apply_subscription_file, preview_subscription_file};
 #[cfg(target_os = "linux")]
+mod subscription_import;
+#[cfg(target_os = "linux")]
+pub use subscription_import::{apply_subscription_import, preview_subscription_import};
+#[cfg(target_os = "linux")]
 mod assess_refresh_schedule;
 #[cfg(target_os = "linux")]
 pub use assess_refresh_schedule::{assess_refresh_history, assess_refresh_schedule};
