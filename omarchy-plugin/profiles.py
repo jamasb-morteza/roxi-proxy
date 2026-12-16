@@ -5,7 +5,8 @@ from uuid import UUID
 
 
 def decode(value):
-    return base64.b64decode(value + "=" * (-len(value) % 4), altchars=b"-_", validate=True).decode()
+    value = value.translate(str.maketrans("-_", "+/"))
+    return base64.b64decode(value + "=" * (-len(value) % 4), validate=True).decode()
 
 
 def endpoint(host, port):
@@ -58,10 +59,53 @@ def share(line):
             return name or uri.hostname, "ssh", {
                 **endpoint(uri.hostname, uri.port or 22), "user": user}
         elif kind in {"vless", "trojan"}:
+            if kind == "vless" and values.get("encryption", "none") not in {"", "none"}:
+                network = values.get("type") or "tcp"
+                security = values.get("security") or "none"
+                if network not in {"tcp", "raw", "ws", "grpc"}:
+                    raise ValueError("This VLESS transport requires an Xray or sing-box JSON export.")
+                if security not in {"none", "tls", "reality"}:
+                    raise ValueError("Unsupported VLESS transport security.")
+                target = endpoint(uri.hostname, uri.port)
+                settings = {
+                    "address": target["server"],
+                    "port": target["server_port"],
+                    "id": user,
+                    "encryption": values["encryption"],
+                }
+                if values.get("flow"):
+                    settings["flow"] = values["flow"]
+                stream = {"network": network, "security": security}
+                if network == "ws":
+                    ws = {"path": values.get("path") or "/"}
+                    if values.get("host"):
+                        ws["headers"] = {"Host": values["host"]}
+                    stream["wsSettings"] = ws
+                elif network == "grpc":
+                    stream["grpcSettings"] = {"serviceName": values.get("serviceName", "")}
+                if security == "tls":
+                    tls = {"serverName": values.get("sni") or uri.hostname}
+                    if values.get("fp"):
+                        tls["fingerprint"] = values["fp"]
+                    if values.get("alpn"):
+                        tls["alpn"] = values["alpn"].split(",")
+                    stream["tlsSettings"] = tls
+                elif security == "reality":
+                    reality = {"serverName": values.get("sni") or uri.hostname}
+                    if values.get("fp"):
+                        reality["fingerprint"] = values["fp"]
+                    if values.get("pbk"):
+                        reality["publicKey"] = values["pbk"]
+                    if values.get("sid"):
+                        reality["shortId"] = values["sid"]
+                    if values.get("spx"):
+                        reality["spiderX"] = values["spx"]
+                    stream["realitySettings"] = reality
+                return name or uri.hostname, "xray", {
+                    "protocol": "vless", "settings": settings, "streamSettings": stream,
+                }
             outbound = {"type": kind, **endpoint(uri.hostname, uri.port)}
             if kind == "vless":
-                if values.get("encryption", "none") != "none":
-                    raise ValueError("This VLESS encryption requires an Xray JSON export.")
                 outbound["uuid"] = str(UUID(user))
                 if values.get("flow"):
                     outbound["flow"] = values["flow"]
