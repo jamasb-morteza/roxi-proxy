@@ -384,11 +384,11 @@ fn review_token(raw: &[u8], profiles: &[Profile]) -> Result<String, ProviderErro
     Ok(hex::encode(digest.finish().as_ref()))
 }
 
-fn duplicate_states(items: &[ImportedShare]) -> HashSet<[u8; 32]> {
+fn repeated_row_indexes(items: &[ImportedShare]) -> HashSet<usize> {
     let mut seen = HashSet::new();
     items
         .iter()
-        .filter_map(|item| (!seen.insert(item.fingerprint)).then_some(item.fingerprint))
+        .filter_map(|item| (!seen.insert(item.fingerprint)).then_some(item.index))
         .collect()
 }
 
@@ -407,7 +407,7 @@ pub fn preview_subscription_import(
 ) -> Result<SubscriptionImportPreview, ProviderError> {
     let payload = parse_source(source)?;
     let existing = current_profiles(data)?;
-    let repeated = duplicate_states(&payload.items);
+    let repeated = repeated_row_indexes(&payload.items);
     let rows = payload
         .items
         .iter()
@@ -419,7 +419,7 @@ pub fn preview_subscription_import(
             host: item.spec.host.clone(),
             port: item.spec.port,
             vless_encryption: item.vless_encryption,
-            state: if repeated.contains(&item.fingerprint) {
+            state: if repeated.contains(&item.index) {
                 SubscriptionImportState::Repeated
             } else {
                 SubscriptionImportState::Added

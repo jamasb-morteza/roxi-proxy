@@ -113,8 +113,9 @@ DTOs omit UUIDs and keys. See SUBSCRIPTION_IMPORT.md.
 
 This does not certify actual Xray ML-KEM handshake support, installed engine
 version compatibility or route connectivity. It does not import non-VLESS
-share links/JSON, store the subscription URL in the registry, refresh an
-existing subscription, or wire the action into QML/IPC/plugin UI.
+share links/JSON, store the subscription URL in the registry, or refresh an
+existing subscription. The native plugin UI now calls the Core CLI for
+preview/apply; daemon IPC, application routing and activation remain open.
 
 ## Supplemental configuration-only acceptance
 

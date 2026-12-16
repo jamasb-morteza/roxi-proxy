@@ -109,6 +109,7 @@ BarWidget {
   }
   property bool connectAfterSave: false
   property string importMethod: "link"
+  property bool legacySubscriptionOpen: false
   property string pendingFilePurpose: ""
   property string pendingFileEngine: ""
   property string pendingFolderAction: ""
@@ -380,6 +381,14 @@ BarWidget {
 
   NativeHandlers.CoreBridge { id: nativeCore; externalBusy: nativeEngines.busy }
   NativeHandlers.EngineBridge { id: nativeEngines; blocked: nativeCore.localBusy || worker.running }
+  NativeHandlers.ProfileInventoryBridge {
+    id: nativeImportProfiles
+    allowed: root.opened && root.activeTab === 1 && root.proxyPage === 2 && root.importMethod === "subscription" && !worker.running
+  }
+  NativeHandlers.SubscriptionImportBridge {
+    id: nativeSubscriptionImport
+    allowed: root.opened && root.activeTab === 1 && root.proxyPage === 2 && root.importMethod === "subscription" && !worker.running
+  }
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
@@ -1619,13 +1628,36 @@ BarWidget {
             ColumnLayout {
               Layout.fillWidth: true
               visible: root.importMethod === "subscription"
-              Field { id: subscriptionName; placeholderText: "Group name (optional)" }
-              Field { id: subscriptionUrl; placeholderText: "Paste subscription link"; password: true }
+              NativeViews.SubscriptionImport {
+                Layout.fillWidth:true
+                bridge:nativeSubscriptionImport
+                profileBridge:nativeImportProfiles
+                expanded:true
+              }
+              Ui.PanelSeparator {Layout.fillWidth:true}
+              Label {
+                Layout.fillWidth:true
+                text:strings.t("subscriptionImport.legacyNotice")
+                font.pixelSize:Style.font.caption
+                opacity:0.72
+                wrapMode:Text.Wrap
+              }
               Action {
-                selected: true
-                text: "Import connections"
-                enabled: subscriptionUrl.length > 0
-                onClicked: { root.invoke("subscription", [subscriptionName.text], subscriptionUrl.text); subscriptionUrl.clear() }
+                Layout.fillWidth:true
+                text:root.legacySubscriptionOpen?strings.t("subscriptionImport.hideLegacy"):strings.t("subscriptionImport.showLegacy")
+                onClicked:root.legacySubscriptionOpen=!root.legacySubscriptionOpen
+              }
+              ColumnLayout {
+                Layout.fillWidth:true
+                visible:root.legacySubscriptionOpen
+                Field {id:subscriptionName;placeholderText:strings.t("subscriptionImport.legacyGroup")}
+                Field {id:subscriptionUrl;placeholderText:strings.t("subscriptionImport.legacyUrl");password:true}
+                Action {
+                  selected:true
+                  text:strings.t("subscriptionImport.legacyApply")
+                  enabled:subscriptionUrl.length>0&&!worker.running
+                  onClicked:{root.invoke("subscription",[subscriptionName.text],subscriptionUrl.text);subscriptionUrl.clear()}
+                }
               }
             }
             Action { visible: root.importMethod === "clipboard"; selected: true; text: "Import from clipboard"; onClicked: root.invoke("clipboard", []) }

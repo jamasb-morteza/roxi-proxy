@@ -108,6 +108,10 @@ fn decodes_standard_and_url_safe_base64_subscriptions_and_deduplicates_repeated_
     let temp = tempfile::tempdir().unwrap();
     let preview = preview_subscription_import(temp.path(), &source).unwrap();
     assert!(matches!(
+        preview.rows[0].state,
+        roxiproxy_core::providers::dto::SubscriptionImportState::Added
+    ));
+    assert!(matches!(
         preview.rows[1].state,
         roxiproxy_core::providers::dto::SubscriptionImportState::Repeated
     ));
