@@ -1,7 +1,7 @@
 use crate::{
     paths::AppPaths,
     providers::{
-        adapters::applications::discover_application_for_paths,
+        adapters::applications::{discover_application_for_paths, discover_from_directories},
         dto::{
             ApplicationEnvOverrideEntry, ApplicationEnvPolicySummary, ApplicationMutation,
             AssembleLaunchEnvironmentInput, ConflictCategory, ConflictDisposition, ConflictSource,
@@ -17,7 +17,10 @@ use crate::{
         repositories::SqliteProfiles,
     },
 };
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 const PROXY_VALUE_FLAGS: &[&str] = &["--proxy-server", "--proxy-pac-url", "--proxy-bypass-list"];
 const PROXY_SWITCH_FLAGS: &[&str] = &["--no-proxy-server", "--proxy-auto-detect"];
@@ -209,11 +212,37 @@ pub fn assemble_launch_environment(
     input: AssembleLaunchEnvironmentInput,
     session_env: &BTreeMap<String, String>,
 ) -> Result<(AssembledLaunchEnvironment, LaunchEnvironmentReport), ProviderError> {
+    assemble_launch_environment_with_argv(paths, input, session_env, None, None)
+}
+
+pub(crate) fn assemble_launch_environment_with_argv(
+    paths: &AppPaths,
+    input: AssembleLaunchEnvironmentInput,
+    session_env: &BTreeMap<String, String>,
+    override_argv: Option<Vec<String>>,
+    override_roots: Option<&[PathBuf]>,
+) -> Result<(AssembledLaunchEnvironment, LaunchEnvironmentReport), ProviderError> {
     if let Some(overlay) = &input.proxy_overlay {
         overlay.validate()?;
     }
     let id = ApplicationId::parse(&input.application_id)?;
-    let discovered = discover_application_for_paths(paths, id.as_str())?;
+    let mut discovered = match override_roots {
+        Some(roots) => {
+            let home = paths
+                .bin_dir()
+                .parent()
+                .and_then(Path::parent)
+                .ok_or(ProviderError::InvalidField("home"))?;
+            discover_from_directories(home, roots)?
+                .into_iter()
+                .find(|app| app.id == id.as_str())
+                .ok_or(ProviderError::NotFound)?
+        }
+        None => discover_application_for_paths(paths, id.as_str())?,
+    };
+    if let Some(argv) = override_argv {
+        discovered.argv = argv;
+    }
     let (revision, initialized, resolved) = match open_store_if_present(paths)? {
         Some(store) if store.applications_enabled()? => {
             match store.resolve_application_env_overrides(&id) {

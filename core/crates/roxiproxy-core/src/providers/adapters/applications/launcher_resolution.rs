@@ -1152,6 +1152,16 @@ pub fn resolve_application_identity_from_roots(
     app_id: &str,
     path_env: Option<&str>,
 ) -> Result<LauncherResolutionReport, ProviderError> {
+    resolve_application_identity_from_roots_with_override(home, roots, app_id, path_env, None)
+}
+
+pub(super) fn resolve_application_identity_from_roots_with_override(
+    home: &Path,
+    roots: &[PathBuf],
+    app_id: &str,
+    path_env: Option<&str>,
+    desktop_stamp_override: Option<(&Path, FileIdentityStamp)>,
+) -> Result<LauncherResolutionReport, ProviderError> {
     let id = ApplicationId::parse(app_id)?;
     let mut warnings = WarningCollector::default();
     let mut chain = Vec::new();
@@ -1211,9 +1221,13 @@ pub fn resolve_application_identity_from_roots(
             .take(MAX_SHADOWED_DESKTOP_PATHS)
             .map(|(_, p)| p.to_string_lossy().into_owned())
             .collect();
-        let (raw_desktop, desktop_stamp) =
+        let (raw_desktop, observed_stamp) =
             open_regular_nofollow(&effective_desktop, MAX_DESKTOP_BYTES)
                 .ok_or(ProviderError::NotFound)?;
+        let desktop_stamp = match desktop_stamp_override {
+            Some((over_path, over_stamp)) if over_path == effective_desktop => over_stamp,
+            _ => observed_stamp,
+        };
         let meta =
             parse_desktop_metadata(&raw_desktop, desktop_stamp).ok_or(ProviderError::NotFound)?;
         let source_tier = classify_xdg_tier(home, &roots[root_idx], root_idx);

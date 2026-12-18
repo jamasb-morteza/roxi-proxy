@@ -2377,3 +2377,115 @@ fn application_identity_cli_resolution_wrapper_asar_and_redaction() {
     drop(guard_other);
     assert_eq!(std::fs::read_to_string(&desktop).unwrap(), desktop_content);
 }
+
+#[test]
+fn managed_launcher_cli_preview_status_and_fail_closed_guarded_launch() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    let apps_dir = home.join(".local/share/applications");
+    let opt_dir = home.join("opt/mlapp");
+    std::fs::create_dir_all(&apps_dir).unwrap();
+    std::fs::create_dir_all(&opt_dir).unwrap();
+
+    let exe = opt_dir.join("app.py");
+    std::fs::write(&exe, "#!/usr/bin/python3\nimport sys; sys.exit(0)\n").unwrap();
+    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+    let desktop = apps_dir.join("mlapp.desktop");
+    let desktop_content = format!(
+        "[Desktop Entry]\nType=Application\nName=MLApp\nExec={} %U\n",
+        exe.display()
+    );
+    std::fs::write(&desktop, &desktop_content).unwrap();
+    let app_id = "desktop:mlapp.desktop";
+
+    let prof = invoke(
+        &home,
+        &["profile", "create", "--consent"],
+        &serde_json::to_vec(&spec()).unwrap(),
+        0,
+    );
+    let pid = prof["data"]["id"].as_str().unwrap();
+    let prev = prof["data"]["revision"].as_u64().unwrap().to_string();
+
+    invoke(&home, &["group", "init", "--consent"], b"", 0);
+    for cmd in ["init", "init-history", "init-policy", "init-detached"] {
+        invoke(&home, &["subscription", cmd, "--consent"], b"", 0);
+    }
+    for cmd in ["init-probe-history", "init-session-history"] {
+        invoke(&home, &["profile", cmd, "--consent"], b"", 0);
+    }
+    invoke(&home, &["application", "init", "--consent"], b"", 0);
+    invoke(&home, &["application", "add", app_id, "--consent"], b"", 0);
+    invoke(
+        &home,
+        &[
+            "application",
+            "set-rule",
+            app_id,
+            "--revision",
+            "1",
+            "--profile-id",
+            pid,
+            "--profile-revision",
+            &prev,
+            "--mode",
+            "application_proxy",
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+
+    let preview = invoke(
+        &home,
+        &["application", "preview-managed-launcher", app_id],
+        b"",
+        0,
+    );
+    assert_eq!(preview["data"]["installable"], true);
+    assert_eq!(preview["data"]["execution_authorized"], false);
+    assert_eq!(preview["data"]["managed_launcher"], false);
+    let digest = preview["data"]["policy_manifest"]["identity_review_digest"]
+        .as_str()
+        .unwrap();
+
+    let status = invoke(&home, &["application", "launcher-status"], b"", 0);
+    assert_eq!(status["data"]["ledger_initialized"], false);
+    assert_eq!(status["data"]["next_generation"], 1);
+    assert_eq!(status["data"]["pending_recovery_count"], 0);
+
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_roxiproxy"));
+    cmd.env("HOME", &home)
+        .env_remove("XDG_RUNTIME_DIR")
+        .env("XDG_DATA_DIRS", home.join("empty-system-data"))
+        .args([
+            "--json",
+            "application",
+            "guarded-launch",
+            app_id,
+            "--expected-revision",
+            "2",
+            "--expected-identity-digest",
+            digest,
+            "--consent",
+            "--",
+            "https://example.test",
+        ]);
+    for key in [
+        "XDG_DATA_HOME",
+        "XDG_CONFIG_HOME",
+        "XDG_CACHE_HOME",
+        "XDG_STATE_HOME",
+    ] {
+        cmd.env_remove(key);
+    }
+    let out = cmd.output().unwrap();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(out.stderr.is_empty(), "{out:?}");
+    let launch_err: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(launch_err["error"]["code"], "UNSUPPORTED_OPERATION");
+    assert_eq!(std::fs::read_to_string(&desktop).unwrap(), desktop_content);
+}

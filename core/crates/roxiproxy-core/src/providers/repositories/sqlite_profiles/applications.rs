@@ -701,6 +701,44 @@ fn load_group_policy(
 }
 
 impl SqliteProfiles {
+    pub(crate) fn application_effective_policy_snapshot(
+        &self,
+        id: &ApplicationId,
+    ) -> Result<crate::providers::models::ApplicationEffectivePolicySnapshot, ProviderError> {
+        let tx = self.conn.unchecked_transaction().map_err(storage)?;
+        require(&tx)?;
+        let application = saved_application(&tx, id)?;
+        let (group, group_policy) = if let Some(group_id) = application.group_id.as_ref() {
+            let group = decode_group(&tx, group_id)?;
+            let policy = match load_group_policy(&tx, group_id) {
+                Ok(saved) => Some(saved.policy),
+                Err(ProviderError::NotFound) => None,
+                Err(error) => return Err(error),
+            };
+            (Some(group), policy)
+        } else {
+            (None, None)
+        };
+        let effective_profile_id = group_policy
+            .as_ref()
+            .or(application.policy.as_ref())
+            .and_then(|p| p.profile_id.as_ref());
+        let profile = if let Some(pid) = effective_profile_id {
+            Some(super::get(&tx, pid)?)
+        } else {
+            None
+        };
+        tx.commit().map_err(storage)?;
+        Ok(
+            crate::providers::models::ApplicationEffectivePolicySnapshot {
+                application,
+                group,
+                group_policy,
+                profile,
+            },
+        )
+    }
+
     pub(crate) fn application_preflight_snapshot(
         &self,
         id: &ApplicationId,

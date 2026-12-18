@@ -15,6 +15,15 @@ pub use application_identity::{
     attribute_owned_scope, inspect_application_identity, inspect_application_identity_from_roots,
     observe_application_instances, observe_application_instances_for_report,
 };
+#[cfg(target_os = "linux")]
+mod managed_launcher;
+#[cfg(target_os = "linux")]
+pub use managed_launcher::{
+    GuardedLaunchSession, execute_guarded_launch, execute_guarded_launch_with_guard,
+    execute_guarded_launch_with_guard_and_roots, install_managed_launcher,
+    install_managed_launcher_with_roots, list_managed_launchers, preview_managed_launcher,
+    preview_managed_launcher_with_roots, reconcile_managed_launchers, restore_managed_launcher,
+};
 mod provider_registry;
 pub use provider_registry::{engine_registry, find_provider, provider_registry};
 #[cfg(target_os = "linux")]

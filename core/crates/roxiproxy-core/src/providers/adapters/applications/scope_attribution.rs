@@ -374,7 +374,15 @@ pub fn observe_application_instances_for_report(
         if obs.exe_device != target_stamp.device || obs.exe_inode != target_stamp.inode {
             continue;
         }
-        let argv = read_proc_cmdline(obs.pid).unwrap_or_default();
+        let argv = match read_proc_cmdline(obs.pid) {
+            Some(args) => args,
+            None => {
+                if observe_proc_fenced(obs.pid).as_ref() != Some(&obs) {
+                    continue;
+                }
+                Vec::new()
+            }
+        };
         let proc_discriminators =
             extract_instance_discriminators(&argv, &obs.exe_basename, &[], None);
         let proc_fingerprint = compute_instance_fingerprint(&exe_key, &proc_discriminators);

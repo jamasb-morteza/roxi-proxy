@@ -1,7 +1,8 @@
 use roxiproxy_core::providers::dto::{
     ApplicationEnvPolicySummary, ApplicationGroupInfo, ApplicationInstanceObservationReport,
     ApplicationInventory, ApplicationLaunchPlan, ApplicationMutation, ApplicationPreflightReview,
-    LaunchEnvironmentReport, LauncherResolutionReport, NativeProbeReport,
+    GuardedLaunchReceipt, LaunchEnvironmentReport, LauncherResolutionReport,
+    ManagedLauncherPreview, ManagedLauncherStatusReport, NativeProbeReport,
 };
 use serde::Serialize;
 #[derive(Debug, Serialize)]
@@ -18,6 +19,9 @@ pub enum ApplicationAdminResponse {
     EnvReport(LaunchEnvironmentReport),
     IdentityReport(Box<LauncherResolutionReport>),
     InstanceObservation(ApplicationInstanceObservationReport),
+    ManagedLauncherPreview(Box<ManagedLauncherPreview>),
+    ManagedLauncherStatus(ManagedLauncherStatusReport),
+    GuardedLaunch(Box<GuardedLaunchReceipt>),
 }
 
 #[derive(Debug, Serialize)]

@@ -7,11 +7,11 @@ use roxiproxy_core::{
     providers::{
         actions,
         contracts::ProfileRepository,
-        dto::SetApplicationEnvOverrideInput,
+        dto::{GuardedLaunchRequest, SetApplicationEnvOverrideInput},
         errors::ProviderError,
         models::{
             ApplicationCompatibility, ApplicationMode, ApplicationPolicy, EnvOperationKind,
-            MAX_ENV_VALUE_BYTES, ProfileId, validate_env_value,
+            MAX_ENV_VALUE_BYTES, ProfileId, SingleInstanceLaunchPolicy, validate_env_value,
         },
         repositories::SqliteProfiles,
     },
@@ -275,6 +275,36 @@ pub fn run(
         InspectInstances { id } => ApplicationAdminResponse::InstanceObservation(
             actions::observe_application_instances(paths, &id)?,
         ),
+        PreviewManagedLauncher { id } => ApplicationAdminResponse::ManagedLauncherPreview(
+            Box::new(actions::preview_managed_launcher(paths, &id)?),
+        ),
+        LauncherStatus => {
+            ApplicationAdminResponse::ManagedLauncherStatus(actions::list_managed_launchers(paths)?)
+        }
+        GuardedLaunch {
+            id,
+            expected_revision,
+            expected_identity_digest,
+            explicit_direct,
+            consent,
+            targets,
+        } => {
+            let session_env: BTreeMap<String, String> = std::env::vars().collect();
+            let session = actions::execute_guarded_launch(
+                paths,
+                &GuardedLaunchRequest {
+                    application_id: id,
+                    expected_application_revision: expected_revision,
+                    expected_identity_digest,
+                    single_instance_policy: SingleInstanceLaunchPolicy::AllowIsolatedOnly,
+                    explicit_direct_confirmed: explicit_direct,
+                    launch_targets: targets,
+                    consent,
+                },
+                &session_env,
+            )?;
+            ApplicationAdminResponse::GuardedLaunch(Box::new(session.receipt().clone()))
+        }
     })
 }
 

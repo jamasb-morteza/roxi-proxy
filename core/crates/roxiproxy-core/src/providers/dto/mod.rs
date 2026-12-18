@@ -82,3 +82,11 @@ pub use application_identity::{
     ObservedInstanceClassification, ObservedProcessInstanceDto, OwnedScopeAttributionReport,
     ResolutionWarningDto, XdgIdentityDto,
 };
+#[cfg(target_os = "linux")]
+mod managed_launcher;
+#[cfg(target_os = "linux")]
+pub use managed_launcher::{
+    GuardedLaunchReceipt, GuardedLaunchRequest, InstallManagedLauncherInput,
+    ManagedLauncherPolicyManifest, ManagedLauncherPreview, ManagedLauncherReconcileReport,
+    ManagedLauncherRecordDto, ManagedLauncherStatusReport, RestoreManagedLauncherInput,
+};

@@ -10,3 +10,7 @@ mod group_repository;
 pub use group_repository::GroupRepository;
 mod subscription_repository;
 pub use subscription_repository::SubscriptionRepository;
+#[cfg(target_os = "linux")]
+mod launch_scope_guard;
+#[cfg(target_os = "linux")]
+pub use launch_scope_guard::{DisabledProductionScopeGuard, LaunchScopeGuard};

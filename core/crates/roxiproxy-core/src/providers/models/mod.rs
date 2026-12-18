@@ -55,6 +55,19 @@ pub(crate) use application_preflight::ApplicationPreflightSnapshot;
 mod reviewed_executable;
 #[cfg(target_os = "linux")]
 pub use reviewed_executable::ReviewedExecutable;
+#[cfg(target_os = "linux")]
+mod managed_launcher;
+#[cfg(target_os = "linux")]
+pub(crate) use managed_launcher::ApplicationEffectivePolicySnapshot;
+#[cfg(target_os = "linux")]
+pub use managed_launcher::{
+    GuardReleaseReason, LauncherDriftState, MANAGED_APP_ID_KEY, MANAGED_GENERATION_KEY,
+    MANAGED_LAUNCHER_LEDGER_SCHEMA_VERSION, MANAGED_MANIFEST_HASH_KEY, MANAGED_MARKER_KEY,
+    MAX_DESKTOP_FILE_BYTES, MAX_LAUNCH_TARGET_BYTES, MAX_LAUNCH_TARGETS, MAX_MANAGED_LAUNCHERS,
+    ManagedLauncherPhase, ScopeGuardLease, ScopeGuardStartRequest, SingleInstanceLaunchPolicy,
+    SingleInstanceStrategy, escape_desktop_exec_arg, expand_desktop_field_codes,
+    validate_launch_targets,
+};
 mod application_identity;
 pub use application_identity::{
     ArgumentForwarding, FileIdentityStamp, InstanceDiscriminator, InstanceDiscriminatorKind,

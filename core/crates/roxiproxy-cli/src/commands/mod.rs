@@ -681,6 +681,24 @@ pub enum ApplicationAdminCommand {
     InspectIdentity { id: String },
     /// Read-only observation of same-UID running instances separated by profile/payload.
     InspectInstances { id: String },
+    /// Preview generated managed launcher policy manifest without writing to disk.
+    PreviewManagedLauncher { id: String },
+    /// Read-only status and on-disk drift report of managed desktop launchers.
+    LauncherStatus,
+    /// Guarded application execution entrypoint (fail-closed while production RP-06B gate is disabled).
+    GuardedLaunch {
+        id: String,
+        #[arg(long)]
+        expected_revision: u64,
+        #[arg(long)]
+        expected_identity_digest: String,
+        #[arg(long)]
+        explicit_direct: bool,
+        #[arg(long)]
+        consent: bool,
+        #[arg(last = true)]
+        targets: Vec<String>,
+    },
 }
 
 #[cfg(target_os = "linux")]
