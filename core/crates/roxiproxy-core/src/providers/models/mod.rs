@@ -55,3 +55,13 @@ pub(crate) use application_preflight::ApplicationPreflightSnapshot;
 mod reviewed_executable;
 #[cfg(target_os = "linux")]
 pub use reviewed_executable::ReviewedExecutable;
+mod application_identity;
+pub use application_identity::{
+    ArgumentForwarding, FileIdentityStamp, InstanceDiscriminator, InstanceDiscriminatorKind,
+    InvocationKind, LauncherHopKind, MAX_FIELD_CODES, MAX_LAUNCHER_CHAIN_HOPS,
+    MAX_PROC_CMDLINE_BYTES, MAX_SCOPE_PROCESSES, MAX_SHADOWED_DESKTOP_PATHS,
+    MAX_WRAPPER_EXEC_LINES, MAX_WRAPPER_SCRIPT_BYTES, OwnedScopeAnchor, ResolutionStatus,
+    SHARED_HOST_EXECUTABLES, ScopeAttributionStrength, SingleInstanceRisk, XdgSourceTier,
+    compute_instance_fingerprint, is_ambient_shared_cgroup, is_browser_host_executable,
+    is_shared_host_executable, normalize_url_origin,
+};

@@ -2229,3 +2229,151 @@ fn application_environment_cli_policy_inspection_and_redaction() {
     assert_eq!(removed["data"]["revision"], 4);
     assert_eq!(std::fs::read_to_string(&desktop).unwrap(), desktop_content);
 }
+
+#[test]
+fn application_identity_cli_resolution_wrapper_asar_and_redaction() {
+    use std::{
+        os::unix::fs::{PermissionsExt, symlink},
+        process::{Command, Stdio},
+        time::Duration,
+    };
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    let apps_dir = home.join(".local/share/applications");
+    let bin_dir = home.join(".local/bin");
+    let opt_dir = home.join("opt/chat");
+    let res_dir = opt_dir.join("resources");
+    std::fs::create_dir_all(&apps_dir).unwrap();
+    std::fs::create_dir_all(&bin_dir).unwrap();
+    std::fs::create_dir_all(&res_dir).unwrap();
+
+    let real_electron = opt_dir.join("fake-electron");
+    std::fs::copy(std::fs::canonicalize("/bin/sh").unwrap(), &real_electron).unwrap();
+    std::fs::set_permissions(&real_electron, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+    let asar = res_dir.join("app.asar");
+    std::fs::write(&asar, b"\x04\x00\x00\x00{\"files\":{}}").unwrap();
+
+    let wrapper = opt_dir.join("launch.sh");
+    std::fs::write(
+        &wrapper,
+        "#!/bin/sh\nHERE=\"$(dirname \"$0\")\"\nexport CODEX_CLI_PATH=/secret/override-value\nexec \"$HERE/fake-electron\" \"$HERE/resources/app.asar\" --proxy-server=socks5://127.0.0.1:2080 \"$@\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+    let link = bin_dir.join("chat-wrapper");
+    symlink(&wrapper, &link).unwrap();
+
+    let desktop = apps_dir.join("chat.desktop");
+    let desktop_content = format!(
+        "[Desktop Entry]\nType=Application\nName=Chat\nStartupWMClass=ChatApp\nExec={} %U\n",
+        link.display()
+    );
+    std::fs::write(&desktop, &desktop_content).unwrap();
+
+    // Spawn two live fake-electron instances sharing the binary with distinct app.asar args.
+    let other_asar = home.join("opt/other/app.asar");
+    std::fs::create_dir_all(other_asar.parent().unwrap()).unwrap();
+    std::fs::write(&other_asar, b"\x04\x00\x00\x00{}").unwrap();
+
+    struct ChildCleanup(std::process::Child, Option<std::process::ChildStdin>);
+    impl Drop for ChildCleanup {
+        fn drop(&mut self) {
+            drop(self.1.take());
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    fn spawn_retrying_busy(cmd: &mut Command) -> std::process::Child {
+        for attempt in 0..20 {
+            match cmd.spawn() {
+                Ok(child) => return child,
+                Err(err) if err.raw_os_error() == Some(26) && attempt < 19 => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(err) => panic!("failed to spawn CLI fixture child: {err}"),
+            }
+        }
+        unreachable!()
+    }
+
+    let mut c_match = spawn_retrying_busy(
+        Command::new(&real_electron)
+            .args(["-c", "read d", "fake-electron", asar.to_str().unwrap()])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+    );
+    let stdin_match = c_match.stdin.take();
+    let guard_match = ChildCleanup(c_match, stdin_match);
+
+    let mut c_other = spawn_retrying_busy(
+        Command::new(&real_electron)
+            .args([
+                "-c",
+                "read d",
+                "fake-electron",
+                other_asar.to_str().unwrap(),
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+    );
+    let stdin_other = c_other.stdin.take();
+    let guard_other = ChildCleanup(c_other, stdin_other);
+
+    for pid in [guard_match.0.id(), guard_other.0.id()] {
+        for _ in 0..40 {
+            if std::fs::read(format!("/proc/{pid}/cmdline"))
+                .is_ok_and(|b| String::from_utf8_lossy(&b).contains("app.asar"))
+            {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        }
+    }
+
+    let identity = invoke(
+        &home,
+        &["application", "inspect-identity", "desktop:chat.desktop"],
+        b"",
+        0,
+    );
+    let identity_raw = serde_json::to_string(&identity).unwrap();
+    assert!(!identity_raw.contains("override-value"));
+    assert!(!identity_raw.contains("2080"));
+    assert_eq!(identity["data"]["execution_authorized"], false);
+    assert_eq!(identity["data"]["managed_launcher"], false);
+    assert_eq!(identity["data"]["status"], "resolved_with_warnings");
+    assert_eq!(identity["data"]["invocation_kind"], "wrapper_to_elf");
+    assert_eq!(identity["data"]["runtime"]["runtime"], "electron");
+    assert_eq!(
+        identity["data"]["asar_evidence"].as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(
+        identity["data"]["asar_evidence"][0]["header_magic_valid"],
+        true
+    );
+
+    let instances = invoke(
+        &home,
+        &["application", "inspect-instances", "desktop:chat.desktop"],
+        b"",
+        0,
+    );
+    assert_eq!(instances["data"]["shared_executable"], true);
+    let matched = instances["data"]["matched_instances"].as_array().unwrap();
+    assert!(matched.iter().any(|p| p["pid"] == guard_match.0.id()));
+    let distinct = instances["data"]["distinct_same_executable_instances"]
+        .as_array()
+        .unwrap();
+    assert!(distinct.iter().any(|p| p["pid"] == guard_other.0.id()));
+
+    drop(guard_match);
+    drop(guard_other);
+    assert_eq!(std::fs::read_to_string(&desktop).unwrap(), desktop_content);
+}

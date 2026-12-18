@@ -18,7 +18,7 @@ const MAX_SCRIPT_BYTES: usize = 128 * 1024;
 const MAX_DESKTOP_FILES: usize = 2048;
 const MAX_USER_BINARIES: usize = 512;
 const MAX_DEPTH: usize = 8;
-const BROWSERS: &[&str] = &[
+pub(super) const BROWSERS: &[&str] = &[
     "google-chrome",
     "google-chrome-stable",
     "google-chrome-beta",
@@ -158,7 +158,7 @@ fn unwrapped(argv: &[String]) -> Vec<String> {
     }
     argv.to_vec()
 }
-fn source_for(argv: &[String]) -> String {
+pub(super) fn source_for(argv: &[String]) -> String {
     let args = unwrapped(argv);
     match args
         .first()
@@ -189,7 +189,7 @@ fn source_for(argv: &[String]) -> String {
         }
     }
 }
-fn runtime(argv: &[String], exe: Option<&Path>, source: &str) -> RuntimeDetection {
+pub(super) fn runtime(argv: &[String], exe: Option<&Path>, source: &str) -> RuntimeDetection {
     let args = unwrapped(argv);
     let name = args
         .first()
@@ -509,7 +509,7 @@ fn runtime(argv: &[String], exe: Option<&Path>, source: &str) -> RuntimeDetectio
         strategy,
     }
 }
-fn desktop_key(root: &Path, path: &Path) -> Option<String> {
+pub(super) fn desktop_key(root: &Path, path: &Path) -> Option<String> {
     let rel = path
         .strip_prefix(root)
         .ok()?
@@ -525,7 +525,7 @@ fn desktop_key(root: &Path, path: &Path) -> Option<String> {
     }
     Some(format!("desktop:{rel}"))
 }
-fn walk_desktops(root: &Path, dir: &Path, depth: usize, files: &mut Vec<PathBuf>) {
+pub(super) fn walk_desktops(root: &Path, dir: &Path, depth: usize, files: &mut Vec<PathBuf>) {
     if depth > MAX_DEPTH || files.len() >= MAX_DESKTOP_FILES {
         return;
     }
@@ -577,7 +577,7 @@ fn stable_executable_id(path: &Path) -> String {
     let hash = digest(&SHA256, path.to_string_lossy().as_bytes());
     format!("exec:{}", hex::encode(&hash.as_ref()[..16]))
 }
-fn user_executables(home: &Path, wanted: Option<&str>) -> Vec<DiscoveredApplication> {
+pub(super) fn user_executables(home: &Path, wanted: Option<&str>) -> Vec<DiscoveredApplication> {
     let mut output = Vec::new();
     let mut seen = HashSet::new();
     for dir in [
@@ -732,7 +732,7 @@ fn discover_applications_at(
 ) -> Result<Vec<DiscoveredApplication>, ProviderError> {
     discover_from_directories(home, &desktop_roots(home, data_home))
 }
-fn desktop_roots(home: &Path, data_home: &Path) -> Vec<PathBuf> {
+pub(super) fn desktop_roots(home: &Path, data_home: &Path) -> Vec<PathBuf> {
     let mut roots = vec![data_home.join("applications")];
     let dirs = env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
     roots.extend(

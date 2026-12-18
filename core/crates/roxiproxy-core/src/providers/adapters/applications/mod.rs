@@ -8,4 +8,6 @@ pub use process_tree::{application_processes, process_start_time};
 mod process_identity;
 pub use process_identity::ProcessIdentity;
 
+pub(crate) mod launcher_resolution;
+pub(crate) mod scope_attribution;
 pub(crate) mod traffic;

@@ -69,6 +69,30 @@ impl ProcessIdentity {
             && self.cgroup_device == other.cgroup_device
             && self.cgroup_inode == other.cgroup_inode
     }
+
+    pub fn pid(&self) -> u32 {
+        self.pid
+    }
+
+    pub fn start_ticks(&self) -> u64 {
+        self.start_ticks
+    }
+
+    pub fn uid(&self) -> u32 {
+        self.uid
+    }
+
+    pub fn cgroup(&self) -> &str {
+        &self.cgroup
+    }
+
+    pub fn cgroup_device(&self) -> u64 {
+        self.cgroup_device
+    }
+
+    pub fn cgroup_inode(&self) -> u64 {
+        self.cgroup_inode
+    }
 }
 
 #[cfg(test)]

@@ -8,6 +8,13 @@ pub use application_environment::{
     inspect_application_environment, list_application_env_overrides,
     remove_application_env_override, set_application_env_override,
 };
+#[cfg(target_os = "linux")]
+mod application_identity;
+#[cfg(target_os = "linux")]
+pub use application_identity::{
+    attribute_owned_scope, inspect_application_identity, inspect_application_identity_from_roots,
+    observe_application_instances, observe_application_instances_for_report,
+};
 mod provider_registry;
 pub use provider_registry::{engine_registry, find_provider, provider_registry};
 #[cfg(target_os = "linux")]

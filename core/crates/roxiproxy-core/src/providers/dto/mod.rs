@@ -75,3 +75,10 @@ mod application_traffic;
 pub use application_traffic::{
     ApplicationTrafficReport, SocketPath, TelegramTransportReport, TrafficProcess, TrafficSocket,
 };
+mod application_identity;
+pub use application_identity::{
+    ApplicationInstanceObservationReport, AsarEvidenceDto, AttributedProcessDto,
+    InstanceSeparationDto, InterpreterContractDto, LauncherChainHopDto, LauncherResolutionReport,
+    ObservedInstanceClassification, ObservedProcessInstanceDto, OwnedScopeAttributionReport,
+    ResolutionWarningDto, XdgIdentityDto,
+};

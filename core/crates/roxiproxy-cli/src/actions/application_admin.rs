@@ -269,6 +269,12 @@ pub fn run(
                 &session_env,
             )?)
         }
+        InspectIdentity { id } => ApplicationAdminResponse::IdentityReport(Box::new(
+            actions::inspect_application_identity(paths, &id)?,
+        )),
+        InspectInstances { id } => ApplicationAdminResponse::InstanceObservation(
+            actions::observe_application_instances(paths, &id)?,
+        ),
     })
 }
 

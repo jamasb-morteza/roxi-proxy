@@ -677,6 +677,10 @@ pub enum ApplicationAdminCommand {
     },
     /// Read-only inspection of launch environment conflicts and policies (never emits values).
     EnvInspect { id: String },
+    /// Read-only XDG identity, static launcher chain, and instance separation report.
+    InspectIdentity { id: String },
+    /// Read-only observation of same-UID running instances separated by profile/payload.
+    InspectInstances { id: String },
 }
 
 #[cfg(target_os = "linux")]
