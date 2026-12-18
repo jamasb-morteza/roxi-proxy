@@ -6,11 +6,20 @@ use crate::{
 };
 use serde_json::Value;
 use std::{
+    collections::BTreeMap,
     fmt::Write as _,
     fs::File,
     net::{Ipv4Addr, Ipv6Addr},
     path::Path,
 };
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct KernelScopeCounters {
+    pub egress_packets: u64,
+    pub egress_bytes: u64,
+    pub dropped_packets: u64,
+    pub dropped_bytes: u64,
+}
 
 pub struct MultiScopeRouter {
     net: PinnedNetwork,
@@ -31,6 +40,7 @@ fn cgroup_match_expr(rel_path: &str) -> String {
 }
 
 fn push_scope_rules(out: &mut String, table_name: &str, scope: &ScopedRouteEntry) {
+    let id = &scope.scope_id;
     let cg_prefix = scope
         .cgroup_rel_path
         .as_deref()
@@ -40,7 +50,7 @@ fn push_scope_rules(out: &mut String, table_name: &str, scope: &ScopedRouteEntry
     if scope.state == ScopeRoutingState::RevokedFailClosed {
         let _ = writeln!(
             out,
-            "add rule inet {table_name} route_out {cg_prefix}counter drop"
+            "add rule inet {table_name} route_out {cg_prefix}counter drop comment \"rp:drop:{id}\""
         );
         return;
     }
@@ -48,46 +58,46 @@ fn push_scope_rules(out: &mut String, table_name: &str, scope: &ScopedRouteEntry
     if !scope.caps.ipv4 {
         let _ = writeln!(
             out,
-            "add rule inet {table_name} route_out {cg_prefix}meta nfproto ipv4 counter drop"
+            "add rule inet {table_name} route_out {cg_prefix}meta nfproto ipv4 counter drop comment \"rp:drop:{id}\""
         );
     }
     if !scope.caps.ipv6 {
         let _ = writeln!(
             out,
-            "add rule inet {table_name} route_out {cg_prefix}meta nfproto ipv6 counter drop"
+            "add rule inet {table_name} route_out {cg_prefix}meta nfproto ipv6 counter drop comment \"rp:drop:{id}\""
         );
     }
     if !scope.caps.dns {
         let _ = writeln!(
             out,
-            "add rule inet {table_name} route_out {cg_prefix}tcp dport 53 counter drop"
+            "add rule inet {table_name} route_out {cg_prefix}tcp dport 53 counter drop comment \"rp:drop:{id}\""
         );
         let _ = writeln!(
             out,
-            "add rule inet {table_name} route_out {cg_prefix}udp dport 53 counter drop"
+            "add rule inet {table_name} route_out {cg_prefix}udp dport 53 counter drop comment \"rp:drop:{id}\""
         );
     }
     if !scope.caps.quic {
         let _ = writeln!(
             out,
-            "add rule inet {table_name} route_out {cg_prefix}udp dport 443 counter drop"
+            "add rule inet {table_name} route_out {cg_prefix}udp dport 443 counter drop comment \"rp:drop:{id}\""
         );
     }
     if !scope.caps.tcp {
         let _ = writeln!(
             out,
-            "add rule inet {table_name} route_out {cg_prefix}meta l4proto tcp counter drop"
+            "add rule inet {table_name} route_out {cg_prefix}meta l4proto tcp counter drop comment \"rp:drop:{id}\""
         );
     }
     if !scope.caps.udp {
         let _ = writeln!(
             out,
-            "add rule inet {table_name} route_out {cg_prefix}meta l4proto udp counter drop"
+            "add rule inet {table_name} route_out {cg_prefix}meta l4proto udp counter drop comment \"rp:drop:{id}\""
         );
     }
     let _ = writeln!(
         out,
-        "add rule inet {table_name} route_out {cg_prefix}meta mark set {:#x} counter accept",
+        "add rule inet {table_name} route_out {cg_prefix}meta mark set {:#x} counter accept comment \"rp:accept:{id}\"",
         scope.fwmark
     );
 }
@@ -129,7 +139,7 @@ pub fn render_nft_script(plan: &MultiScopeRoutingPlan, replace: bool) -> String 
     let engine_cg = cgroup_match_expr(&plan.engine_bypass.cgroup_rel_path);
     let _ = writeln!(
         out,
-        "add rule inet {t} route_out {engine_cg} meta mark set {:#x} counter accept",
+        "add rule inet {t} route_out {engine_cg} meta mark set {:#x} counter accept comment \"rp:accept:engine\"",
         plan.engine_bypass.fwmark
     );
 
@@ -165,7 +175,7 @@ pub fn render_nft_script(plan: &MultiScopeRoutingPlan, replace: bool) -> String 
     );
     let _ = writeln!(
         out,
-        "add rule inet {t} egress meta mark {:#x} oifname \"{}\" counter accept",
+        "add rule inet {t} egress meta mark {:#x} oifname \"{}\" counter accept comment \"rp:egress:engine\"",
         plan.engine_bypass.fwmark, plan.engine_bypass.egress_ifname
     );
     if let Some(ref lan) = plan.lan_bypass {
@@ -187,12 +197,65 @@ pub fn render_nft_script(plan: &MultiScopeRoutingPlan, replace: bool) -> String 
     {
         let _ = writeln!(
             out,
-            "add rule inet {t} egress meta mark {:#x} oifname \"{}\" counter accept",
-            scope.fwmark, scope.egress_ifname
+            "add rule inet {t} egress meta mark {:#x} oifname \"{}\" counter accept comment \"rp:egress:{}\"",
+            scope.fwmark, scope.egress_ifname, scope.scope_id
         );
     }
+    let _ = writeln!(
+        out,
+        "add rule inet {t} egress counter drop comment \"rp:egress_drop:unmatched\""
+    );
 
     out
+}
+
+fn rule_counter(rule: &Value) -> (u64, u64) {
+    let Some(exprs) = rule.get("expr").and_then(|v| v.as_array()) else {
+        return (0, 0);
+    };
+    let mut packets = 0u64;
+    let mut bytes = 0u64;
+    for ex in exprs {
+        if let Some(c) = ex.get("counter") {
+            packets += c["packets"].as_u64().unwrap_or(0);
+            bytes += c["bytes"].as_u64().unwrap_or(0);
+        }
+    }
+    (packets, bytes)
+}
+
+pub fn parse_scope_counters_json(
+    snapshot: &Value,
+) -> Result<BTreeMap<String, KernelScopeCounters>, String> {
+    let entries = snapshot["nftables"]
+        .as_array()
+        .ok_or_else(|| "invalid nftables json: missing nftables array".to_owned())?;
+    let mut map: BTreeMap<String, KernelScopeCounters> = BTreeMap::new();
+    for entry in entries {
+        let Some(rule) = entry.get("rule") else {
+            continue;
+        };
+        let Some(comment) = rule.get("comment").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let (packets, bytes) = rule_counter(rule);
+        if let Some(id) = comment.strip_prefix("rp:accept:") {
+            map.entry(id.to_owned()).or_default();
+        } else if let Some(id) = comment.strip_prefix("rp:drop:") {
+            let slot = map.entry(id.to_owned()).or_default();
+            slot.dropped_packets += packets;
+            slot.dropped_bytes += bytes;
+        } else if let Some(id) = comment.strip_prefix("rp:egress:") {
+            let slot = map.entry(id.to_owned()).or_default();
+            slot.egress_packets += packets;
+            slot.egress_bytes += bytes;
+        } else if let Some(id) = comment.strip_prefix("rp:egress_drop:") {
+            let slot = map.entry(id.to_owned()).or_default();
+            slot.dropped_packets += packets;
+            slot.dropped_bytes += bytes;
+        }
+    }
+    Ok(map)
 }
 
 fn run_nft(net: &PinnedNetwork, script: &str) -> Result<(), String> {
@@ -447,13 +510,51 @@ fn install_ip_scope(
     Ok(())
 }
 
+fn list_ip_rules_json(net: &PinnedNetwork, fam: &str) -> Result<Vec<Value>, String> {
+    let out = net
+        .command("/usr/bin/ip", &[fam, "-j", "rule", "show"], None)
+        .map_err(|_| "failed to list ip rules".to_owned())?;
+    if !out.status.success() {
+        return Err(format!("ip {fam} rule show failed"));
+    }
+    let rules: Value =
+        serde_json::from_slice(&out.stdout).map_err(|e| format!("ip rule json: {e}"))?;
+    Ok(rules.as_array().cloned().unwrap_or_default())
+}
+
+fn ip_rule_present(rules: &[Value], target: &InstalledRule) -> bool {
+    rules.iter().any(|rule| {
+        rule["priority"]
+            .as_u64()
+            .and_then(|v| u32::try_from(v).ok())
+            == Some(target.priority)
+            && parse_fwmark(&rule["fwmark"]) == Some(target.fwmark)
+            && parse_fwmark(&rule["table"]) == Some(target.table_id)
+    })
+}
+
 fn cleanup_ip_entries(
     net: &PinnedNetwork,
     rules: &[InstalledRule],
     tables: &[(bool, u32)],
 ) -> Result<(), String> {
+    let existing_v4 = if rules.iter().any(|r| !r.v6) {
+        list_ip_rules_json(net, "-4")?
+    } else {
+        Vec::new()
+    };
+    let existing_v6 = if rules.iter().any(|r| r.v6) {
+        list_ip_rules_json(net, "-6")?
+    } else {
+        Vec::new()
+    };
+
     let mut first_err: Option<String> = None;
     for r in rules {
+        let existing = if r.v6 { &existing_v6 } else { &existing_v4 };
+        if !ip_rule_present(existing, r) {
+            continue;
+        }
         let fam = if r.v6 { "-6" } else { "-4" };
         let prio_s = r.priority.to_string();
         let mark_s = format!("{:#x}", r.fwmark);
@@ -483,38 +584,55 @@ fn cleanup_ip_entries(
     }
 }
 
-fn remove_scope_ip_state(net: &PinnedNetwork, scope: &ScopedRouteEntry) -> Result<(), String> {
+fn collect_scope_ip_entries(
+    scopes: &[ScopedRouteEntry],
+    include_revoked: bool,
+) -> (Vec<InstalledRule>, Vec<(bool, u32)>) {
     let mut rules = Vec::new();
     let mut tables = Vec::new();
-    if scope.caps.ipv4 && scope.ipv4_gateway.is_some() {
-        rules.push(InstalledRule {
-            v6: false,
-            priority: scope.priority,
-            fwmark: scope.fwmark,
-            table_id: scope.table_id,
-        });
-        tables.push((false, scope.table_id));
+    for scope in scopes {
+        if !include_revoked && scope.state != ScopeRoutingState::Active {
+            continue;
+        }
+        if scope.caps.ipv4 && scope.ipv4_gateway.is_some() {
+            rules.push(InstalledRule {
+                v6: false,
+                priority: scope.priority,
+                fwmark: scope.fwmark,
+                table_id: scope.table_id,
+            });
+            tables.push((false, scope.table_id));
+        }
+        if scope.caps.ipv6 && scope.ipv6_gateway.is_some() {
+            rules.push(InstalledRule {
+                v6: true,
+                priority: scope.priority,
+                fwmark: scope.fwmark,
+                table_id: scope.table_id,
+            });
+            tables.push((true, scope.table_id));
+        }
     }
-    if scope.caps.ipv6 && scope.ipv6_gateway.is_some() {
-        rules.push(InstalledRule {
-            v6: true,
-            priority: scope.priority,
-            fwmark: scope.fwmark,
-            table_id: scope.table_id,
-        });
-        tables.push((true, scope.table_id));
-    }
+    (rules, tables)
+}
+
+fn remove_scope_ip_state(net: &PinnedNetwork, scope: &ScopedRouteEntry) -> Result<(), String> {
+    let (rules, tables) = collect_scope_ip_entries(std::slice::from_ref(scope), true);
     cleanup_ip_entries(net, &rules, &tables)
+}
+
+fn capture_fixture_net() -> Result<PinnedNetwork, String> {
+    check_fixture_context().map_err(|_| "not inside isolated fixture context".to_owned())?;
+    let net_path = Path::new("/proc/self/ns/net");
+    let file = File::open(net_path).map_err(|e| format!("open netns failed: {e}"))?;
+    let id = ns_identity(net_path).map_err(|_| "netns identity failed".to_owned())?;
+    PinnedNetwork::capture(file, id, &[])
+        .map_err(|_| "failed to pin isolated network namespace".to_owned())
 }
 
 impl MultiScopeRouter {
     pub fn apply_fixture(plan: MultiScopeRoutingPlan) -> Result<Self, String> {
-        check_fixture_context().map_err(|_| "not inside isolated fixture context".to_owned())?;
-        let net_path = Path::new("/proc/self/ns/net");
-        let file = File::open(net_path).map_err(|e| format!("open netns failed: {e}"))?;
-        let id = ns_identity(net_path).map_err(|_| "netns identity failed".to_owned())?;
-        let net = PinnedNetwork::capture(file, id, &[])
-            .map_err(|_| "failed to pin isolated network namespace".to_owned())?;
+        let net = capture_fixture_net()?;
         Self::apply(net, plan)
     }
 
@@ -653,30 +771,69 @@ impl MultiScopeRouter {
             (false, self.plan.engine_bypass.table_id),
             (true, self.plan.engine_bypass.table_id),
         ];
-        for scope in &self.plan.scopes {
-            if scope.state != ScopeRoutingState::Active {
-                continue;
-            }
-            if scope.caps.ipv4 && scope.ipv4_gateway.is_some() {
-                rules.push(InstalledRule {
-                    v6: false,
-                    priority: scope.priority,
-                    fwmark: scope.fwmark,
-                    table_id: scope.table_id,
-                });
-                tables.push((false, scope.table_id));
-            }
-            if scope.caps.ipv6 && scope.ipv6_gateway.is_some() {
-                rules.push(InstalledRule {
-                    v6: true,
-                    priority: scope.priority,
-                    fwmark: scope.fwmark,
-                    table_id: scope.table_id,
-                });
-                tables.push((true, scope.table_id));
-            }
-        }
+        let (scope_rules, scope_tables) = collect_scope_ip_entries(&self.plan.scopes, false);
+        rules.extend(scope_rules);
+        tables.extend(scope_tables);
         cleanup_ip_entries(&self.net, &rules, &tables)
+    }
+
+    pub fn read_scope_counters(&self) -> Result<BTreeMap<String, KernelScopeCounters>, String> {
+        check_fixture_context().map_err(|_| "not inside isolated fixture context".to_owned())?;
+        self.net
+            .verify()
+            .map_err(|_| "network namespace drift".to_owned())?;
+        let _ = verify_owned_table_handle(&self.net, &self.plan.table_name, &self.plan.marker)?;
+        let snap = self
+            .net
+            .nft_json(&["list", "table", "inet", &self.plan.table_name])
+            .map_err(|_| format!("failed to list table inet {}", self.plan.table_name))?;
+        parse_scope_counters_json(&snap)
+    }
+
+    pub fn quarantine_all_for_crash_recovery_fixture(
+        plan: &MultiScopeRoutingPlan,
+    ) -> Result<MultiScopeRoutingPlan, String> {
+        plan.validate().map_err(str::to_owned)?;
+        let net = capture_fixture_net()?;
+        let _ = verify_owned_table_handle(&net, &plan.table_name, &plan.marker)?;
+        let mut quarantined_plan = plan.clone();
+        for scope in &mut quarantined_plan.scopes {
+            scope.state = ScopeRoutingState::RevokedFailClosed;
+        }
+        let script = render_nft_script(&quarantined_plan, true);
+        run_nft(&net, &script)?;
+        let (rules, tables) = collect_scope_ip_entries(&plan.scopes, true);
+        cleanup_ip_entries(&net, &rules, &tables)?;
+        Ok(quarantined_plan)
+    }
+
+    pub fn release_quarantined_fixture(plan: &MultiScopeRoutingPlan) -> Result<(), String> {
+        plan.validate().map_err(str::to_owned)?;
+        let net = capture_fixture_net()?;
+        let handle = verify_owned_table_handle(&net, &plan.table_name, &plan.marker)?;
+        run_nft(&net, &format!("delete table inet handle {handle}\n"))?;
+        let mut rules = vec![
+            InstalledRule {
+                v6: false,
+                priority: plan.engine_bypass.priority,
+                fwmark: plan.engine_bypass.fwmark,
+                table_id: plan.engine_bypass.table_id,
+            },
+            InstalledRule {
+                v6: true,
+                priority: plan.engine_bypass.priority,
+                fwmark: plan.engine_bypass.fwmark,
+                table_id: plan.engine_bypass.table_id,
+            },
+        ];
+        let mut tables = vec![
+            (false, plan.engine_bypass.table_id),
+            (true, plan.engine_bypass.table_id),
+        ];
+        let (scope_rules, scope_tables) = collect_scope_ip_entries(&plan.scopes, true);
+        rules.extend(scope_rules);
+        tables.extend(scope_tables);
+        cleanup_ip_entries(&net, &rules, &tables)
     }
 
     pub fn plan(&self) -> &MultiScopeRoutingPlan {

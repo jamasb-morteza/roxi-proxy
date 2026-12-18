@@ -1,9 +1,10 @@
+use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
     net::{Ipv4Addr, Ipv6Addr},
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScopeTrafficCaps {
     pub ipv4: bool,
     pub ipv6: bool,
@@ -34,13 +35,13 @@ impl ScopeTrafficCaps {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ScopeRoutingState {
     Active,
     RevokedFailClosed,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EngineBypassSpec {
     pub cgroup_rel_path: String,
     pub egress_ifname: String,
@@ -51,14 +52,14 @@ pub struct EngineBypassSpec {
     pub priority: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LanBypassSpec {
     pub egress_ifname: String,
     pub ipv4_cidr: String,
     pub ipv6_cidr: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScopedRouteEntry {
     pub scope_id: String,
     pub cgroup_rel_path: Option<String>,
@@ -73,7 +74,7 @@ pub struct ScopedRouteEntry {
     pub is_whole_device: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MultiScopeRoutingPlan {
     pub table_name: String,
     pub marker: String,

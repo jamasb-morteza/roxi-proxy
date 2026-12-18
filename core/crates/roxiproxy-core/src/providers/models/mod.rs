@@ -93,3 +93,9 @@ pub use routing_policy::{
     TrafficCapabilities, TrafficCapabilityVerdict, TrafficDisposition, WholeDevicePolicy,
     WholeDevicePolicyTarget, evaluate_traffic_capabilities, validate_coexistence,
 };
+mod route_observability;
+pub use route_observability::{
+    ExactProbeEvidence, KillSwitchMode, KillSwitchScopeKind, RouteFailureCode, RouteFailureDomain,
+    RouteObservabilityState, ScopeCounters, ScopeObservabilityInput, ScopeObservabilityVerdict,
+    classify_provider_error, evaluate_scope_observability, sanitize_diagnostic_message,
+};

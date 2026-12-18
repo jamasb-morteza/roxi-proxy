@@ -12,3 +12,5 @@ mod flow_evidence;
 pub use flow_evidence::*;
 mod multi_scope_routing;
 pub use multi_scope_routing::MultiScopeRoutingSummaryDto;
+mod kill_switch;
+pub use kill_switch::{CrashRecoveryReportDto, KernelScopeCountersDto, KillSwitchStatusDto};

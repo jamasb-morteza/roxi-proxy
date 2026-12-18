@@ -41,3 +41,9 @@ mod multi_scope_routing;
 pub use multi_scope_routing::{
     apply_multi_scope_fixture, revoke_multi_scope_fixture, teardown_multi_scope_fixture,
 };
+mod kill_switch_recovery;
+pub use kill_switch_recovery::{
+    apply_managed_multi_scope_fixture, engage_kill_switch_fixture,
+    read_multi_scope_counters_fixture, reconcile_controller_crash_fixture,
+    release_reconciled_fixture,
+};

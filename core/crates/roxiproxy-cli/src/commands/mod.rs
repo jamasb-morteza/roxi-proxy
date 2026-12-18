@@ -768,4 +768,9 @@ pub enum RoutingAdminCommand {
         #[arg(long = "app")]
         app_ids: Vec<String>,
     },
+    /// Read-only inspection of observable routing states and fail-closed readiness without network mutation.
+    Observe {
+        #[arg(long = "app")]
+        app_ids: Vec<String>,
+    },
 }

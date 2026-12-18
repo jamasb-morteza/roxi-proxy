@@ -30,5 +30,6 @@ pub use provisioned_namespace::ProvisionedNamespace;
 pub(crate) mod fixture_flow_capture;
 pub(crate) mod flow_packets;
 
+pub mod multi_scope_ledger;
 pub mod multi_scope_router;
 pub(crate) mod namespace_anchor;

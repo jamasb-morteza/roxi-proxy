@@ -2659,3 +2659,92 @@ fn routing_policy_cli_whole_device_precedence_and_fail_closed_capabilities() {
         0,
     );
 }
+
+#[test]
+fn routing_observability_cli_reports_configured_and_stale_fail_closed_states() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    std::fs::create_dir(&home).unwrap();
+
+    let prof = invoke(
+        &home,
+        &["profile", "create", "--consent"],
+        &serde_json::to_vec(&spec()).unwrap(),
+        0,
+    );
+    let pid = prof["data"]["id"].as_str().unwrap();
+    let prev = prof["data"]["revision"].as_u64().unwrap().to_string();
+
+    invoke(&home, &["group", "init", "--consent"], b"", 0);
+    for cmd in ["init", "init-history", "init-policy", "init-detached"] {
+        invoke(&home, &["subscription", cmd, "--consent"], b"", 0);
+    }
+    for cmd in ["init-probe-history", "init-session-history"] {
+        invoke(&home, &["profile", cmd, "--consent"], b"", 0);
+    }
+    invoke(&home, &["application", "init", "--consent"], b"", 0);
+    invoke(&home, &["application", "env-init", "--consent"], b"", 0);
+    invoke(&home, &["routing", "init", "--consent"], b"", 0);
+
+    invoke(
+        &home,
+        &[
+            "routing",
+            "whole-device-set",
+            "--profile-id",
+            pid,
+            "--profile-revision",
+            &prev,
+            "--expected-revision",
+            "1",
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+
+    let obs = invoke(
+        &home,
+        &["routing", "observe", "--app", "org.roxi.Sample"],
+        b"",
+        0,
+    );
+    assert_eq!(obs["data"]["kind"], "observability");
+    assert_eq!(obs["data"]["execution_authorized"], false);
+    assert_eq!(obs["data"]["host_network_mutated"], false);
+    let scopes = obs["data"]["scopes"].as_array().unwrap();
+    assert_eq!(scopes.len(), 2);
+    for scope in scopes {
+        assert_eq!(scope["state"], "configured");
+        assert_eq!(scope["configured"], true);
+        assert_eq!(scope["active"], false);
+        assert_eq!(scope["effectively_routed"], false);
+        assert_eq!(scope["silent_direct_fallback"], false);
+    }
+
+    // Advancing the bound profile revision makes every bound scope fail closed as stale.
+    let mut updated_spec = spec();
+    updated_spec["port"] = json!(1082);
+    invoke(
+        &home,
+        &["profile", "update", pid, "--revision", &prev, "--consent"],
+        &serde_json::to_vec(&updated_spec).unwrap(),
+        0,
+    );
+
+    let stale = invoke(
+        &home,
+        &["routing", "observe", "--app", "org.roxi.Sample"],
+        b"",
+        0,
+    );
+    assert_eq!(stale["data"]["kind"], "observability");
+    for scope in stale["data"]["scopes"].as_array().unwrap() {
+        assert_eq!(scope["state"], "blocked_fail_closed");
+        assert_eq!(scope["active"], false);
+        assert_eq!(scope["effectively_routed"], false);
+        assert_eq!(scope["silent_direct_fallback"], false);
+        assert_eq!(scope["failure"]["domain"], "route");
+        assert_eq!(scope["failure"]["code"], "route_stale_revision");
+    }
+}

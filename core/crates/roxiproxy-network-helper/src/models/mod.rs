@@ -20,3 +20,5 @@ pub use multi_scope_routing::{
     EngineBypassSpec, LanBypassSpec, MultiScopeRoutingPlan, ScopeRoutingState, ScopeTrafficCaps,
     ScopedRouteEntry,
 };
+mod kill_switch;
+pub use kill_switch::{KillSwitchTrigger, MULTI_SCOPE_LEDGER_VERSION, MultiScopeLedgerRecord};

@@ -95,3 +95,8 @@ pub use routing_policy::{
     ClearWholeDevicePolicyInput, RoutingCoexistencePlanDto, ScopeRoutingPlanEntry,
     SetWholeDevicePolicyInput, WholeDevicePolicyDto,
 };
+mod route_observability;
+pub use route_observability::{
+    ExactProbeEvidenceDto, RoutingObservabilitySnapshotDto, SanitizedFailureDto, ScopeCountersDto,
+    ScopeObservabilityReportDto,
+};

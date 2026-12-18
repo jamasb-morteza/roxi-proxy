@@ -1,4 +1,6 @@
-use roxiproxy_core::providers::dto::{RoutingCoexistencePlanDto, WholeDevicePolicyDto};
+use roxiproxy_core::providers::dto::{
+    RoutingCoexistencePlanDto, RoutingObservabilitySnapshotDto, WholeDevicePolicyDto,
+};
 use serde::Serialize;
 
 #[derive(Debug, Serialize)]
@@ -7,4 +9,5 @@ pub enum RoutingAdminResponse {
     Initialized { schema_version: u32 },
     WholeDevice(Box<WholeDevicePolicyDto>),
     Plan(Box<RoutingCoexistencePlanDto>),
+    Observability(Box<RoutingObservabilitySnapshotDto>),
 }

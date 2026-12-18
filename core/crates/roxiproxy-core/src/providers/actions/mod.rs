@@ -32,6 +32,10 @@ pub use routing_policy::{
     clear_whole_device_policy, initialize_routing_policy, plan_routing_policy,
     set_whole_device_policy, show_whole_device_policy,
 };
+mod route_observability;
+#[cfg(target_os = "linux")]
+pub use route_observability::inspect_routing_observability;
+pub use route_observability::{classify_and_redact_route_failure, evaluate_observability_report};
 mod provider_registry;
 pub use provider_registry::{engine_registry, find_provider, provider_registry};
 #[cfg(target_os = "linux")]
