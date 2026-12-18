@@ -77,20 +77,23 @@ by the per-user installer.
 
 - `RP-06B.06B.03B` binds the durable boot/generation `nsfs` anchor
   (`ProvisionRecord::RouteAssociated`) to `HostScope` and `OwnershipJournal`
-  with combined fail-closed recovery; trusted root packaging and a reviewed
-  non-propagating host state mount remain open.
-- Implement selected-provider route install, activation, exact withdrawal
-  and release in the owned namespace. Add boot-local route identity and
-  recovery of all owned kernel resources; do not delete resources merely
-  because their numeric IDs match.
-- Bind admission to the reviewed application executable, launch contract,
-  provider bridge and the exact daemon incarnation; same-UID peer checks are
-  not sufficient authorization.
-- Add a privileged package/install/upgrade/uninstall transaction for the
-  immutable helper binary and rendered system unit, with explicit consent,
-  rollback and real systemd restart/SIGKILL acceptance.
-- Only after those gates pass, design a narrowly scoped capability policy and
-  separately enable route mutation.
+  with combined fail-closed recovery.
+- `RP-06B.06B.03C` implements `AnchoredRouteBackend` (`actions::anchored_route`
+  and `adapters/anchored_route`) for attested selected-provider dual-stack
+  IPv4/IPv6 route activation, atomic quarantine handover, withdrawal,
+  controller SIGKILL recovery, and numeric-ID-only refusal inside anchored
+  private namespaces (verified in isolated kernel QA); status-service IPC
+  mutation remains disabled here.
+- Remaining P0:
+  - Bind admission to the reviewed application executable, launch contract
+    (`RP-05D.01–03` `LaunchScopeGuard`), provider bridge, and exact daemon
+    incarnation; same-UID peer checks are not sufficient authorization.
+  - Add trusted root packaging, a reviewed non-propagating host state mount,
+    and a privileged install/upgrade/uninstall transaction for the immutable
+    helper binary and rendered system unit, with explicit consent, rollback,
+    and real systemd restart/SIGKILL acceptance.
+  - Only after those gates pass, design a narrowly scoped capability policy and
+    separately enable route mutation.
 
 
 ## RP-06B.06 — private namespace recovery boundary
@@ -272,3 +275,17 @@ route mutations disabled and verifies `ProvisionLedger::require_clear()` after
 populated scopes, and cleanly releases empty or `Pending/Admission`-only
 associated scopes while retaining generation high-water marks. See
 NATIVE_NAMESPACE_ANCHORS.md for exact verification results and remaining gates.
+
+## RP-06B.06B.03C — Attested anchored-namespace selected-provider route lifecycle
+
+`AnchoredRouteBackend` (`adapters/anchored_route.rs`) and
+`actions/anchored_route.rs` implement the transactional `RouteBackend` lifecycle
+inside attested `HostScope` + `AnchorLocation` namespaces with boot-local
+generation-bound `AnchoredRouteIdentity`, checksummed write-ahead
+`RouteBinding` persistence under `ProvisionLedger`'s lock (acquired before
+`OwnershipJournal`), strict `nft -j` and `ip -N -j` validation, atomic
+guard-to-active transition, immediate revocation, and controller `SIGKILL`
+recovery without deleting resources by numeric ID alone. The capability-free
+root status service (`HostRecoveryBackend` + `handlers/privileged_service.rs` +
+`actions/dispatch.rs`) remains unchanged with IPC mutation disabled. See
+NATIVE_NAMESPACE_ANCHORS.md for observed dual-stack QA results and remaining gates.

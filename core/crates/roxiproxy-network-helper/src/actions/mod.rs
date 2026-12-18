@@ -1,3 +1,8 @@
+mod anchored_route;
+pub use anchored_route::{
+    open_anchored_route_lifecycle, open_anchored_route_lifecycle_fixture,
+    reconcile_and_release_anchored_route, reconcile_and_release_anchored_route_fixture,
+};
 mod combined_recovery;
 pub use combined_recovery::{recover_associated_scope, recover_associated_scope_fixture};
 mod dispatch;

@@ -11,6 +11,9 @@ mod service_socket;
 mod isolated_boundary;
 pub use isolated_boundary::IsolatedBoundary;
 
+pub(crate) mod anchored_route;
+pub use anchored_route::AnchoredRouteBackend;
+
 pub(crate) mod host_attestation;
 pub(crate) mod host_quarantine;
 pub(crate) mod host_recovery;

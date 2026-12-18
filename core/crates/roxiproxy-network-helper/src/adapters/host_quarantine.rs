@@ -74,16 +74,7 @@ impl PinnedNetwork {
         serde_json::from_slice(&out.stdout).map_err(|_| BackendError)
     }
 
-    pub(crate) fn quarantine(&self, marker: &str) -> Result<(), BackendError> {
-        let suffix = marker.strip_prefix("rp1-").ok_or(BackendError)?;
-        if suffix.len() != 32
-            || !suffix
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        {
-            return Err(BackendError);
-        }
-        let name = format!("rp_recover_{suffix}");
+    fn guard_table_present(&self, name: &str) -> Result<bool, BackendError> {
         let tables = self.nft_json(&["list", "tables"])?;
         let entries = tables["nftables"].as_array().ok_or(BackendError)?;
         let mut found = false;
@@ -101,7 +92,21 @@ impl PinnedNetwork {
                 found = true;
             }
         }
-        if !found {
+        Ok(found)
+    }
+
+    pub(crate) fn verified_guard_handle(&self, marker: &str) -> Result<Option<u64>, BackendError> {
+        let name = guard_table_name(marker)?;
+        if !self.guard_table_present(&name)? {
+            return Ok(None);
+        }
+        let table = self.nft_json(&["list", "table", "inet", &name])?;
+        validate_guard(&table, &name, marker).map(Some)
+    }
+
+    pub(crate) fn quarantine(&self, marker: &str) -> Result<(), BackendError> {
+        let name = guard_table_name(marker)?;
+        if !self.guard_table_present(&name)? {
             // Exclusive creation in one nftables transaction. Never flush
             // or replace existing tables, even if a concurrent create wins.
             let mut script = format!("create table inet {name} {{ comment \"{marker}\"; }}\n");
@@ -117,13 +122,25 @@ impl PinnedNetwork {
             }
         }
         let table = self.nft_json(&["list", "table", "inet", &name])?;
-        validate_guard(&table, &name, marker)
+        validate_guard(&table, &name, marker).map(|_| ())
     }
 }
 
-fn validate_guard(snapshot: &Value, name: &str, marker: &str) -> Result<(), BackendError> {
+fn guard_table_name(marker: &str) -> Result<String, BackendError> {
+    let suffix = marker.strip_prefix("rp1-").ok_or(BackendError)?;
+    if suffix.len() != 32
+        || !suffix
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err(BackendError);
+    }
+    Ok(format!("rp_recover_{suffix}"))
+}
+
+fn validate_guard(snapshot: &Value, name: &str, marker: &str) -> Result<u64, BackendError> {
     let entries = snapshot["nftables"].as_array().ok_or(BackendError)?;
-    let mut table_seen = false;
+    let mut table_handle = None;
     let mut hooks = std::collections::BTreeSet::new();
     for entry in entries {
         let object = entry.as_object().ok_or(BackendError)?;
@@ -134,11 +151,11 @@ fn validate_guard(snapshot: &Value, name: &str, marker: &str) -> Result<(), Back
             continue;
         }
         if let Some(table) = entry.get("table") {
-            if table_seen
+            let handle = table["handle"].as_u64().ok_or(BackendError)?;
+            if table_handle.is_some()
                 || table["family"] != "inet"
                 || table["name"] != name
                 || table["comment"] != marker
-                || table["handle"].as_u64().is_none()
                 || table
                     .as_object()
                     .ok_or(BackendError)?
@@ -147,7 +164,7 @@ fn validate_guard(snapshot: &Value, name: &str, marker: &str) -> Result<(), Back
             {
                 return Err(BackendError);
             }
-            table_seen = true;
+            table_handle = Some(handle);
         } else if let Some(chain) = entry.get("chain") {
             let hook = chain["hook"].as_str().ok_or(BackendError)?;
             if !["input", "output", "forward"].contains(&hook)
@@ -173,10 +190,10 @@ fn validate_guard(snapshot: &Value, name: &str, marker: &str) -> Result<(), Back
             return Err(BackendError);
         }
     }
-    if !table_seen || hooks.len() != 3 {
-        return Err(BackendError);
+    match (table_handle, hooks.len()) {
+        (Some(handle), 3) => Ok(handle),
+        _ => Err(BackendError),
     }
-    Ok(())
 }
 
 #[cfg(test)]

@@ -111,3 +111,37 @@ Date: 2026-12-18. Status: isolated kernel acceptance PASS; production route acti
 ### Remaining production gates
 
 Production route mutation remains disabled (`HostRecoveryBackend` rejects `block`/`install`/`activate`/`remove_route`/`release_block_if_empty`). Trusted root packaging and a dedicated non-propagating host state mount, reviewed-executable launch confinement, selected-provider IP route activation/withdrawal/reconciliation, and real root/systemd restart/SIGKILL acceptance remain open.
+
+## RP-06B.06B.03C — Attested anchored-namespace selected-provider route lifecycle
+
+Date: 2026-12-18. Status: isolated kernel acceptance PASS; capability-free status service IPC mutation remains disabled until remaining production gates pass.
+
+### Implementation
+
+- **Models & boundary DTOs (`models/anchored_route.rs`, `dto/anchored_route.rs`):**
+  - Added `Ipv4RouteTarget`, `Ipv6RouteTarget`, and `SelectedProviderPlan` with strict validation (CIDR host-bit masking, loopback/unspecified/multicast gateway/source rejection, safe non-`lo` egress interface names, and at least one configured address family).
+  - Added `AnchoredRouteIdentity::derive(spec)` deriving cryptographic, boot-local, generation-bound identities from `spec.ownership_marker()`: `marker` (`rp1-<32 hex>`), `table_name` (`rp_route_<suffix>`), `table_id` (`40_000..=59_999`), `priority` (`15_000..=29_999`), `fwmark` (`0x1000_0000..=0x1FFF_FFFF`), and `protocol` (`160..=223`).
+  - Added `AnchoredRoutePlanDto`, `Ipv4RouteTargetDto`, `Ipv6RouteTargetDto`, and `AnchoredRouteRecoveryReport`.
+- **Quarantine handle verification & handover (`host_quarantine.rs`, `provisioned_namespace.rs`):**
+  - Added `PinnedNetwork::verified_guard_handle(&marker)` returning `Result<Option<u64>, BackendError>` after full `validate_guard` inspection.
+  - Added `ProvisionedNamespace::into_route_handover()` retiring only the inert `keeper` after `ProvisionPhase::RouteAssociated` while keeping the mounted `AnchorLocation` and deny-only quarantine alive and releasing the `ProvisionLedger` lock for `AnchoredRouteBackend`.
+- **`AnchoredRouteBackend` (`adapters/anchored_route.rs`) & actions (`actions/anchored_route.rs`):**
+  - Implements the full `RouteBackend` lifecycle (`block` -> `install` -> `activate` -> `remove_route` -> `release_block_if_empty` -> `reconcile_after_restart` -> `finish_restart_reconciliation`) inside the attested `HostScope` + `AnchorLocation` namespace via `nsenter --net=/proc/self/fd/<fd>`.
+  - Persists SHA-256 checksummed, `0600`/`O_NOFOLLOW`/`nlink==1` `RouteBinding` metadata write-ahead under `<state>/anchored-routes/<slot>-<generation>.json` protected by `ProvisionLedger`'s exclusive flock, strictly ordered before `OwnershipJournal`.
+  - Validates egress interface (`ip -j link show`), all `nft -j` tables/chains/rules (`ip`/`ip6` mangle `-150` with NDP bypass rule on `ip6` before cgroupv2 mark; `inet` `priority 0; policy drop;` Blocked/Active rules enforcing `ct state established,related` in `input`, `socket cgroupv2` + `meta mark` in `output`, and `meta mark` + `oifname` in `egress` plus scoped IPv6 NDP), and both IPv4/IPv6 `ip -N -j route show table all` / `rule show` entries before and after every mutation.
+  - Executes `activate()` in a single `nft -f -` transaction that installs `ip`/`ip6` mangle and `inet` active rules while deleting `rp_recover_<prov>` by verified handle atomically.
+  - On `revoke()`, `remove_route()`, and same-boot crash recovery, re-establishes `rp_recover_<prov>` and Blocked `inet rp_route` before deleting `ip`/`ip6` classifier tables by verified handle and removing only exact owned rules/routes; refuses deleting routes/rules by numeric IDs without cryptographic `comment "{marker}"` nft proof, refuses releasing populated scopes, and retires matched prior-boot state without kernel mutation.
+  - Added `open_anchored_route_lifecycle`, `open_anchored_route_lifecycle_fixture`, `reconcile_and_release_anchored_route`, and `reconcile_and_release_anchored_route_fixture`.
+
+### Actual acceptance and regression results
+
+- `cd core && cargo fmt --all -- --check`: passed.
+- `cd core && cargo clippy --workspace --all-targets --offline --locked -- -D warnings`: passed (0 warnings).
+- `cd core && cargo test --workspace --offline --locked`: `389 passed; 0 failed; 20 ignored` (includes 7 new non-ignored unit/validation/authorization tests across `models/anchored_route.rs`, `adapters/anchored_route.rs`, and `actions/anchored_route.rs`).
+- `./scripts/qa_native_namespace_anchor.sh`: `1 passed; 0 failed` (`RP-06B.06B.03A` regression).
+- `./scripts/qa_native_combined_recovery.sh`: `1 passed; 0 failed` (`RP-06B.06B.03B` regression).
+- `./scripts/qa_native_anchored_route.sh`: `1 passed; 0 failed` (`actions::anchored_route::tests::actual_anchored_selected_provider_route_lifecycle_and_sigkill_recovery`), verifying dual-stack IPv4/IPv6 TCP & UDP selected-provider routing over `rp_sel`, strict blocking of unselected destinations and unconfined processes, zero raw/L4 packet leakage to `rp_dir`/`peer_dir`, immediate revocation cutoff while a confined process remains alive, clean `release()` and `reconcile_and_release_anchored_route_fixture`, real controller `SIGKILL` recovery with surviving scope member and populated-scope refusal, startup & concurrent foreign table/rule collision preservation, partial-install crash recovery, numeric-ID-only refusal, tampered `inet rp_route` refusal, and prior-boot retirement.
+
+### Remaining production gates
+
+`HostRecoveryBackend`, `handlers/privileged_service.rs`, `actions/dispatch.rs`, and `core/systemd/roxiproxy-network-helper.service.in` remain unchanged: the capability-free root status service continues to return `NetworkHelperReply::MutationDisabled` and refuses startup on unresolved same-boot state. Remaining P0 gates before enabling live host routing: `RP-06B.06B.03D` reviewed-executable launch confinement (`RP-05D.01–03` `LaunchScopeGuard` + provider bridge + exact daemon incarnation binding), `RP-06B.06B.03E` trusted root packaging + dedicated non-propagating host state mount + transactional systemd unit lifecycle, and live root/systemd acceptance.

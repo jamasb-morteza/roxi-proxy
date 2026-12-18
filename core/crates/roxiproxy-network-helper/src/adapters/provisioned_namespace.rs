@@ -631,6 +631,46 @@ impl ProvisionedNamespace {
         &self.scope_path
     }
 
+    /// Retire only the inert namespace keeper after `RouteAssociated`, keep the
+    /// durable nsfs anchor mounted and quarantined, and release the ledger lock
+    /// so `AnchoredRouteBackend` can take over route lifecycle management.
+    pub fn into_route_handover(mut self) -> Result<ProvisionRecord, BackendError> {
+        if self.record.phase != ProvisionPhase::RouteAssociated {
+            return Err(BackendError);
+        }
+        let anchor = self.anchor.as_ref().ok_or(BackendError)?;
+        let anchor_id = self.record.anchor.ok_or(BackendError)?;
+        if anchor_id.mount.is_none() {
+            return Err(BackendError);
+        }
+        if self.fixture {
+            crate::actions::native_fixture_launcher::check_fixture_context()?;
+            private_directory(&self.state)?;
+        } else {
+            require_host_controller()?;
+            trusted_directory(&self.state)?;
+        }
+        let scope_id = self.record.scope.ok_or(BackendError)?;
+        let net_id = self.record.network.ok_or(BackendError)?;
+        check_scope(&self.scope_path, &self.scope, scope_id)?;
+        self.network.verify()?;
+        anchor.open(anchor_id, net_id)?;
+        self.network.quarantine(&self.marker)?;
+        if self
+            .keeper
+            .0
+            .try_wait()
+            .map_err(|_| BackendError)?
+            .is_none()
+        {
+            self.keeper.0.kill().map_err(|_| BackendError)?;
+            self.keeper.0.wait().map_err(|_| BackendError)?;
+        }
+        let record = self.record;
+        drop(self);
+        Ok(record)
+    }
+
     /// Explicit teardown, not a best-effort deletion on Drop.
     pub fn release(mut self) -> Result<(), BackendError> {
         let _journal = if self.record.route_association.is_some() {
