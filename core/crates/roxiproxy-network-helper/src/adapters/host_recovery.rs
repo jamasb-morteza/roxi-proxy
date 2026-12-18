@@ -1,17 +1,28 @@
 //! Host restart backend. Only safe old-boot release and attested namespace
 //! quarantine are implemented. No active routing grant or arbitrary cleanup.
-use super::host_attestation::{HostScope, boot_id, require_host_controller, trusted_directory};
+#[cfg(test)]
+use super::{
+    host_attestation::mapped_parent_uid, provision_ledger::private_directory,
+    provisioned_namespace::ProvisionedNamespace,
+};
+use super::{
+    host_attestation::{HostScope, boot_id, require_host_controller, trusted_directory},
+    provision_ledger::ProvisionLedger,
+    provisioned_namespace::provision_marker,
+};
 use crate::{
     contracts::{BackendError, RecoveryOutcome, RouteBackend},
-    models::RouteSpec,
+    models::{ProvisionPhase, RouteSpec},
 };
 use std::path::{Path, PathBuf};
 
 pub(crate) struct HostRecoveryBackend {
     state: PathBuf,
+    cgroup_parent: PathBuf,
     allowed_uid: u32,
     boot: [u8; 16],
-    _provision_ledger: Option<super::provision_ledger::ProvisionLedger>,
+    fixture: bool,
+    provision_ledger: Option<ProvisionLedger>,
 }
 
 impl HostRecoveryBackend {
@@ -21,25 +32,57 @@ impl HostRecoveryBackend {
         if allowed_uid == 0 || allowed_uid == u32::MAX {
             return Err(BackendError);
         }
-        let ledger = super::provision_ledger::ProvisionLedger::open(state)?;
+        let ledger = ProvisionLedger::open(state)?;
         ledger.retire_prior_boots()?;
-        ledger.require_clear()?;
         Ok(Self {
             state: state.into(),
+            cgroup_parent: PathBuf::from("/sys/fs/cgroup/roxiproxy.slice"),
             allowed_uid,
             boot: boot_id()?,
-            _provision_ledger: Some(ledger),
+            fixture: false,
+            provision_ledger: Some(ledger),
         })
     }
 
     #[cfg(test)]
     pub(crate) fn for_tests(state: &Path, allowed_uid: u32) -> Self {
+        let ledger = ProvisionLedger::open(state).unwrap();
+        ledger.retire_prior_boots().unwrap();
         Self {
             state: state.into(),
+            cgroup_parent: PathBuf::from("/sys/fs/cgroup/roxiproxy.slice"),
             allowed_uid,
             boot: boot_id().unwrap(),
-            _provision_ledger: None,
+            fixture: false,
+            provision_ledger: Some(ledger),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_fixture(
+        state: &Path,
+        cgroup_parent: &Path,
+        allowed_uid: u32,
+    ) -> Result<Self, BackendError> {
+        crate::actions::native_fixture_launcher::check_fixture_context()?;
+        private_directory(state)?;
+        if cgroup_parent != ProvisionedNamespace::fixture_parent()?
+            || allowed_uid == 0
+            || allowed_uid == u32::MAX
+            || allowed_uid != mapped_parent_uid()?
+        {
+            return Err(BackendError);
+        }
+        let ledger = ProvisionLedger::open(state)?;
+        ledger.retire_prior_boots()?;
+        Ok(Self {
+            state: state.into(),
+            cgroup_parent: cgroup_parent.into(),
+            allowed_uid,
+            boot: boot_id()?,
+            fixture: true,
+            provision_ledger: Some(ledger),
+        })
     }
 
     fn prior_boot(&self, spec: &RouteSpec) -> Result<bool, BackendError> {
@@ -75,18 +118,51 @@ impl RouteBackend for HostRecoveryBackend {
         spec: &RouteSpec,
     ) -> Result<RecoveryOutcome, BackendError> {
         if self.prior_boot(spec)? {
+            // Never retire a prior-boot journal entry if the provisioning
+            // ledger has an active same-boot record for the same slot/gen.
+            if self.provision_ledger.as_ref().is_some_and(|ledger| {
+                ledger
+                    .find(spec.key)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|record| record.boot_id == self.boot)
+            }) {
+                return Err(BackendError);
+            }
             // Kernel boot-local cgroups, netns, nftables and routes cannot
             // survive a reboot. Never delete same-named new-boot resources.
             // No persistent firewall/route restore is part of this backend.
             return Ok(RecoveryOutcome::Released);
         }
-        let scope = HostScope::capture(&self.state, *spec)?;
+        let ledger = self.provision_ledger.as_ref().ok_or(BackendError)?;
+        let record = ledger.find(spec.key)?.ok_or(BackendError)?;
+        if !matches!(
+            record.phase,
+            ProvisionPhase::RouteAssociated | ProvisionPhase::Releasing
+        ) {
+            return Err(BackendError);
+        }
+        let scope = HostScope::capture_at(
+            &self.state,
+            &self.cgroup_parent,
+            *spec,
+            record,
+            self.fixture,
+        )?;
         scope.verify()?;
+        scope.network.quarantine(&provision_marker(record))?;
         scope.network.quarantine(&spec.ownership_marker())?;
         scope.verify()?;
         // A deny-only guard is not proof of route removal or empty scope.
         // Keep the durable recovery intent and refuse service readiness.
         Err(BackendError)
+    }
+
+    fn finish_restart_reconciliation(&mut self) -> Result<(), BackendError> {
+        if let Some(ledger) = &self.provision_ledger {
+            ledger.require_clear()?;
+        }
+        Ok(())
     }
 }
 
@@ -114,8 +190,8 @@ mod tests {
             },
             revisions: RevisionFence {
                 application: 1,
-                profile: 1,
                 group: None,
+                profile: 1,
             },
         }
     }
@@ -127,9 +203,11 @@ mod tests {
         old[0] ^= 0x80;
         let mut backend = HostRecoveryBackend {
             state: "/nonexistent".into(),
+            cgroup_parent: PathBuf::from("/sys/fs/cgroup/roxiproxy.slice"),
             allowed_uid: 1000,
             boot: current,
-            _provision_ledger: None,
+            fixture: false,
+            provision_ledger: None,
         };
         assert_eq!(
             backend.reconcile_after_restart(&spec(old, 1000)),

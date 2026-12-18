@@ -1,16 +1,20 @@
 //! Production recovery evidence. Root-provisioned scope and namespace anchors
 //! are required; neither a caller PID nor a matching numeric route ID is a grant.
-use crate::{contracts::BackendError, models::RouteSpec};
+use super::{namespace_anchor::AnchorLocation, provision_ledger::private_directory};
+use crate::{
+    contracts::BackendError,
+    models::{AnchorIdentity, ProvisionPhase, ProvisionRecord, RouteSpec},
+};
 use std::{
     fs::{self, File},
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
-pub(super) const CGROUP2_MAGIC: u64 = 0x63677270;
+pub(crate) const CGROUP2_MAGIC: u64 = 0x63677270;
 const NSFS_MAGIC: u64 = 0x6e736673;
 
-pub(super) fn boot_id() -> Result<[u8; 16], BackendError> {
+pub(crate) fn boot_id() -> Result<[u8; 16], BackendError> {
     let raw = fs::read_to_string("/proc/sys/kernel/random/boot_id").map_err(|_| BackendError)?;
     let compact = raw.trim().replace('-', "");
     let mut id = [0; 16];
@@ -21,16 +25,29 @@ pub(super) fn boot_id() -> Result<[u8; 16], BackendError> {
     Ok(id)
 }
 
-pub(super) fn identity(file: &File) -> Result<(u64, u64), BackendError> {
+pub(crate) fn identity(file: &File) -> Result<(u64, u64), BackendError> {
     let meta = file.metadata().map_err(|_| BackendError)?;
     Ok((meta.dev(), meta.ino()))
 }
 
-pub(super) fn ns_identity(path: &Path) -> Result<(u64, u64), BackendError> {
+pub(crate) fn ns_identity(path: &Path) -> Result<(u64, u64), BackendError> {
     identity(&File::open(path).map_err(|_| BackendError)?)
 }
 
-pub(super) fn trusted_directory(path: &Path) -> Result<(), BackendError> {
+pub(crate) fn mapped_parent_uid() -> Result<u32, BackendError> {
+    let map = fs::read_to_string("/proc/self/uid_map").map_err(|_| BackendError)?;
+    let fields: Vec<_> = map.split_whitespace().collect();
+    if fields.len() != 3 || fields[0] != "0" || fields[2] != "1" {
+        return Err(BackendError);
+    }
+    let uid: u32 = fields[1].parse().map_err(|_| BackendError)?;
+    if uid == 0 || uid == u32::MAX {
+        return Err(BackendError);
+    }
+    Ok(uid)
+}
+
+pub(crate) fn trusted_directory(path: &Path) -> Result<(), BackendError> {
     if !path.is_absolute() || fs::canonicalize(path).map_err(|_| BackendError)? != path {
         return Err(BackendError);
     }
@@ -43,7 +60,7 @@ pub(super) fn trusted_directory(path: &Path) -> Result<(), BackendError> {
     Ok(())
 }
 
-pub(super) fn require_host_controller() -> Result<(), BackendError> {
+pub(crate) fn require_host_controller() -> Result<(), BackendError> {
     if !rustix::process::geteuid().is_root()
         || fs::read_to_string("/proc/self/uid_map")
             .map_err(|_| BackendError)?
@@ -59,13 +76,13 @@ pub(super) fn require_host_controller() -> Result<(), BackendError> {
     Ok(())
 }
 
-pub(super) struct PinnedNetwork {
-    pub(super) file: File,
+pub(crate) struct PinnedNetwork {
+    pub(crate) file: File,
     expected: (u64, u64),
 }
 
 impl PinnedNetwork {
-    pub(super) fn capture(
+    pub(crate) fn capture(
         file: File,
         expected: (u64, u64),
         forbidden: &[(u64, u64)],
@@ -79,7 +96,7 @@ impl PinnedNetwork {
         Ok(Self { file, expected })
     }
 
-    pub(super) fn verify(&self) -> Result<(), BackendError> {
+    pub(crate) fn verify(&self) -> Result<(), BackendError> {
         if identity(&self.file)? != self.expected {
             return Err(BackendError);
         }
@@ -87,31 +104,82 @@ impl PinnedNetwork {
     }
 }
 
-pub(super) struct HostScope {
+fn verify_scope_path(path: &Path, fixture: bool) -> Result<(), BackendError> {
+    if !fixture {
+        return trusted_directory(path);
+    }
+    if !path.is_absolute() || fs::canonicalize(path).map_err(|_| BackendError)? != path {
+        return Err(BackendError);
+    }
+    let meta = fs::symlink_metadata(path).map_err(|_| BackendError)?;
+    if !meta.is_dir() || meta.uid() != 0 || meta.mode() & 0o022 != 0 {
+        return Err(BackendError);
+    }
+    Ok(())
+}
+
+pub(crate) struct HostScope {
     spec: RouteSpec,
     path: PathBuf,
     directory: File,
-    anchor: PathBuf,
-    pub(super) network: PinnedNetwork,
+    anchor: AnchorLocation,
+    anchor_id: AnchorIdentity,
+    fixture: bool,
+    pub(crate) network: PinnedNetwork,
 }
 
 impl HostScope {
-    pub(super) fn capture(state: &Path, spec: RouteSpec) -> Result<Self, BackendError> {
-        require_host_controller()?;
+    pub(crate) fn capture_at(
+        state: &Path,
+        cgroup_parent: &Path,
+        spec: RouteSpec,
+        record: ProvisionRecord,
+        fixture: bool,
+    ) -> Result<Self, BackendError> {
+        if fixture {
+            crate::actions::native_fixture_launcher::check_fixture_context()?;
+            private_directory(state)?;
+            if cgroup_parent
+                != super::provisioned_namespace::ProvisionedNamespace::fixture_parent()?
+                || spec.owner.peer.uid != mapped_parent_uid()?
+            {
+                return Err(BackendError);
+            }
+        } else {
+            require_host_controller()?;
+            trusted_directory(state)?;
+            let expected_parent = Path::new("/sys/fs/cgroup/roxiproxy.slice");
+            if cgroup_parent != expected_parent {
+                return Err(BackendError);
+            }
+            trusted_directory(cgroup_parent)?;
+        }
         if boot_id()? != spec.owner.boot_id
+            || record.boot_id != spec.owner.boot_id
+            || record.key != spec.key
             || spec.owner.peer.uid == 0
+            || spec.owner.peer.uid == u32::MAX
             || spec.key.slot == 0
             || spec.key.generation == 0
+            || !matches!(
+                record.phase,
+                ProvisionPhase::RouteAssociated | ProvisionPhase::Releasing
+            )
+            || record.associated_route_spec() != Some(spec)
+            || record.scope != Some((spec.owner.scope_device, spec.owner.scope_inode))
+            || record.network != Some((spec.owner.net_device, spec.owner.net_inode))
         {
             return Err(BackendError);
         }
-        // The future privileged provisioner must create these exact root-only
-        // anchors before route admission. Never search arbitrary user cgroups.
-        let path = PathBuf::from("/sys/fs/cgroup/roxiproxy.slice").join(format!(
+        let anchor_id = record.anchor.ok_or(BackendError)?;
+        if anchor_id.mount.is_none() {
+            return Err(BackendError);
+        }
+        let path = cgroup_parent.join(format!(
             "roxiproxy-{}-{}.scope",
             spec.key.slot, spec.key.generation
         ));
-        trusted_directory(&path)?;
+        verify_scope_path(&path, fixture)?;
         let directory = File::open(&path).map_err(|_| BackendError)?;
         if rustix::fs::fstatfs(&directory)
             .map_err(|_| BackendError)?
@@ -121,56 +189,42 @@ impl HostScope {
         {
             return Err(BackendError);
         }
-        let anchors = state.join("netns");
-        trusted_directory(&anchors)?;
-        let meta = fs::symlink_metadata(&anchors).map_err(|_| BackendError)?;
-        if meta.mode() & 0o7777 != 0o700 {
-            return Err(BackendError);
-        }
-        let anchor = anchors.join(spec.ownership_marker());
-        if fs::canonicalize(&anchor).map_err(|_| BackendError)? != anchor {
-            return Err(BackendError);
-        }
-        let anchor_meta = fs::symlink_metadata(&anchor).map_err(|_| BackendError)?;
-        if !anchor_meta.is_file() || anchor_meta.uid() != 0 {
-            return Err(BackendError);
-        }
-        let network = PinnedNetwork::capture(
-            File::open(&anchor).map_err(|_| BackendError)?,
-            (spec.owner.net_device, spec.owner.net_inode),
-            &[
-                ns_identity(Path::new("/proc/self/ns/net"))?,
-                ns_identity(Path::new("/proc/1/ns/net"))?,
-            ],
-        )?;
+        let anchor = AnchorLocation::new(state, record, fixture)?;
+        let network = anchor.open(anchor_id, (spec.owner.net_device, spec.owner.net_inode))?;
         let result = Self {
             spec,
             path,
             directory,
             anchor,
+            anchor_id,
+            fixture,
             network,
         };
         result.verify()?;
         Ok(result)
     }
 
-    pub(super) fn verify(&self) -> Result<(), BackendError> {
-        trusted_directory(&self.path)?;
-        trusted_directory(self.anchor.parent().ok_or(BackendError)?)?;
+    pub(crate) fn verify(&self) -> Result<(), BackendError> {
+        if self.fixture {
+            crate::actions::native_fixture_launcher::check_fixture_context()?;
+        }
+        verify_scope_path(&self.path, self.fixture)?;
         self.network.verify()?;
         let scope = (self.spec.owner.scope_device, self.spec.owner.scope_inode);
         if boot_id()? != self.spec.owner.boot_id
             || identity(&self.directory)? != scope
             || ns_identity(&self.path)? != scope
-            || fs::canonicalize(&self.anchor).map_err(|_| BackendError)? != self.anchor
-            || ns_identity(&self.anchor)? != (self.spec.owner.net_device, self.spec.owner.net_inode)
         {
             return Err(BackendError);
         }
+        self.anchor.open(
+            self.anchor_id,
+            (self.spec.owner.net_device, self.spec.owner.net_inode),
+        )?;
         // A live original PID must still match its independently observed
         // process generation, credentials, membership and both namespaces.
         // An exited/reused PID is never used as a namespace entry target.
-        verify_original_process(&self.spec, &self.path)?;
+        verify_original_process(&self.spec, &self.path, self.fixture)?;
         Ok(())
     }
 }
@@ -187,7 +241,17 @@ fn process_start(raw: &str) -> Result<(u64, bool), BackendError> {
     Ok((ticks, state == "Z" || state == "X"))
 }
 
-fn verify_original_process(spec: &RouteSpec, scope: &Path) -> Result<(), BackendError> {
+pub(crate) fn verify_original_process(
+    spec: &RouteSpec,
+    scope: &Path,
+    fixture: bool,
+) -> Result<(), BackendError> {
+    if fixture {
+        crate::actions::native_fixture_launcher::check_fixture_context()?;
+        if spec.owner.peer.uid != mapped_parent_uid()? {
+            return Err(BackendError);
+        }
+    }
     let proc = PathBuf::from(format!("/proc/{}", spec.owner.peer.pid));
     let stat = proc.join("stat");
     let raw = match fs::read_to_string(&stat) {
@@ -202,7 +266,11 @@ fn verify_original_process(spec: &RouteSpec, scope: &Path) -> Result<(), Backend
         return Ok(());
     }
     let status = fs::read_to_string(proc.join("status")).map_err(|_| BackendError)?;
-    let uid = spec.owner.peer.uid.to_string();
+    let expected_uid = if fixture {
+        "0".to_owned()
+    } else {
+        spec.owner.peer.uid.to_string()
+    };
     let uids: Vec<_> = status
         .lines()
         .find_map(|line| line.strip_prefix("Uid:"))
@@ -213,7 +281,7 @@ fn verify_original_process(spec: &RouteSpec, scope: &Path) -> Result<(), Backend
     let expected = scope
         .strip_prefix("/sys/fs/cgroup")
         .map_err(|_| BackendError)?;
-    if uids != [uid.as_str(); 4]
+    if uids != [expected_uid.as_str(); 4]
         || membership.trim() != format!("0::/{}", expected.display())
         || ns_identity(&proc.join("ns/net"))? != (spec.owner.net_device, spec.owner.net_inode)
         || ns_identity(&proc.join("ns/user"))? != (spec.owner.user_device, spec.owner.user_inode)
@@ -277,15 +345,15 @@ mod tests {
                 profile: 1,
             },
         };
-        assert!(verify_original_process(&spec, &path).is_ok());
+        assert!(verify_original_process(&spec, &path, false).is_ok());
         spec.owner.peer.uid ^= 1;
-        assert!(verify_original_process(&spec, &path).is_err());
+        assert!(verify_original_process(&spec, &path, false).is_err());
         spec.owner.peer.uid = uid;
-        assert!(verify_original_process(&spec, &path.join("wrong")).is_err());
+        assert!(verify_original_process(&spec, &path.join("wrong"), false).is_err());
         spec.owner.net_inode ^= 1;
-        assert!(verify_original_process(&spec, &path).is_err());
+        assert!(verify_original_process(&spec, &path, false).is_err());
         spec.owner.net_inode = net_inode;
         spec.owner.user_inode ^= 1;
-        assert!(verify_original_process(&spec, &path).is_err());
+        assert!(verify_original_process(&spec, &path, false).is_err());
     }
 }

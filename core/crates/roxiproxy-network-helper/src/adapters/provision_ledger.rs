@@ -17,7 +17,7 @@ use std::{
 const LIMIT: u64 = 4096;
 const MAX_RECORDS: usize = 4096;
 
-pub(super) fn private_directory(path: &Path) -> Result<(), BackendError> {
+pub(crate) fn private_directory(path: &Path) -> Result<(), BackendError> {
     let m = fs::symlink_metadata(path).map_err(|_| BackendError)?;
     if !path.is_absolute()
         || !m.is_dir()
@@ -69,6 +69,7 @@ fn valid(record: &ProvisionRecord) -> bool {
     let network = record.network.is_some();
     let anchored = record.anchor.is_some();
     let mounted = record.anchor.is_some_and(|a| a.mount.is_some());
+    let associated = record.route_association.is_some();
     record.anchor.is_none_or(|a| {
         a.directory.1 != 0
             && a.placeholder.1 != 0
@@ -77,6 +78,21 @@ fn valid(record: &ProvisionRecord) -> bool {
             && a.mount.is_none_or(|id| id != 0 && id != a.parent_mount)
             && scope
             && network
+    }) && record.route_association.is_none_or(|assoc| {
+        record.scope == Some((assoc.owner.scope_device, assoc.owner.scope_inode))
+            && record.network == Some((assoc.owner.net_device, assoc.owner.net_inode))
+            && assoc.owner.boot_id == record.boot_id
+            && mounted
+            && assoc.owner.peer.uid != 0
+            && assoc.owner.peer.uid != u32::MAX
+            && assoc.owner.peer.pid != 0
+            && assoc.owner.start_ticks != 0
+            && assoc.owner.scope_inode != 0
+            && assoc.owner.net_inode != 0
+            && assoc.owner.user_inode != 0
+            && assoc.revisions.application != 0
+            && assoc.revisions.profile != 0
+            && assoc.revisions.group != Some(0)
     }) && record.version == 1
         && record.boot_id != [0; 16]
         && record.key.slot != 0
@@ -84,15 +100,20 @@ fn valid(record: &ProvisionRecord) -> bool {
         && !record.scope.is_some_and(|(_, i)| i == 0)
         && !record.network.is_some_and(|(_, i)| i == 0)
         && match record.phase {
-            ProvisionPhase::Preparing => !scope && !network && !anchored,
-            ProvisionPhase::ScopeCreated => scope && !network && !anchored,
-            ProvisionPhase::NamespaceCreated => scope && network && !anchored,
-            ProvisionPhase::AnchorPrepared => scope && network && anchored && !mounted,
-            ProvisionPhase::AnchorMounted => scope && network && mounted,
+            ProvisionPhase::Preparing => !scope && !network && !anchored && !associated,
+            ProvisionPhase::ScopeCreated => scope && !network && !anchored && !associated,
+            ProvisionPhase::NamespaceCreated => scope && network && !anchored && !associated,
+            ProvisionPhase::AnchorPrepared => {
+                scope && network && anchored && !mounted && !associated
+            }
+            ProvisionPhase::AnchorMounted => scope && network && mounted && !associated,
             ProvisionPhase::Quarantined
             | ProvisionPhase::BridgeStarting
             | ProvisionPhase::BridgeReady
-            | ProvisionPhase::BridgeRevoking => scope && network && (!anchored || mounted),
+            | ProvisionPhase::BridgeRevoking => {
+                scope && network && (!anchored || mounted) && !associated
+            }
+            ProvisionPhase::RouteAssociated => scope && network && mounted && associated,
             ProvisionPhase::Releasing | ProvisionPhase::Released => scope,
             ProvisionPhase::PriorBootRetired => scope || !network,
         }
@@ -164,7 +185,22 @@ impl ProvisionLedger {
         }
         Ok(())
     }
-    pub(super) fn records(&self) -> Result<Vec<ProvisionRecord>, BackendError> {
+    #[cfg(test)]
+    pub(crate) fn seed_record_for_tests(
+        &self,
+        record: ProvisionRecord,
+    ) -> Result<(), BackendError> {
+        self.verify()?;
+        if !valid(&record) {
+            return Err(BackendError);
+        }
+        let path = self.directory.join(record_name(record.key));
+        fs::write(&path, encode(record)?).map_err(|_| BackendError)?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).map_err(|_| BackendError)?;
+        Ok(())
+    }
+
+    pub(crate) fn records(&self) -> Result<Vec<ProvisionRecord>, BackendError> {
         self.verify()?;
         let mut records = Vec::new();
         for entry in fs::read_dir(&self.directory).map_err(|_| BackendError)? {
@@ -175,6 +211,9 @@ impl ProvisionLedger {
             records.push(read_record(&path)?);
         }
         Ok(records)
+    }
+    pub(crate) fn find(&self, key: RouteKey) -> Result<Option<ProvisionRecord>, BackendError> {
+        Ok(self.records()?.into_iter().find(|r| r.key == key))
     }
     /// An incomplete reservation is never silently discarded, even when
     /// the namespace keeper no longer exists. No readiness on ambiguity.
@@ -201,7 +240,7 @@ impl ProvisionLedger {
         }
         Ok(())
     }
-    pub(super) fn reserve(&self, key: RouteKey) -> Result<ProvisionRecord, BackendError> {
+    pub(crate) fn reserve(&self, key: RouteKey) -> Result<ProvisionRecord, BackendError> {
         validate_key(key)?;
         let records = self.records()?;
         if records.len() >= MAX_RECORDS
@@ -219,6 +258,7 @@ impl ProvisionLedger {
             scope: None,
             network: None,
             anchor: None,
+            route_association: None,
         };
         let path = self.directory.join(record_name(key));
         let mut file = std::fs::OpenOptions::new()
@@ -232,7 +272,7 @@ impl ProvisionLedger {
         self.lock.sync_all().map_err(|_| BackendError)?;
         Ok(record)
     }
-    pub(super) fn advance(
+    pub(crate) fn advance(
         &self,
         previous: ProvisionRecord,
         next: ProvisionRecord,
@@ -266,6 +306,7 @@ impl ProvisionLedger {
                     | (ProvisionPhase::Quarantined, ProvisionPhase::BridgeStarting)
                     | (ProvisionPhase::BridgeStarting, ProvisionPhase::BridgeReady)
                     | (ProvisionPhase::BridgeReady, ProvisionPhase::BridgeRevoking)
+                    | (ProvisionPhase::Quarantined, ProvisionPhase::RouteAssociated)
                     | (
                         ProvisionPhase::ScopeCreated
                             | ProvisionPhase::NamespaceCreated
@@ -274,7 +315,8 @@ impl ProvisionLedger {
                             | ProvisionPhase::Quarantined
                             | ProvisionPhase::BridgeStarting
                             | ProvisionPhase::BridgeReady
-                            | ProvisionPhase::BridgeRevoking,
+                            | ProvisionPhase::BridgeRevoking
+                            | ProvisionPhase::RouteAssociated,
                         ProvisionPhase::Releasing
                     )
                     | (ProvisionPhase::Releasing, ProvisionPhase::Released)
@@ -288,6 +330,7 @@ impl ProvisionLedger {
                             | ProvisionPhase::BridgeStarting
                             | ProvisionPhase::BridgeReady
                             | ProvisionPhase::BridgeRevoking
+                            | ProvisionPhase::RouteAssociated
                             | ProvisionPhase::Releasing,
                         ProvisionPhase::PriorBootRetired
                     )
@@ -310,6 +353,12 @@ impl ProvisionLedger {
                 (Some(a), Some(b)) => a != b,
                 (Some(_), None) => true,
             }
+            || match (previous.route_association, next.route_association) {
+                (None, None) => false,
+                (None, Some(_)) => next.phase != ProvisionPhase::RouteAssociated,
+                (Some(a), Some(b)) => a != b,
+                (Some(_), None) => true,
+            }
         {
             return Err(BackendError);
         }
@@ -329,6 +378,7 @@ use std::os::unix::fs::OpenOptionsExt;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::RouteAssociation;
     fn state() -> tempfile::TempDir {
         let d = tempfile::tempdir().unwrap();
         fs::set_permissions(d.path(), fs::Permissions::from_mode(0o700)).unwrap();
@@ -661,5 +711,345 @@ mod tests {
             .unwrap();
         reopened.require_clear().unwrap();
         assert!(reopened.reserve(k).is_err());
+    }
+
+    fn valid_association(record: ProvisionRecord) -> RouteAssociation {
+        use crate::models::{Owner, RevisionFence, RouteOwner};
+        let scope = record.scope.unwrap();
+        let net = record.network.unwrap();
+        RouteAssociation {
+            owner: RouteOwner {
+                peer: Owner {
+                    uid: 1000,
+                    pid: 4321,
+                },
+                start_ticks: 99,
+                scope_device: scope.0,
+                scope_inode: scope.1,
+                net_device: net.0,
+                net_inode: net.1,
+                user_device: 7,
+                user_inode: 8,
+                boot_id: record.boot_id,
+            },
+            revisions: RevisionFence {
+                application: 11,
+                group: Some(22),
+                profile: 33,
+            },
+        }
+    }
+
+    #[test]
+    fn route_association_requires_mounted_anchor_and_is_one_shot_immutable() {
+        let d = state();
+        let ledger = ProvisionLedger::open(d.path()).unwrap();
+
+        // Unanchored Quarantined cannot transition to RouteAssociated.
+        let unanchored_key = RouteKey {
+            slot: 50,
+            generation: 1,
+        };
+        let r0 = ledger.reserve(unanchored_key).unwrap();
+        let r1 = ProvisionRecord {
+            phase: ProvisionPhase::ScopeCreated,
+            scope: Some((1, 2)),
+            ..r0
+        };
+        ledger.advance(r0, r1).unwrap();
+        let r2 = ProvisionRecord {
+            phase: ProvisionPhase::NamespaceCreated,
+            network: Some((3, 4)),
+            ..r1
+        };
+        ledger.advance(r1, r2).unwrap();
+        let r3 = ProvisionRecord {
+            phase: ProvisionPhase::Quarantined,
+            ..r2
+        };
+        ledger.advance(r2, r3).unwrap();
+        let assoc_unanchored = valid_association(r3);
+        assert!(
+            ledger
+                .advance(
+                    r3,
+                    ProvisionRecord {
+                        phase: ProvisionPhase::RouteAssociated,
+                        route_association: Some(assoc_unanchored),
+                        ..r3
+                    }
+                )
+                .is_err()
+        );
+        // Clean up slot 50 so next reservation can proceed.
+        let r4 = ProvisionRecord {
+            phase: ProvisionPhase::Releasing,
+            ..r3
+        };
+        ledger.advance(r3, r4).unwrap();
+        ledger
+            .advance(
+                r4,
+                ProvisionRecord {
+                    phase: ProvisionPhase::Released,
+                    ..r4
+                },
+            )
+            .unwrap();
+
+        // Anchored flow: AnchorPrepared cannot skip directly to RouteAssociated.
+        let k = RouteKey {
+            slot: 51,
+            generation: 1,
+        };
+        let init = ledger.reserve(k).unwrap();
+        let scope = ProvisionRecord {
+            phase: ProvisionPhase::ScopeCreated,
+            scope: Some((10, 20)),
+            ..init
+        };
+        ledger.advance(init, scope).unwrap();
+        let ns = ProvisionRecord {
+            phase: ProvisionPhase::NamespaceCreated,
+            network: Some((30, 40)),
+            ..scope
+        };
+        ledger.advance(scope, ns).unwrap();
+        let a = crate::models::AnchorIdentity {
+            directory: (50, 60),
+            placeholder: (50, 61),
+            mount_namespace: (30, 62),
+            parent_mount: 63,
+            mount: None,
+        };
+        let prepared = ProvisionRecord {
+            phase: ProvisionPhase::AnchorPrepared,
+            anchor: Some(a),
+            ..ns
+        };
+        ledger.advance(ns, prepared).unwrap();
+        let assoc = valid_association(prepared);
+        assert!(
+            ledger
+                .advance(
+                    prepared,
+                    ProvisionRecord {
+                        phase: ProvisionPhase::RouteAssociated,
+                        route_association: Some(assoc),
+                        ..prepared
+                    }
+                )
+                .is_err()
+        );
+
+        let mounted = ProvisionRecord {
+            phase: ProvisionPhase::AnchorMounted,
+            anchor: Some(crate::models::AnchorIdentity {
+                mount: Some(64),
+                ..a
+            }),
+            ..prepared
+        };
+        ledger.advance(prepared, mounted).unwrap();
+        let quarantined = ProvisionRecord {
+            phase: ProvisionPhase::Quarantined,
+            ..mounted
+        };
+        ledger.advance(mounted, quarantined).unwrap();
+
+        // Reject invalid association fields.
+        let mut wrong_boot = assoc;
+        wrong_boot.owner.boot_id[0] ^= 0xff;
+        assert!(
+            ledger
+                .advance(
+                    quarantined,
+                    ProvisionRecord {
+                        phase: ProvisionPhase::RouteAssociated,
+                        route_association: Some(wrong_boot),
+                        ..quarantined
+                    }
+                )
+                .is_err()
+        );
+        let mut wrong_scope = assoc;
+        wrong_scope.owner.scope_inode += 1;
+        assert!(
+            ledger
+                .advance(
+                    quarantined,
+                    ProvisionRecord {
+                        phase: ProvisionPhase::RouteAssociated,
+                        route_association: Some(wrong_scope),
+                        ..quarantined
+                    }
+                )
+                .is_err()
+        );
+        let mut wrong_net = assoc;
+        wrong_net.owner.net_inode += 1;
+        assert!(
+            ledger
+                .advance(
+                    quarantined,
+                    ProvisionRecord {
+                        phase: ProvisionPhase::RouteAssociated,
+                        route_association: Some(wrong_net),
+                        ..quarantined
+                    }
+                )
+                .is_err()
+        );
+        let mut zero_uid = assoc;
+        zero_uid.owner.peer.uid = 0;
+        let mut max_uid = assoc;
+        max_uid.owner.peer.uid = u32::MAX;
+        let mut zero_pid = assoc;
+        zero_pid.owner.peer.pid = 0;
+        let mut zero_ticks = assoc;
+        zero_ticks.owner.start_ticks = 0;
+        let mut zero_user = assoc;
+        zero_user.owner.user_inode = 0;
+        let mut zero_app = assoc;
+        zero_app.revisions.application = 0;
+        let mut zero_profile = assoc;
+        zero_profile.revisions.profile = 0;
+        let mut zero_group = assoc;
+        zero_group.revisions.group = Some(0);
+        for invalid_assoc in [
+            zero_uid,
+            max_uid,
+            zero_pid,
+            zero_ticks,
+            zero_user,
+            zero_app,
+            zero_profile,
+            zero_group,
+        ] {
+            assert!(
+                ledger
+                    .advance(
+                        quarantined,
+                        ProvisionRecord {
+                            phase: ProvisionPhase::RouteAssociated,
+                            route_association: Some(invalid_assoc),
+                            ..quarantined
+                        }
+                    )
+                    .is_err()
+            );
+        }
+
+        // Valid transition to RouteAssociated.
+        let associated = ProvisionRecord {
+            phase: ProvisionPhase::RouteAssociated,
+            route_association: Some(assoc),
+            ..quarantined
+        };
+        ledger.advance(quarantined, associated).unwrap();
+        assert_eq!(ledger.find(k).unwrap(), Some(associated));
+        assert!(associated.associated_route_spec().is_some());
+
+        // One-shot & immutable: cannot switch to BridgeStarting, mutate, or clear.
+        assert!(
+            ledger
+                .advance(
+                    associated,
+                    ProvisionRecord {
+                        phase: ProvisionPhase::BridgeStarting,
+                        ..associated
+                    }
+                )
+                .is_err()
+        );
+        let mut mutated = assoc;
+        mutated.revisions.profile += 1;
+        let releasing = ProvisionRecord {
+            phase: ProvisionPhase::Releasing,
+            ..associated
+        };
+        assert!(
+            ledger
+                .advance(
+                    associated,
+                    ProvisionRecord {
+                        route_association: Some(mutated),
+                        ..releasing
+                    }
+                )
+                .is_err()
+        );
+        assert!(
+            ledger
+                .advance(
+                    associated,
+                    ProvisionRecord {
+                        route_association: None,
+                        ..releasing
+                    }
+                )
+                .is_err()
+        );
+        ledger.advance(associated, releasing).unwrap();
+        let released = ProvisionRecord {
+            phase: ProvisionPhase::Released,
+            ..releasing
+        };
+        assert!(
+            ledger
+                .advance(
+                    releasing,
+                    ProvisionRecord {
+                        route_association: Some(mutated),
+                        ..released
+                    }
+                )
+                .is_err()
+        );
+        assert!(
+            ledger
+                .advance(
+                    releasing,
+                    ProvisionRecord {
+                        route_association: None,
+                        ..released
+                    }
+                )
+                .is_err()
+        );
+        ledger.advance(releasing, released).unwrap();
+        ledger.require_clear().unwrap();
+        assert!(ledger.reserve(k).is_err());
+
+        // Prior-boot RouteAssociated retires cleanly while keeping high-water generation.
+        let k2 = RouteKey {
+            slot: 52,
+            generation: 7,
+        };
+        let mut old_rec = ledger.reserve(k2).unwrap();
+        old_rec.boot_id[0] ^= 0x80;
+        let old_assoc = RouteAssociation {
+            owner: crate::models::RouteOwner {
+                boot_id: old_rec.boot_id,
+                ..assoc.owner
+            },
+            revisions: assoc.revisions,
+        };
+        old_rec.phase = ProvisionPhase::RouteAssociated;
+        old_rec.scope = Some((10, 20));
+        old_rec.network = Some((30, 40));
+        old_rec.anchor = mounted.anchor;
+        old_rec.route_association = Some(old_assoc);
+        fs::write(
+            ledger.directory.join(record_name(k2)),
+            encode(old_rec).unwrap(),
+        )
+        .unwrap();
+        ledger.retire_prior_boots().unwrap();
+        ledger.require_clear().unwrap();
+        let retired = ledger.find(k2).unwrap().unwrap();
+        assert_eq!(retired.phase, ProvisionPhase::PriorBootRetired);
+        assert_eq!(retired.route_association, Some(old_assoc));
+        assert!(ledger.reserve(k2).is_err());
     }
 }

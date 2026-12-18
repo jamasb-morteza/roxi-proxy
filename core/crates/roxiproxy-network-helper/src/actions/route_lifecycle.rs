@@ -107,6 +107,10 @@ impl<B: RouteBackend> RouteLifecycle<B> {
                 Err(_) => return Err(LifecycleError::RecoveryRequired),
             }
         }
+        manager
+            .backend
+            .finish_restart_reconciliation()
+            .map_err(|_| LifecycleError::RecoveryRequired)?;
         Ok(manager)
     }
 

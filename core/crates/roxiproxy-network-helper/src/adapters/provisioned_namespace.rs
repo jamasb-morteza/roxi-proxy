@@ -2,15 +2,15 @@
 //! No application execution or provider routing is authorized by this API.
 use super::{
     host_attestation::{
-        CGROUP2_MAGIC, PinnedNetwork, identity, ns_identity, require_host_controller,
-        trusted_directory,
+        CGROUP2_MAGIC, PinnedNetwork, boot_id, identity, mapped_parent_uid, ns_identity,
+        require_host_controller, trusted_directory, verify_original_process,
     },
     namespace_anchor::AnchorLocation,
     provision_ledger::{ProvisionLedger, private_directory},
 };
 use crate::{
     contracts::BackendError,
-    models::{ProvisionPhase, ProvisionRecord, RouteKey},
+    models::{ProvisionPhase, ProvisionRecord, RouteAssociation, RouteKey, RouteSpec},
 };
 use ring::digest::{SHA256, digest};
 use std::{
@@ -34,6 +34,8 @@ impl Drop for Keeper {
 /// leaves incomplete durable state for reconciliation. Only release() retires
 /// the reservation, and only after verifying the exact cgroup is empty.
 pub struct ProvisionedNamespace {
+    state: PathBuf,
+    fixture: bool,
     ledger: ProvisionLedger,
     record: ProvisionRecord,
     scope_path: PathBuf,
@@ -44,10 +46,10 @@ pub struct ProvisionedNamespace {
     anchor: Option<AnchorLocation>,
 }
 
-fn scope_path(parent: &Path, key: RouteKey) -> PathBuf {
+pub(crate) fn scope_path(parent: &Path, key: RouteKey) -> PathBuf {
     parent.join(format!("roxiproxy-{}-{}.scope", key.slot, key.generation))
 }
-fn cgroup_identity(file: &File) -> Result<(u64, u64), BackendError> {
+pub(crate) fn cgroup_identity(file: &File) -> Result<(u64, u64), BackendError> {
     if rustix::fs::fstatfs(file).map_err(|_| BackendError)?.f_type as u64 != CGROUP2_MAGIC {
         return Err(BackendError);
     }
@@ -57,7 +59,7 @@ fn cgroup_identity(file: &File) -> Result<(u64, u64), BackendError> {
     }
     identity(file)
 }
-fn scope_empty(path: &Path) -> Result<bool, BackendError> {
+pub(crate) fn scope_empty(path: &Path) -> Result<bool, BackendError> {
     let events = fs::read_to_string(path.join("cgroup.events")).map_err(|_| BackendError)?;
     let fields: Vec<_> = events
         .lines()
@@ -69,7 +71,11 @@ fn scope_empty(path: &Path) -> Result<bool, BackendError> {
         _ => Err(BackendError),
     }
 }
-fn check_scope(path: &Path, file: &File, expected: (u64, u64)) -> Result<(), BackendError> {
+pub(crate) fn check_scope(
+    path: &Path,
+    file: &File,
+    expected: (u64, u64),
+) -> Result<(), BackendError> {
     if fs::canonicalize(path).map_err(|_| BackendError)? != path
         || cgroup_identity(file)? != expected
         || cgroup_identity(&File::open(path).map_err(|_| BackendError)?)? != expected
@@ -78,7 +84,7 @@ fn check_scope(path: &Path, file: &File, expected: (u64, u64)) -> Result<(), Bac
     }
     Ok(())
 }
-fn marker(record: ProvisionRecord) -> String {
+pub(crate) fn provision_marker(record: ProvisionRecord) -> String {
     let input = format!(
         "roxiproxy-provision-v1:{}:{}:{}:{:?}:{:?}",
         record.key.slot,
@@ -117,7 +123,15 @@ impl ProvisionedNamespace {
         Self::recover_in(state, &Self::fixture_parent()?, key)
     }
 
-    fn fixture_parent() -> Result<PathBuf, BackendError> {
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn provision_anchored_fixture(
+        state: &Path,
+        key: RouteKey,
+    ) -> Result<Self, BackendError> {
+        Self::provision_in_mode(state, &Self::fixture_parent()?, key, None, Some(true))
+    }
+
+    pub(crate) fn fixture_parent() -> Result<PathBuf, BackendError> {
         crate::actions::native_fixture_launcher::check_fixture_context()?;
         let raw = fs::read_to_string("/proc/self/cgroup").map_err(|_| BackendError)?;
         let parent = PathBuf::from("/sys/fs/cgroup")
@@ -388,7 +402,7 @@ impl ProvisionedNamespace {
         {
             return Err(BackendError);
         }
-        let marker = marker(record);
+        let marker = provision_marker(record);
         network.quarantine(&marker)?;
         let mut record = record;
         let anchor = if let Some(fixture) = anchored {
@@ -423,6 +437,8 @@ impl ProvisionedNamespace {
         };
         ledger.advance(record, updated)?;
         Ok(Self {
+            state: state.to_path_buf(),
+            fixture: anchored != Some(false),
             ledger,
             record: updated,
             scope_path,
@@ -432,6 +448,72 @@ impl ProvisionedNamespace {
             marker,
             anchor,
         })
+    }
+
+    /// Bind an already anchored, quarantined scope to one exact `RouteSpec`.
+    /// This records one-shot attested association only; no IP route or host
+    /// link is installed and no application executable is authorized.
+    pub fn associate_route(
+        &mut self,
+        spec: RouteSpec,
+        allowed_uid: u32,
+    ) -> Result<(), BackendError> {
+        if self.record.phase != ProvisionPhase::Quarantined
+            || self.record.route_association.is_some()
+        {
+            return Err(BackendError);
+        }
+        let anchor = self.anchor.as_ref().ok_or(BackendError)?;
+        let anchor_id = self.record.anchor.ok_or(BackendError)?;
+        if anchor_id.mount.is_none()
+            || allowed_uid == 0
+            || allowed_uid == u32::MAX
+            || spec.owner.peer.uid != allowed_uid
+        {
+            return Err(BackendError);
+        }
+        if self.fixture {
+            crate::actions::native_fixture_launcher::check_fixture_context()?;
+            private_directory(&self.state)?;
+            if allowed_uid != mapped_parent_uid()? {
+                return Err(BackendError);
+            }
+        } else {
+            require_host_controller()?;
+            trusted_directory(&self.state)?;
+        }
+        let scope_id = self.record.scope.ok_or(BackendError)?;
+        let net_id = self.record.network.ok_or(BackendError)?;
+        if spec.key != self.record.key
+            || spec.owner.boot_id != self.record.boot_id
+            || spec.owner.boot_id != boot_id()?
+            || (spec.owner.scope_device, spec.owner.scope_inode) != scope_id
+            || (spec.owner.net_device, spec.owner.net_inode) != net_id
+            || spec.owner.peer.pid == 0
+            || spec.owner.start_ticks == 0
+            || spec.owner.user_inode == 0
+            || spec.revisions.application == 0
+            || spec.revisions.profile == 0
+            || spec.revisions.group == Some(0)
+        {
+            return Err(BackendError);
+        }
+        check_scope(&self.scope_path, &self.scope, scope_id)?;
+        self.network.verify()?;
+        anchor.open(anchor_id, net_id)?;
+        self.network.quarantine(&self.marker)?;
+        verify_original_process(&spec, &self.scope_path, self.fixture)?;
+        let next = ProvisionRecord {
+            phase: ProvisionPhase::RouteAssociated,
+            route_association: Some(RouteAssociation {
+                owner: spec.owner,
+                revisions: spec.revisions,
+            }),
+            ..self.record
+        };
+        self.ledger.advance(self.record, next)?;
+        self.record = next;
+        Ok(())
     }
 
     /// Recover a known empty scope created by this inert provisioner. No
@@ -451,6 +533,9 @@ impl ProvisionedNamespace {
             .into_iter()
             .find(|r| r.key == key)
             .ok_or(BackendError)?;
+        if record.route_association.is_some() {
+            return Err(BackendError);
+        }
         if record.phase == ProvisionPhase::Released
             && record.boot_id == super::host_attestation::boot_id()?
         {
@@ -518,7 +603,7 @@ impl ProvisionedNamespace {
             anchor.remove(
                 record.anchor.ok_or(BackendError)?,
                 record.network.ok_or(BackendError)?,
-                &marker(record),
+                &provision_marker(record),
             )?;
         }
         if let Some(scope) = scope.as_ref() {
@@ -541,8 +626,27 @@ impl ProvisionedNamespace {
         self.record
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn scope_path_ref(&self) -> &Path {
+        &self.scope_path
+    }
+
     /// Explicit teardown, not a best-effort deletion on Drop.
     pub fn release(mut self) -> Result<(), BackendError> {
+        let _journal = if self.record.route_association.is_some() {
+            let journal =
+                crate::actions::OwnershipJournal::open(&self.state).map_err(|_| BackendError)?;
+            if journal.has_slot_entry(self.record.key.slot)
+                || journal
+                    .slot_generation(self.record.key.slot)
+                    .is_some_and(|high| high > self.record.key.generation)
+            {
+                return Err(BackendError);
+            }
+            Some(journal)
+        } else {
+            None
+        };
         let id = self.record.scope.ok_or(BackendError)?;
         check_scope(&self.scope_path, &self.scope, id)?;
         self.network.quarantine(&self.marker)?;
@@ -766,7 +870,7 @@ mod tests {
         let anchor = AnchorLocation::new(state.path(), rec, true).unwrap();
         let a = rec.anchor.unwrap();
         let net = anchor.open(a, rec.network.unwrap()).unwrap();
-        net.quarantine(&marker(rec)).unwrap();
+        net.quarantine(&provision_marker(rec)).unwrap();
         // A changed unique mount ID cannot authorize opening or removal.
         let wrong = crate::models::AnchorIdentity {
             mount: Some(a.mount.unwrap() + 1),
@@ -778,14 +882,14 @@ mod tests {
         let uncertain = crate::models::AnchorIdentity { mount: None, ..a };
         assert!(
             anchor
-                .remove(uncertain, rec.network.unwrap(), &marker(rec))
+                .remove(uncertain, rec.network.unwrap(), &provision_marker(rec))
                 .is_err()
         );
         anchor.open(a, rec.network.unwrap()).unwrap();
 
         assert!(
             anchor
-                .remove(wrong, rec.network.unwrap(), &marker(rec))
+                .remove(wrong, rec.network.unwrap(), &provision_marker(rec))
                 .is_err()
         );
         // A live unrelated member prevents any cleanup.

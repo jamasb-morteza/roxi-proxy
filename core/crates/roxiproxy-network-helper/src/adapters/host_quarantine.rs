@@ -10,7 +10,7 @@ use std::{
 };
 
 impl PinnedNetwork {
-    pub(super) fn command(
+    pub(crate) fn command(
         &self,
         program: &str,
         args: &[&str],
@@ -64,7 +64,7 @@ impl PinnedNetwork {
         Ok(output)
     }
 
-    pub(super) fn nft_json(&self, args: &[&str]) -> Result<Value, BackendError> {
+    pub(crate) fn nft_json(&self, args: &[&str]) -> Result<Value, BackendError> {
         let mut full = vec!["-j"];
         full.extend_from_slice(args);
         let out = self.command("/usr/bin/nft", &full, None)?;
@@ -74,7 +74,7 @@ impl PinnedNetwork {
         serde_json::from_slice(&out.stdout).map_err(|_| BackendError)
     }
 
-    pub(super) fn quarantine(&self, marker: &str) -> Result<(), BackendError> {
+    pub(crate) fn quarantine(&self, marker: &str) -> Result<(), BackendError> {
         let suffix = marker.strip_prefix("rp1-").ok_or(BackendError)?;
         if suffix.len() != 32
             || !suffix

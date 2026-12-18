@@ -1,3 +1,5 @@
+mod combined_recovery;
+pub use combined_recovery::{recover_associated_scope, recover_associated_scope_fixture};
 mod dispatch;
 pub use dispatch::dispatch;
 mod ownership_journal;

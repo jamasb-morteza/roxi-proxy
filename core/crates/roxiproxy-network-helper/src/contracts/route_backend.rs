@@ -28,4 +28,7 @@ pub trait RouteBackend {
     ) -> Result<RecoveryOutcome, BackendError> {
         Err(BackendError)
     }
+    fn finish_restart_reconciliation(&mut self) -> Result<(), BackendError> {
+        Ok(())
+    }
 }

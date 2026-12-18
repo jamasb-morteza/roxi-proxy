@@ -121,7 +121,7 @@ fn placeholder(file: &File) -> Result<(), BackendError> {
     Ok(())
 }
 
-pub(super) struct AnchorLocation {
+pub(crate) struct AnchorLocation {
     state: PathBuf,
     directory: PathBuf,
     file: PathBuf,
@@ -136,7 +136,7 @@ impl AnchorLocation {
             record.key.generation
         ))
     }
-    pub(super) fn require_absent(
+    pub(crate) fn require_absent(
         state: &Path,
         record: ProvisionRecord,
     ) -> Result<(), BackendError> {
@@ -151,7 +151,7 @@ impl AnchorLocation {
             _ => Err(BackendError),
         }
     }
-    pub(super) fn preflight(state: &Path, fixture: bool) -> Result<(), BackendError> {
+    pub(crate) fn preflight(state: &Path, fixture: bool) -> Result<(), BackendError> {
         check_context(state, fixture)?;
         let directory = state.join("provisioned-netns");
         match fs::symlink_metadata(&directory) {
@@ -171,7 +171,7 @@ impl AnchorLocation {
         Ok(())
     }
 
-    pub(super) fn new(
+    pub(crate) fn new(
         state: &Path,
         record: ProvisionRecord,
         fixture: bool,
@@ -207,7 +207,7 @@ impl AnchorLocation {
         }
         Ok(f)
     }
-    pub(super) fn prepare(&self) -> Result<AnchorIdentity, BackendError> {
+    pub(crate) fn prepare(&self) -> Result<AnchorIdentity, BackendError> {
         check_context(&self.state, self.fixture)?;
         match fs::create_dir(&self.directory) {
             Ok(()) => {
@@ -251,7 +251,7 @@ impl AnchorLocation {
         }
         Ok(f)
     }
-    pub(super) fn attach(
+    pub(crate) fn attach(
         &self,
         a: AnchorIdentity,
         network: &PinnedNetwork,
@@ -278,7 +278,7 @@ impl AnchorLocation {
         self.open(next, expected)?;
         Ok(next)
     }
-    pub(super) fn open(
+    pub(crate) fn open(
         &self,
         a: AnchorIdentity,
         expected: (u64, u64),
@@ -289,11 +289,15 @@ impl AnchorLocation {
         if a.mount != Some(id) || id == a.parent_mount {
             return Err(BackendError);
         }
-        PinnedNetwork::capture(f, expected, &[ns_identity(Path::new("/proc/self/ns/net"))?])
+        let mut forbidden = vec![ns_identity(Path::new("/proc/self/ns/net"))?];
+        if !self.fixture {
+            forbidden.push(ns_identity(Path::new("/proc/1/ns/net"))?);
+        }
+        PinnedNetwork::capture(f, expected, &forbidden)
     }
     // Called only after a durable Releasing checkpoint and proof of an
     // empty owned scope. A pre-checkpoint ambiguous mount is never adopted.
-    pub(super) fn remove(
+    pub(crate) fn remove(
         &self,
         a: AnchorIdentity,
         expected: (u64, u64),

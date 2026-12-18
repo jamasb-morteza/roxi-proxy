@@ -75,10 +75,10 @@ by the per-user installer.
 
 ## Remaining P0 work
 
-- Provision root-owned, per-generation cgroups and nsfs anchors transactionally,
-  recording their identity before admitting a route. RP-06B.06B adds
-  an inert provisioner and separate ledger; the durable bind-mounted
-  namespace anchor and reviewed application/relay integration are open.
+- `RP-06B.06B.03B` binds the durable boot/generation `nsfs` anchor
+  (`ProvisionRecord::RouteAssociated`) to `HostScope` and `OwnershipJournal`
+  with combined fail-closed recovery; trusted root packaging and a reviewed
+  non-propagating host state mount remain open.
 - Implement selected-provider route install, activation, exact withdrawal
   and release in the owned namespace. Add boot-local route identity and
   recovery of all owned kernel resources; do not delete resources merely
@@ -257,3 +257,18 @@ See NATIVE_NAMESPACE_ANCHORS.md for the precise lifecycle, fail-closed
 crash gaps, kernel and mount prerequisites and remaining production gates.
 The previous descriptor-only bridge fixture remains unchanged. No
 privileged service mutation or selected-provider route admission exists.
+
+## RP-06B.06B.03B — Attested route-spec association and combined recovery
+
+`ProvisionedNamespace::associate_route` records a one-shot immutable
+`RouteAssociation` (`ProvisionPhase::RouteAssociated`) bound to an already
+mounted `AnchorLocation`. `HostScope::capture_at` requires that attested
+provision record and anchored namespace, while `HostRecoveryBackend` keeps all
+route mutations disabled and verifies `ProvisionLedger::require_clear()` after
+`OwnershipJournal` reconciliation (`finish_restart_reconciliation`).
+`actions::combined_recovery` (`recover_associated_scope` /
+`recover_associated_scope_fixture`) enforces strict `ProvisionLedger` ->
+`OwnershipJournal` locking, refuses unresolved same-boot route entries or
+populated scopes, and cleanly releases empty or `Pending/Admission`-only
+associated scopes while retaining generation high-water marks. See
+NATIVE_NAMESPACE_ANCHORS.md for exact verification results and remaining gates.

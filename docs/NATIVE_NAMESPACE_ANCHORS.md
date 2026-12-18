@@ -87,3 +87,27 @@ crash-window acceptance and app traffic egress proof remain open.
 No host network, mount propagation, application launcher, proxy engine
 or installed service changes were made. The test runs entirely in a
 private mapped namespace.
+
+## RP-06B.06B.03B — Route-spec association and combined recovery
+
+Date: 2026-12-18. Status: isolated kernel acceptance PASS; production route activation remains gated.
+
+### Implementation
+
+- `ProvisionPhase::RouteAssociated` and optional `RouteAssociation { owner, revisions }` bind an anchored, quarantined `ProvisionRecord` to one exact `RouteSpec` via `ProvisionedNamespace::associate_route(spec, allowed_uid)`. Serializing `route_association` with `skip_serializing_if = "Option::is_none"` keeps legacy and `RP-06B.06B.03A` checksums byte-for-byte compatible.
+- `associate_route` requires `ProvisionPhase::Quarantined` with a mounted `AnchorLocation` (`STATX_MNT_ID_UNIQUE` present), validates `allowed_uid` and exact boot/scope/net/revision fields, re-checks the cgroup v2 scope, anchor mount, deny-only guard, and `verify_original_process`, and persists one-shot immutable association. Unassociated recovery (`ProvisionedNamespace::recover_abandoned` / `recover_in`) refuses `RouteAssociated` records, and `ProvisionedNamespace::release` enforces lock-ordered `OwnershipJournal` clearance when `route_association` is present.
+- `HostScope::capture_at` unifies `HostScope` with attested `ProvisionRecord` + `AnchorLocation` verification (unique mount ID, non-propagating mount, cgroup v2 scope identity, `nsfs` dev/ino, and live process attestation). `AnchorLocation::open` additionally forbids `/proc/1/ns/net` in non-fixture host mode.
+- `HostRecoveryBackend` keeps all route mutations disabled and implements `RouteBackend::finish_restart_reconciliation()` so `RouteLifecycle::open` enforces `ProvisionLedger::require_clear()` after reconciling `OwnershipJournal`. Matched prior-boot `RouteAssociated` + `OwnershipJournal` entries retire without kernel mutation while preserving generation high-water marks; mismatched same-boot or colliding prior-boot records fail closed without touching the kernel; matched same-boot crashes verify/re-establish both deny-only guards (`provision_marker` and `spec.ownership_marker()`) and retain `RecoveryRequired`.
+- `actions::combined_recovery` (`recover_associated_scope` and `recover_associated_scope_fixture`) + `dto::{CombinedRecoveryRequest, CombinedRecoveryStatus}` lock `ProvisionLedger` before `OwnershipJournal`, refuse unresolved same-boot `OwnershipJournal` entries or populated scopes, release empty associated or `Pending/Admission`-only scopes, and preserve `OwnershipJournal` high-water generations.
+
+### Actual acceptance and regression results
+
+- `cd core && cargo fmt --all -- --check`: passed.
+- `cd core && cargo clippy --workspace --all-targets --offline --locked -- -D warnings`: passed.
+- `cd core && cargo test --workspace --offline --locked`: `354 passed; 0 failed; 19 ignored`.
+- `./scripts/qa_native_namespace_anchor.sh`: `1 passed; 0 failed` (`RP-06B.06B.03A` regression).
+- `./scripts/qa_native_combined_recovery.sh`: `1 passed; 0 failed` (`actions::combined_recovery::tests::actual_combined_route_association_sigkill_and_recovery`), exercising real controller SIGKILL with an active route, dual-table dual-stack drop quarantine, forged-entry zero-kernel-mutation isolation, live unrelated member refusal, `Pending/Admission` combined empty-scope release, and prior-boot retirement.
+
+### Remaining production gates
+
+Production route mutation remains disabled (`HostRecoveryBackend` rejects `block`/`install`/`activate`/`remove_route`/`release_block_if_empty`). Trusted root packaging and a dedicated non-propagating host state mount, reviewed-executable launch confinement, selected-provider IP route activation/withdrawal/reconciliation, and real root/systemd restart/SIGKILL acceptance remain open.

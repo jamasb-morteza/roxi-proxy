@@ -1,4 +1,4 @@
-use super::RouteKey;
+use super::{RevisionFence, RouteKey, RouteOwner, RouteSpec};
 use serde::{Deserialize, Serialize};
 
 /// Provisioning is distinct from route admission: a private empty kernel
@@ -15,6 +15,7 @@ pub enum ProvisionPhase {
     BridgeStarting,
     BridgeReady,
     BridgeRevoking,
+    RouteAssociated,
     Releasing,
     Released,
     PriorBootRetired,
@@ -32,6 +33,13 @@ pub struct AnchorIdentity {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct RouteAssociation {
+    pub owner: RouteOwner,
+    pub revisions: RevisionFence,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ProvisionRecord {
     pub version: u16,
     pub key: RouteKey,
@@ -41,4 +49,17 @@ pub struct ProvisionRecord {
     pub network: Option<(u64, u64)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anchor: Option<AnchorIdentity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route_association: Option<RouteAssociation>,
+}
+
+impl ProvisionRecord {
+    pub fn associated_route_spec(&self) -> Option<RouteSpec> {
+        let association = self.route_association?;
+        Some(RouteSpec {
+            key: self.key,
+            owner: association.owner,
+            revisions: association.revisions,
+        })
+    }
 }

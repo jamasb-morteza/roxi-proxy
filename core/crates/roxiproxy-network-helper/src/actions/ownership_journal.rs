@@ -223,6 +223,12 @@ impl OwnershipJournal {
     pub(super) fn payload(&self) -> &JournalPayload {
         &self.payload
     }
+    pub(crate) fn has_slot_entry(&self, slot: u64) -> bool {
+        self.payload.entries.contains_key(&slot)
+    }
+    pub(crate) fn slot_generation(&self, slot: u64) -> Option<u64> {
+        self.payload.generations.get(&slot).copied()
+    }
     pub(super) fn is_poisoned(&self) -> bool {
         self.poisoned
     }
