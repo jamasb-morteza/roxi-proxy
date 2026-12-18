@@ -27,6 +27,30 @@ pub async fn network_helper_status(
     .await
 }
 
+async fn connect_verified_helper_peer(
+    path: &Path,
+    expected_uid: u32,
+    expected_pid: Option<u32>,
+) -> Result<UnixStream, IpcError> {
+    if expected_pid == Some(0) {
+        return Err(IpcError::UnauthorizedPeer);
+    }
+    let stream = UnixStream::connect(path).await?;
+    let credentials = stream.peer_cred()?;
+    if credentials.uid() != expected_uid {
+        return Err(IpcError::UnauthorizedPeer);
+    }
+    let peer_pid = credentials
+        .pid()
+        .and_then(|pid| u32::try_from(pid).ok())
+        .filter(|pid| *pid > 0)
+        .ok_or(IpcError::UnauthorizedPeer)?;
+    if expected_pid.is_some_and(|expected| expected != peer_pid) {
+        return Err(IpcError::UnauthorizedPeer);
+    }
+    Ok(stream)
+}
+
 /// Production daemon probe. The endpoint lives in a root-owned runtime
 /// directory, so the kernel peer UID must be root; PID pinning is optional
 /// because systemd may restart the helper independently of the user daemon.
@@ -36,23 +60,8 @@ pub async fn network_helper_status_for_peer(
     expected_pid: Option<u32>,
     deadline: Duration,
 ) -> Result<NetworkHelperReply, IpcError> {
-    if expected_pid == Some(0) {
-        return Err(IpcError::UnauthorizedPeer);
-    }
     timeout(deadline, async {
-        let mut stream = UnixStream::connect(path).await?;
-        let credentials = stream.peer_cred()?;
-        if credentials.uid() != expected_uid {
-            return Err(IpcError::UnauthorizedPeer);
-        }
-        let peer_pid = credentials
-            .pid()
-            .and_then(|pid| u32::try_from(pid).ok())
-            .filter(|pid| *pid > 0)
-            .ok_or(IpcError::UnauthorizedPeer)?;
-        if expected_pid.is_some_and(|expected| expected != peer_pid) {
-            return Err(IpcError::UnauthorizedPeer);
-        }
+        let mut stream = connect_verified_helper_peer(path, expected_uid, expected_pid).await?;
         let request = NetworkHelperRequest {
             version: NETWORK_HELPER_VERSION,
             id: 1,
@@ -68,6 +77,38 @@ pub async fn network_helper_status_for_peer(
                 routing_enabled: false,
                 mutation_supported: false,
             } => Ok(reply),
+            _ => Err(IpcError::UnexpectedResponse),
+        }
+    })
+    .await
+    .map_err(|_| IpcError::Timeout)?
+}
+
+/// Explicitly verify over live IPC that route mutation remains disabled even
+/// for an authenticated caller passing `consent: true`.
+pub async fn network_helper_confirm_mutation_disabled_for_peer(
+    path: &Path,
+    expected_uid: u32,
+    expected_pid: Option<u32>,
+    deadline: Duration,
+) -> Result<(), IpcError> {
+    timeout(deadline, async {
+        let mut stream = connect_verified_helper_peer(path, expected_uid, expected_pid).await?;
+        let request = NetworkHelperRequest {
+            version: NETWORK_HELPER_VERSION,
+            id: 1,
+            body: NetworkHelperMethod::Apply {
+                generation: 1,
+                consent: true,
+            },
+        };
+        write_frame(&mut stream, &request, deadline).await?;
+        let response: NetworkHelperResponse = read_frame(&mut stream, deadline).await?;
+        if response.id != request.id || response.version != NETWORK_HELPER_VERSION {
+            return Err(IpcError::UnexpectedResponse);
+        }
+        match response.reply {
+            NetworkHelperReply::MutationDisabled => Ok(()),
             _ => Err(IpcError::UnexpectedResponse),
         }
     })

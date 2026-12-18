@@ -1,8 +1,10 @@
+# RoxiProxy managed network-helper unit v1
 [Unit]
 Description=RoxiProxy privileged network helper
 Documentation=file:/usr/share/doc/roxiproxy/NETWORK_HELPER_SERVICE.md
-After=local-fs.target
-ConditionPathIsExecutable=/usr/lib/roxiproxy/roxiproxy-network-helper
+After=local-fs.target var-lib-roxiproxy-network\x2dhelper.mount
+Requires=var-lib-roxiproxy-network\x2dhelper.mount
+ConditionFileIsExecutable=/usr/lib/roxiproxy/roxiproxy-network-helper
 
 [Service]
 Type=simple

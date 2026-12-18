@@ -21,6 +21,7 @@ tempfile.workspace = true
 rustix.workspace = true
 clap.workspace = true
 hex.workspace = true
+ring.workspace = true
 semver.workspace = true
 roxiproxy-ipc.workspace = true
 tokio.workspace = true

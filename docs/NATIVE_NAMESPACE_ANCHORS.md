@@ -177,3 +177,35 @@ Date: 2026-12-18. Status: isolated kernel acceptance PASS; capability-free statu
 ### Remaining production gates
 
 `HostRecoveryBackend`, `handlers/privileged_service.rs`, `actions/dispatch.rs`, `handlers/entrypoint.rs`, `core/systemd/roxiproxy-network-helper.service.in`, `core/Cargo.lock`, and `DisabledProductionScopeGuard` remain unchanged: production execution (`execution_authorized: false`, `direct_fallback: false`) and privileged IPC mutation remain disabled. Remaining P0 gate before enabling live host routing: `RP-06B.06B.03E` trusted root packaging, dedicated non-propagating host state mount, transactional system-unit lifecycle, narrowly scoped capability policy, and real root/systemd restart/SIGKILL acceptance.
+
+## RP-06B.06B.03E — Trusted root helper packaging, private state mount and transactional systemd lifecycle
+
+Date: 2026-12-18. Status: isolated kernel & user-`systemd` acceptance PASS; capability-free status service IPC mutation and live host-root `/etc/systemd/system` deployment remain gated.
+
+### Implementation
+
+- **Separately signed helper verification (`roxiproxy-release`):**
+  - Added `dto/network_helper_manifest.rs` (`NetworkHelperManifest`), `models/network_helper_release.rs` (`NetworkHelperTrustPolicy`, `VerifiedNetworkHelper`), and `actions/verify_network_helper.rs` (`verify_network_helper`) requiring `product: "RoxiProxy Network Helper"`, matching `key_id`, `linux-x86_64` ELF64 verification, and exact `helper_ipc_version`, rejecting Core (`"RoxiProxy"`) and Engine (`"RoxiProxy Engine"`) cross-manifests.
+- **Reviewed systemd units & IPC check (`core/systemd/`, `roxiproxy-ipc`, `roxiproxy-network-helper`):**
+  - Fixed `ConditionFileIsExecutable=/usr/lib/roxiproxy/roxiproxy-network-helper` and bound `After`/`Requires=var-lib-roxiproxy-network\x2dhelper.mount` in `core/systemd/roxiproxy-network-helper.service.in` while preserving empty Linux capabilities and `MutationDisabled` status-service behavior.
+  - Added `core/systemd/roxiproxy-network-helper-state.mount.in` (`bind,private,nosuid,nodev,noexec`, `DirectoryMode=0700`), `core/systemd/roxiproxy.slice`, `systemd_mount_unit_name` / `render_network_helper_state_mount_unit` / `render_network_helper_slice_unit` in `roxiproxy-installer/src/adapters/systemd.rs`, `network_helper_confirm_mutation_disabled_for_peer` in `roxiproxy-ipc`, and unprivileged `fixture_systemd_helper` (`ServiceSocket::bind_unprivileged_fixture`, `OwnershipJournal::is_empty`).
+- **Transactional root packaging & private mount management (`roxiproxy-installer::network_helper`):**
+  - Added `NetworkHelperInstallPaths`, `StateMountInspection`, `HelperTransactionIntent`/`InstalledHelperRecord` (SHA-256 checksummed in separate `packaging_dir` under exclusive `InstallLock`), `ensure_private_state_mount` / `unmount_private_state_mount` (non-lazy `umount`, `STATX_MNT_ID_UNIQUE` + `/proc/self/mountinfo` validation, refusal of foreign non-private mounts and refusal to unmount while `nsfs` anchors or unresolved state exist via `require_clean_helper_state_dir` / `remove_empty_clean_state_dir`), `HostSystemdController` (verifying `/proc/<MainPID>/exe` SHA-256 + `Status` + `Apply -> MutationDisabled`), and consented actions (`inspect`, `install`, `upgrade`, `rollback`, `recover`, `uninstall`) guaranteeing `nlink == 1` atomic live binary replacement and automatic rollback to prior staged version on readiness failure.
+
+### Actual acceptance and regression results
+
+- `cd core && cargo fmt --all -- --check`: passed.
+- `cd core && cargo clippy --workspace --all-targets --offline --locked -- -D warnings`: passed (0 warnings).
+- `cd core && cargo test --workspace --offline --locked`: `400 passed; 0 failed; 24 ignored` across 46 test suites (including cross-product/signature `roxiproxy-release` tests, unit renderer tests, `state_mount` parser tests, and `roxiproxy-installer::network_helper` transactional install/upgrade/rollback/recovery/uninstall/conflict tests).
+- All 5 isolated QA scripts passed sequentially:
+  - `./scripts/qa_native_namespace_anchor.sh`: `1 passed; 0 failed` (`0.16s`).
+  - `./scripts/qa_native_combined_recovery.sh`: `1 passed; 0 failed` (`2.44s`).
+  - `./scripts/qa_native_anchored_route.sh`: `1 passed; 0 failed` (`10.63s`).
+  - `./scripts/qa_native_confined_launch.sh`: `1 passed; 0 failed` (`10.87s`).
+  - `./scripts/qa_native_helper_packaging.sh`:
+    - Part A (`network_helper::actions::acceptance::actual_private_state_mount_on_shared_parent`, in `unshare --user --map-root-user --mount`): `1 passed; 0 failed` (`0.07s`), verifying conversion of an explicitly `shared` parent tree into a `private,nosuid,nodev,noexec` state mount with `STATX_MNT_ID_UNIQUE`, idempotency, refusal of foreign unhardened bind mounts, refusal to unmount while an active `nsfs` bind anchor exists, and clean non-lazy `umount`.
+    - Part B (`network_helper::actions::acceptance::actual_systemd_helper_packaging_lifecycle_and_sigkill`): `1 passed; 0 failed` (`11.08s`), verifying `systemd-analyze verify --man=no` on exact rendered production `.mount`/`.service`/`.slice` units and exercising live `systemd --user` consent refusal, install `0.1.0`, actual `SIGKILL` of live `MainPID` -> automatic systemd restart & stale `ServiceSocket` replacement, `systemctl restart`, upgrade `0.1.0 -> 0.1.1` with `/proc/<pid>/exe` SHA-256 verification, failed upgrade to broken ELF `/usr/bin/false` (`0.1.2`) automatic rollback to `0.1.1`, explicit rollback `0.1.1 -> 0.1.0`, simulated mid-upgrade crash + `recover_network_helper`, unresolved `ownership.json` uninstall refusal, tampered unit refusal, and clean uninstall (`LoadState == "not-found"`).
+
+### Remaining production gates
+
+`HostRecoveryBackend`, `handlers/privileged_service.rs`, `actions/dispatch.rs`, `handlers/entrypoint.rs`, `DisabledProductionScopeGuard`, and `core/Cargo.lock` remain unchanged, and `core/systemd/roxiproxy-network-helper.service.in` keeps capabilities empty and IPC mutation disabled. Explicit operator-consented live host-root deployment into `/etc/systemd/system`, `/usr/lib/roxiproxy`, and `/var/lib/roxiproxy/network-helper` with real root PID-1 `systemd` acceptance, plus separate narrowly scoped capability policy and route-mutation activation, remain open before live workstation routing.

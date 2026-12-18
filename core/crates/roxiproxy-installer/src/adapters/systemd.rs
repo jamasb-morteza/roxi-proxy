@@ -78,6 +78,47 @@ pub fn render_unit(paths: &AppPaths) -> Result<String, InstallError> {
     ))
 }
 
+pub fn safe_unit_path_str(path: &Path) -> Result<&str, InstallError> {
+    let raw = path.to_str().ok_or(InstallError::InvalidPaths)?;
+    if !path.is_absolute()
+        || raw.len() <= 1
+        || raw.ends_with('/')
+        || raw.contains("//")
+        || !raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
+        || path.components().any(|c| {
+            matches!(
+                c,
+                std::path::Component::ParentDir | std::path::Component::CurDir
+            )
+        })
+    {
+        return Err(InstallError::InvalidPaths);
+    }
+    Ok(raw)
+}
+
+/// Derive systemd's escaped `.mount` unit filename for an absolute state path
+/// (matching `systemd-escape --path --suffix=mount`).
+pub fn systemd_mount_unit_name(state_dir: &Path) -> Result<String, InstallError> {
+    let raw = safe_unit_path_str(state_dir)?;
+    let trimmed = raw.strip_prefix('/').ok_or(InstallError::InvalidPaths)?;
+    if trimmed.is_empty() || trimmed.starts_with('.') {
+        return Err(InstallError::InvalidPaths);
+    }
+    let mut escaped = String::with_capacity(trimmed.len() + 16);
+    for ch in trimmed.chars() {
+        match ch {
+            '-' => escaped.push_str("\\x2d"),
+            '/' => escaped.push('-'),
+            other => escaped.push(other),
+        }
+    }
+    escaped.push_str(".mount");
+    Ok(escaped)
+}
+
 /// Render the root-owned helper unit for one desktop UID and its primary
 /// group. The installer only renders this unit; installing it requires a
 /// separate, explicit privileged packaging step.
@@ -92,6 +133,16 @@ pub fn render_network_helper_unit(
     Ok(template
         .replace("@ROXIPROXY_ALLOWED_UID@", &allowed_uid.to_string())
         .replace("@ROXIPROXY_SOCKET_GID@", &socket_gid.to_string()))
+}
+
+pub fn render_network_helper_state_mount_unit(state_dir: &Path) -> Result<String, InstallError> {
+    let raw = safe_unit_path_str(state_dir)?;
+    let template = include_str!("../../../../systemd/roxiproxy-network-helper-state.mount.in");
+    Ok(template.replace("@ROXIPROXY_STATE_DIR@", raw))
+}
+
+pub fn render_network_helper_slice_unit() -> &'static str {
+    include_str!("../../../../systemd/roxiproxy.slice")
 }
 
 pub fn unit_matches(path: &Path, expected: &str) -> Result<bool, InstallError> {
@@ -336,6 +387,10 @@ mod tests {
         let unit = render_network_helper_unit(1001, 1002).unwrap();
         assert!(unit.contains("User=root\nGroup=1002"));
         assert!(unit.contains("--allowed-uid 1001 --socket-gid 1002"));
+        assert!(
+            unit.contains("ConditionFileIsExecutable=/usr/lib/roxiproxy/roxiproxy-network-helper")
+        );
+        assert!(unit.contains("Requires=var-lib-roxiproxy-network\\x2dhelper.mount"));
         assert!(unit.contains("StateDirectoryMode=0700"));
         assert!(unit.contains("RuntimeDirectoryMode=0750"));
         assert!(unit.contains("CapabilityBoundingSet=\n"));
@@ -343,6 +398,26 @@ mod tests {
         assert!(!unit.contains("CAP_NET_ADMIN"));
         assert!(render_network_helper_unit(0, 1002).is_err());
         assert!(render_network_helper_unit(1001, 0).is_err());
+
+        let mount_name =
+            systemd_mount_unit_name(Path::new("/var/lib/roxiproxy/network-helper")).unwrap();
+        assert_eq!(mount_name, "var-lib-roxiproxy-network\\x2dhelper.mount");
+        let mount_unit =
+            render_network_helper_state_mount_unit(Path::new("/var/lib/roxiproxy/network-helper"))
+                .unwrap();
+        assert!(mount_unit.contains("What=/var/lib/roxiproxy/network-helper"));
+        assert!(mount_unit.contains("Where=/var/lib/roxiproxy/network-helper"));
+        assert!(mount_unit.contains("Options=bind,private,nosuid,nodev,noexec"));
+        assert!(mount_unit.contains("DefaultDependencies=no"));
+        assert!(mount_unit.contains("RequiredBy=roxiproxy-network-helper.service"));
+        assert!(systemd_mount_unit_name(Path::new("relative/path")).is_err());
+        assert!(systemd_mount_unit_name(Path::new("/")).is_err());
+        assert!(systemd_mount_unit_name(Path::new("/tmp/a b")).is_err());
+        assert!(render_network_helper_state_mount_unit(Path::new("/tmp/../var")).is_err());
+
+        let slice = render_network_helper_slice_unit();
+        assert!(slice.contains("[Slice]"));
+        assert!(slice.contains("Before=slices.target"));
     }
 
     #[test]

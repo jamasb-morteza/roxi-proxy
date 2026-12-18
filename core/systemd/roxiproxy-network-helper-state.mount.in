@@ -1,0 +1,17 @@
+# RoxiProxy managed network-helper mount v1
+[Unit]
+Description=RoxiProxy private non-propagating state mount
+DefaultDependencies=no
+After=local-fs.target
+Conflicts=umount.target
+Before=umount.target roxiproxy-network-helper.service
+
+[Mount]
+What=@ROXIPROXY_STATE_DIR@
+Where=@ROXIPROXY_STATE_DIR@
+Type=none
+Options=bind,private,nosuid,nodev,noexec
+DirectoryMode=0700
+
+[Install]
+RequiredBy=roxiproxy-network-helper.service

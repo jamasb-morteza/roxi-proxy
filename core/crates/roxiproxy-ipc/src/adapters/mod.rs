@@ -30,4 +30,7 @@ pub use monitor_client::{monitor_status, probe_group, set_monitor};
 #[cfg(target_os = "linux")]
 mod network_helper_client;
 #[cfg(target_os = "linux")]
-pub use network_helper_client::{network_helper_status, network_helper_status_for_peer};
+pub use network_helper_client::{
+    network_helper_confirm_mutation_disabled_for_peer, network_helper_status,
+    network_helper_status_for_peer,
+};

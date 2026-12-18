@@ -253,3 +253,146 @@ fn symlink_payload_rejected() {
     std::os::unix::fs::symlink(f.path().join("roxiproxy-daemon"), path).unwrap();
     assert!(matches!(f.error(), ReleaseError::Input(_)));
 }
+
+mod network_helper_package {
+    use super::*;
+    use roxiproxy_release::{
+        actions::{NETWORK_HELPER_BINARY_NAME, NETWORK_HELPER_PRODUCT, verify_network_helper},
+        dto::NetworkHelperManifest,
+        models::NetworkHelperTrustPolicy,
+    };
+
+    struct HelperFixture {
+        dir: tempfile::TempDir,
+        key: Ed25519KeyPair,
+        policy: NetworkHelperTrustPolicy,
+        manifest: NetworkHelperManifest,
+    }
+
+    impl HelperFixture {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let pkcs8 = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
+            let key = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap();
+            let policy = NetworkHelperTrustPolicy {
+                public_key: key.public_key().as_ref().try_into().unwrap(),
+                expected_version: "0.1.0".parse().unwrap(),
+                expected_target: "linux-x86_64".into(),
+                expected_helper_ipc_version: 1,
+            };
+            let bytes = elf();
+            fs::write(dir.path().join(NETWORK_HELPER_BINARY_NAME), &bytes).unwrap();
+            let manifest = NetworkHelperManifest {
+                schema_version: 1,
+                product: NETWORK_HELPER_PRODUCT.into(),
+                version: "0.1.0".into(),
+                key_id: policy.key_id(),
+                target: "linux-x86_64".into(),
+                helper_ipc_version: 1,
+                artifact: ArtifactEntry {
+                    name: NETWORK_HELPER_BINARY_NAME.into(),
+                    size: bytes.len() as u64,
+                    sha256: hash(&bytes),
+                },
+            };
+            let fixture = Self {
+                dir,
+                key,
+                policy,
+                manifest,
+            };
+            fixture.sign();
+            fixture
+        }
+
+        fn path(&self) -> &Path {
+            self.dir.path()
+        }
+
+        fn sign_bytes(&self, bytes: &[u8]) {
+            fs::write(self.path().join("network-helper.json"), bytes).unwrap();
+            fs::write(
+                self.path().join("network-helper.sig"),
+                hex::encode(self.key.sign(bytes)),
+            )
+            .unwrap();
+        }
+
+        fn sign(&self) {
+            self.sign_bytes(&serde_json::to_vec(&self.manifest).unwrap());
+        }
+
+        fn err(&self) -> ReleaseError {
+            verify_network_helper(self.path(), &self.policy)
+                .expect_err("network helper verification unexpectedly succeeded")
+        }
+    }
+
+    #[test]
+    fn network_helper_signed_package_verifies_and_rejects_cross_product_and_tampering() {
+        let f = HelperFixture::new();
+        let verified = verify_network_helper(f.path(), &f.policy).unwrap();
+        assert_eq!(verified.binary, elf());
+        assert_eq!(verified.helper_ipc_version, 1);
+        assert_eq!(verified.sha256, hash(&elf()));
+
+        // Cross-product manifests (Core or Engine) must be refused.
+        let mut wrong_product = f.manifest.clone();
+        wrong_product.product = "RoxiProxy".into();
+        f.sign_bytes(&serde_json::to_vec(&wrong_product).unwrap());
+        assert!(matches!(f.err(), ReleaseError::UnsupportedManifest));
+
+        let mut engine_product = f.manifest.clone();
+        engine_product.product = "RoxiProxy Engine".into();
+        f.sign_bytes(&serde_json::to_vec(&engine_product).unwrap());
+        assert!(matches!(f.err(), ReleaseError::UnsupportedManifest));
+
+        // Wrong IPC version, wrong key, wrong version, bad signature.
+        let mut wrong_ipc = f.manifest.clone();
+        wrong_ipc.helper_ipc_version = 2;
+        f.sign_bytes(&serde_json::to_vec(&wrong_ipc).unwrap());
+        assert!(matches!(f.err(), ReleaseError::IncompatibleIpc));
+
+        let mut wrong_ver = f.manifest.clone();
+        wrong_ver.version = "0.1.1".into();
+        f.sign_bytes(&serde_json::to_vec(&wrong_ver).unwrap());
+        assert!(matches!(f.err(), ReleaseError::VersionMismatch));
+
+        f.sign();
+        let mut bad_key = f.policy.clone();
+        bad_key.public_key[0] ^= 1;
+        assert!(matches!(
+            verify_network_helper(f.path(), &bad_key),
+            Err(ReleaseError::BadSignature)
+        ));
+
+        fs::write(f.path().join("network-helper.sig"), "bad").unwrap();
+        assert!(matches!(f.err(), ReleaseError::InvalidEncoding));
+
+        // Altered ELF bytes, non-ELF script, and symlinked binary must fail.
+        f.sign();
+        let mut altered = elf();
+        altered[127] ^= 1;
+        fs::write(f.path().join(NETWORK_HELPER_BINARY_NAME), &altered).unwrap();
+        assert!(matches!(f.err(), ReleaseError::ArtifactHash(_)));
+
+        let script = b"#!/bin/sh\necho hi\n";
+        let mut script_manifest = f.manifest.clone();
+        script_manifest.artifact.size = script.len() as u64;
+        script_manifest.artifact.sha256 = hash(script);
+        fs::write(f.path().join(NETWORK_HELPER_BINARY_NAME), script).unwrap();
+        f.sign_bytes(&serde_json::to_vec(&script_manifest).unwrap());
+        assert!(matches!(f.err(), ReleaseError::ArtifactFormat(_)));
+
+        #[cfg(unix)]
+        {
+            f.sign();
+            let bin = f.path().join(NETWORK_HELPER_BINARY_NAME);
+            let target = f.path().join("other");
+            fs::write(&target, elf()).unwrap();
+            fs::remove_file(&bin).unwrap();
+            std::os::unix::fs::symlink(target, bin).unwrap();
+            assert!(matches!(f.err(), ReleaseError::Input(_)));
+        }
+    }
+}

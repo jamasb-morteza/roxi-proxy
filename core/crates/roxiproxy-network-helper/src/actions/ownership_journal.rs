@@ -223,6 +223,10 @@ impl OwnershipJournal {
     pub(super) fn payload(&self) -> &JournalPayload {
         &self.payload
     }
+
+    pub fn is_empty(&self) -> bool {
+        self.payload.entries.is_empty()
+    }
     pub(crate) fn has_slot_entry(&self, slot: u64) -> bool {
         self.payload.entries.contains_key(&slot)
     }

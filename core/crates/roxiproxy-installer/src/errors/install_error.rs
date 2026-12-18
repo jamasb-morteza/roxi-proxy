@@ -50,6 +50,10 @@ pub enum InstallError {
     InvalidPaths,
     #[error("root installation is not supported")]
     RootForbidden,
+    #[error("privileged operation requires host root controller")]
+    RootRequired,
+    #[error("network helper state mount is missing, shared or unsafe")]
+    StateMountInvalid,
     #[error("release verification failed: {0}")]
     Release(#[from] roxiproxy_release::errors::ReleaseError),
     #[error("core paths could not be resolved")]
@@ -82,6 +86,8 @@ impl InstallError {
             Self::UpgradeRequired => "UPGRADE_REQUIRED",
             Self::InvalidPaths => "INVALID_PATHS",
             Self::RootForbidden => "ROOT_FORBIDDEN",
+            Self::RootRequired => "ROOT_REQUIRED",
+            Self::StateMountInvalid => "STATE_MOUNT_INVALID",
             Self::Release(e) => e.code(),
             Self::Core(_) => "CORE_PATH_ERROR",
         }

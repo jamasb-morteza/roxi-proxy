@@ -1,0 +1,6 @@
+# RoxiProxy managed network-helper slice v1
+[Unit]
+Description=RoxiProxy isolated application network scopes
+Before=slices.target
+
+[Slice]

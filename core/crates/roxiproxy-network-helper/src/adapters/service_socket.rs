@@ -38,6 +38,17 @@ impl ServiceSocket {
         Self::bind_owned(path, 0, group_gid)
     }
 
+    /// Unprivileged fixture helper endpoint for isolated `systemd --user`
+    /// restart and SIGKILL recovery verification; refuses host root.
+    pub fn bind_unprivileged_fixture(path: &Path) -> Result<Self, HelperError> {
+        let uid = rustix::process::geteuid().as_raw();
+        let gid = rustix::process::getegid().as_raw();
+        if uid == 0 || gid == 0 {
+            return Err(HelperError::UnsafeEndpoint);
+        }
+        Self::bind_owned(path, uid, gid)
+    }
+
     fn bind_owned(path: &Path, owner_uid: u32, group_gid: u32) -> Result<Self, HelperError> {
         let parent = path.parent().ok_or(HelperError::UnsafeEndpoint)?;
         let parent_meta = fs::symlink_metadata(parent)?;

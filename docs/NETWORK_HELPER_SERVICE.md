@@ -92,13 +92,27 @@ by the per-user installer.
   `SO_PEERCRED` alone refused) in isolated kernel QA
   (`qa_native_confined_launch.sh`); production `DisabledProductionScopeGuard`
   and capability-free status service IPC mutation remain unchanged/disabled.
-- Remaining P0 (`RP-06B.06B.03E`):
-  - Add trusted root packaging, a reviewed non-propagating host state mount,
-    and a privileged install/upgrade/uninstall transaction for the immutable
-    helper binary and rendered system unit, with explicit consent, rollback,
-    and real systemd restart/SIGKILL acceptance.
-  - Only after `RP-06B.06B.03E` passes, design a narrowly scoped capability
-    policy and separately enable route mutation.
+- `RP-06B.06B.03E` implements separately signed helper release verification
+  (`NetworkHelperManifest`, `NetworkHelperTrustPolicy`, `verify_network_helper`
+  requiring `product: "RoxiProxy Network Helper"`), reviewed non-propagating
+  hardened host state mount template (`roxiproxy-network-helper-state.mount.in`,
+  `roxiproxy.slice`, `ConditionFileIsExecutable=` + `Requires=var-lib-roxiproxy-network\x2dhelper.mount`
+  in `roxiproxy-network-helper.service.in` verified via `systemd-analyze verify --man=no`),
+  and transactional root packaging (`roxiproxy-installer::network_helper`: `install`,
+  `upgrade`, `rollback`, `recover`, `uninstall`, `inspect`) with SHA-256 checksummed
+  `packaging_dir`, exclusive `InstallLock`, `nlink == 1` atomic binary switch,
+  automatic rollback on readiness failure, active `nsfs` anchor / unresolved state
+  refusal before unmount/uninstall, and isolated kernel + live user-`systemd`
+  `SIGKILL`/restart/upgrade/rollback/recovery QA (`qa_native_helper_packaging.sh`).
+- Remaining P0:
+  - Explicit operator-consented live host-root deployment into `/etc/systemd/system`,
+    `/usr/lib/roxiproxy`, and `/var/lib/roxiproxy/network-helper` with real root
+    PID-1 `systemd` restart/`SIGKILL` acceptance.
+  - Only after live host packaging acceptance passes, design a narrowly scoped
+    capability policy and separately enable route mutation (`HostRecoveryBackend`,
+    `handlers/privileged_service.rs`, `actions/dispatch.rs`, `handlers/entrypoint.rs`,
+    and `roxiproxy-network-helper.service.in` remain capability-free and
+    mutation-disabled).
 
 
 ## RP-06B.06 — private namespace recovery boundary
@@ -309,3 +323,40 @@ live daemon incarnation HMAC-SHA256 challenge/proof verification to
 and `DisabledProductionScopeGuard` remain unchanged with production launch and
 status-service IPC mutation disabled until `RP-06B.06B.03E`. See
 NATIVE_NAMESPACE_ANCHORS.md for exact verified results.
+
+## RP-06B.06B.03E — Trusted signed helper packaging, private state mount, and transactional systemd lifecycle
+
+- **`roxiproxy-release`:** `NetworkHelperManifest`, `NetworkHelperTrustPolicy`,
+  `VerifiedNetworkHelper`, and `verify_network_helper` verify separately signed
+  `network-helper.json` + `network-helper.sig` + `roxiproxy-network-helper` ELF
+  packages (`product: "RoxiProxy Network Helper"`, rejecting Core/Engine
+  cross-manifests, mismatched IPC version, bad signatures, symlinks, and non-ELFs).
+- **`core/systemd/` & renderers:** `core/systemd/roxiproxy-network-helper.service.in`
+  fixes `ConditionPathIsExecutable` -> `ConditionFileIsExecutable=/usr/lib/roxiproxy/roxiproxy-network-helper`
+  and declares `After`/`Requires=var-lib-roxiproxy-network\x2dhelper.mount` while
+  keeping empty capabilities (`CapabilityBoundingSet=`, `AmbientCapabilities=`,
+  `NoNewPrivileges=yes`, `RestrictAddressFamilies=AF_UNIX`, `RestrictNamespaces=yes`).
+  Added `core/systemd/roxiproxy-network-helper-state.mount.in`
+  (`Options=bind,private,nosuid,nodev,noexec`, `DirectoryMode=0700`) and
+  `core/systemd/roxiproxy.slice`, with `systemd_mount_unit_name`,
+  `render_network_helper_state_mount_unit`, and `render_network_helper_slice_unit`
+  in `roxiproxy-installer/src/adapters/systemd.rs`, validated via `systemd-analyze verify --man=no`.
+- **`roxiproxy-installer::network_helper`:** Implements `NetworkHelperInstallPaths`,
+  `StateMountInspection`, SHA-256 checksummed `HelperTransactionIntent` /
+  `InstalledHelperRecord` under a separate `packaging_dir` protected by exclusive
+  `InstallLock`, `ensure_private_state_mount` / `unmount_private_state_mount`
+  (non-lazy `umount`, `STATX_MNT_ID_UNIQUE` + `/proc/self/mountinfo` validation,
+  refusal when active `nsfs` anchors or unresolved state exist via
+  `require_clean_helper_state_dir` / `remove_empty_clean_state_dir`), `HostSystemdController` (verifying `MainPID`,
+  `/proc/<pid>/exe` SHA-256, `Status`, and `Apply -> MutationDisabled` via
+  `network_helper_confirm_mutation_disabled_for_peer`), and consented actions
+  `inspect_network_helper_packaging`, `install_network_helper`,
+  `upgrade_network_helper`, `rollback_network_helper`, `recover_network_helper`,
+  and `uninstall_network_helper` (`nlink == 1` atomic replacement, downgrade fence,
+  and automatic rollback to prior staged version on readiness failure).
+- **Status & remaining gate:** Verified across full offline workspace tests
+  (`400 passed; 0 failed; 24 ignored`, 46 suites) and all 5 isolated QA scripts
+  including `qa_native_helper_packaging.sh`; live host-root deployment into
+  `/etc/systemd/system`, `/usr/lib/roxiproxy`, and `/var/lib/roxiproxy/network-helper`
+  and capability/route-mutation enablement remain explicitly gated. See
+  NATIVE_NAMESPACE_ANCHORS.md.
