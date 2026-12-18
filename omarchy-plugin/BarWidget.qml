@@ -163,6 +163,20 @@ BarWidget {
   property string secretInput: ""
   readonly property var selectedApp: selectedAppGroup ? undefined : apps.find(item => item.id === app.currentValue)
   readonly property var selectedAppProbe: selectedApp ? (lastAppProbes[selectedApp.id] || null) : null
+  readonly property int appDetailsViewportHeight: appDetailsViewport.height
+  readonly property int appDetailsContentHeight: appDetailsScroll.contentHeight
+  readonly property int appDetailsContentY: appDetailsScroll.contentY
+  readonly property real appDetailsViewportBottomInRow: appDetailsViewport.mapToItem(appsRow, 0, appDetailsViewport.height).y
+  readonly property int appsRowHeight: appsRow.height
+  readonly property bool appDetailsViewportClips: appDetailsViewport.clip
+  readonly property bool appDetailsScrollClips: appDetailsScroll.clip
+  readonly property alias appDetailsScrollableContent: appDetailsScroll
+  readonly property alias appDetailsContentItem: appDetailsContent
+  readonly property bool appPanelBodyClips: body.clip
+  readonly property real appPanelBodyHeight: body.height
+  readonly property real appPanelBodyImplicitHeight: body.implicitHeight
+  readonly property real appPanelFittedContentHeight: panel.contentHeight
+  readonly property real appPanelAvailableCardHeight: panel.availableCardHeight
   readonly property bool hasPair: !!selectedApp && profile.currentIndex >= 0
 
   readonly property bool savedAppChoice: selectedApp?.routing?.configuredMode === "application_proxy" && !!selectedApp?.effectiveProfile &&
@@ -629,11 +643,12 @@ BarWidget {
     focusTarget: body
     yielding: worker.running && root.operation.endsWith("-choose")
     contentWidth: Style.space(900)
-    contentHeight: body.implicitHeight + padding * 2
+    contentHeight: panel.fittedContentHeight(body.implicitHeight)
     ColumnLayout {
       id: body
       width: parent.width
       spacing: Style.space(12)
+      clip: true
       LayoutMirroring.enabled: Commons.I18n.rightToLeft
       LayoutMirroring.childrenInherit: true
       Keys.onEscapePressed: root.close()
@@ -833,9 +848,11 @@ BarWidget {
       }
       Ui.PanelSeparator { Layout.fillWidth: true }
       RowLayout {
+        id: appsRow
         Layout.fillWidth: true
-        Layout.preferredHeight: Style.space(490)
-        Layout.maximumHeight: Style.space(490)
+        Layout.preferredHeight: Math.min(Style.space(490), Math.max(0, Screen.height - Style.space(220)))
+        Layout.maximumHeight: Math.min(Style.space(490), Math.max(0, Screen.height - Style.space(220)))
+        Layout.minimumHeight: 0
         clip: true
         spacing: Style.space(20)
         visible: root.activeTab === 0
@@ -926,8 +943,11 @@ BarWidget {
         }
 
         ColumnLayout {
+          id: appDetailsColumn
           Layout.fillWidth: true
           Layout.fillHeight: true
+          Layout.minimumHeight: 0
+          Layout.maximumHeight: Math.min(Style.space(490), Math.max(0, Screen.height - Style.space(220)))
           spacing: Style.space(12)
           visible: !root.selectedAppGroup
 
@@ -963,201 +983,215 @@ BarWidget {
             }
           }
           Ui.PanelSeparator { Layout.fillWidth: true }
-          Controls.ScrollView {
-            id: appDetailsScroll
+          Item {
+            id: appDetailsViewport
             Layout.fillWidth: true
-            visible: !!root.selectedApp
             Layout.fillHeight: true
+            Layout.preferredHeight: Style.space(280)
+            Layout.minimumHeight: 0
+            Layout.maximumHeight: Math.max(0, appDetailsColumn.height - Style.space(90))
+            implicitHeight: 0
             clip: true
-            contentWidth: availableWidth
-            Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
 
-            ColumnLayout {
-              width: appDetailsScroll.availableWidth
-              spacing: Style.space(12)
-              enabled: !worker.running && !!root.selectedApp
-              Ui.PanelSectionHeader { text: "Routing policy"; foreground: Commons.Color.popups.text }
-              Label {
-                Layout.fillWidth: true
-                text: "Configured: " + (root.selectedApp?.routing?.configuredMode || "legacy") +
-                  " · Effective: " + (root.selectedApp?.routing?.effectiveMode || "unknown") +
-                  " · Source: " + (root.selectedApp?.routing?.policySource || "unknown")
-                wrapMode: Text.Wrap
-              }
-              Label {
-                Layout.fillWidth: true
-                text: root.selectedApp?.routing?.profile
-                  ? "Effective app proxy: " + (root.profiles.find(p => p.id === root.selectedApp.routing.profile)?.label || "Missing profile")
-                  : root.selectedApp?.routing?.systemProfileCandidate
-                    ? "Configured TUN candidate (not verified): " + (root.profiles.find(p => p.id === root.selectedApp.routing.systemProfileCandidate)?.label || "Unknown")
-                    : "No app-level proxy selected"
-                wrapMode: Text.Wrap
-              }
-              Label {
-                Layout.fillWidth: true
-                text: root.selectedApp?.routing?.routingReason || ""
-                wrapMode: Text.Wrap
-                opacity: 0.75
-              }
-              RowLayout {
-                Layout.fillWidth: true
-                Action { text: "Automatic"; selected: root.selectedApp?.routing?.configuredMode === "automatic"; onClicked: root.invoke("app-routing-mode", [app.currentValue, "automatic"]) }
-                Action { text: "Follow System"; selected: root.selectedApp?.routing?.configuredMode === "follow_system"; onClicked: root.invoke("app-routing-mode", [app.currentValue, "follow_system"]) }
-              }
-              Label { Layout.fillWidth: true; text: "Direct bypass and Network Proxy are not available yet."; wrapMode: Text.Wrap; opacity: 0.65 }
-              Ui.PanelSeparator { Layout.fillWidth: true }
-              Ui.PanelSectionHeader { text: "Application connectivity"; foreground: Commons.Color.popups.text }
-              RowLayout {
-                Layout.fillWidth: true
-                Action {
-                  text: appProbeWorker.running && appProbeWorker.appId === root.selectedApp?.id
-                    ? "Checking application route…" : "Check application route"
-                  enabled: !!root.selectedApp && !appProbeWorker.running && !worker.running && !probeWorker.running
-                  selected: false
-                  onClicked: root.probeSelectedApplication()
+            Flickable {
+              id: appDetailsScroll
+              anchors.fill: parent
+              visible: !!root.selectedApp
+              clip: true
+              contentWidth: width
+              contentHeight: appDetailsContent.implicitHeight
+              boundsBehavior: Flickable.StopAtBounds
+              flickableDirection: Flickable.VerticalFlick
+              Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
+
+              ColumnLayout {
+                id: appDetailsContent
+                width: appDetailsScroll.width
+                spacing: Style.space(12)
+                enabled: !worker.running && !!root.selectedApp
+                Ui.PanelSectionHeader { text: "Routing policy"; foreground: Commons.Color.popups.text }
+                Label {
+                  Layout.fillWidth: true
+                  text: "Configured: " + (root.selectedApp?.routing?.configuredMode || "legacy") +
+                    " · Effective: " + (root.selectedApp?.routing?.effectiveMode || "unknown") +
+                    " · Source: " + (root.selectedApp?.routing?.policySource || "unknown")
+                  wrapMode: Text.Wrap
                 }
                 Label {
                   Layout.fillWidth: true
-                  text: root.selectedAppProbe
-                    ? (root.selectedAppProbe.supported === false ? "Not supported" :
-                       root.selectedAppProbe.success ? "Reachable" : "Failed")
-                    : "Not checked"
-                  color: root.selectedAppProbe?.supported === false ? Commons.Color.popups.text :
-                    root.selectedAppProbe?.success ? "#8acb88" : root.selectedAppProbe ? "#ff7777" : Commons.Color.popups.text
-                  opacity: root.selectedAppProbe ? 1 : 0.6
-                  font.pixelSize: Style.font.caption
-                  elide: Text.ElideRight
+                  text: root.selectedApp?.routing?.profile
+                    ? "Effective app proxy: " + (root.profiles.find(p => p.id === root.selectedApp.routing.profile)?.label || "Missing profile")
+                    : root.selectedApp?.routing?.systemProfileCandidate
+                      ? "Configured TUN candidate (not verified): " + (root.profiles.find(p => p.id === root.selectedApp.routing.systemProfileCandidate)?.label || "Unknown")
+                      : "No app-level proxy selected"
+                  wrapMode: Text.Wrap
                 }
-              }
-              Label {
-                Layout.fillWidth: true
-                visible: !!root.selectedAppProbe
-                text: root.selectedAppProbe
-                  ? root.selectedAppProbe.message + (root.selectedAppProbe.transport && root.selectedAppProbe.transport !== "unavailable"
-                      ? " · " + root.selectedAppProbe.transport : "") : ""
-                wrapMode: Text.Wrap
-                font.pixelSize: Style.font.caption
-              }
-              Repeater {
-                model: root.selectedAppProbe?.targets || []
-                delegate: RowLayout {
-                  required property var modelData
+                Label {
+                  Layout.fillWidth: true
+                  text: root.selectedApp?.routing?.routingReason || ""
+                  wrapMode: Text.Wrap
+                  opacity: 0.75
+                }
+                RowLayout {
+                  Layout.fillWidth: true
+                  Action { text: "Automatic"; selected: root.selectedApp?.routing?.configuredMode === "automatic"; onClicked: root.invoke("app-routing-mode", [app.currentValue, "automatic"]) }
+                  Action { text: "Follow System"; selected: root.selectedApp?.routing?.configuredMode === "follow_system"; onClicked: root.invoke("app-routing-mode", [app.currentValue, "follow_system"]) }
+                }
+                Label { Layout.fillWidth: true; text: "Direct bypass and Network Proxy are not available yet."; wrapMode: Text.Wrap; opacity: 0.65 }
+                Ui.PanelSeparator { Layout.fillWidth: true }
+                Ui.PanelSectionHeader { text: "Application connectivity"; foreground: Commons.Color.popups.text }
+                RowLayout {
+                  Layout.fillWidth: true
+                  Action {
+                    text: appProbeWorker.running && appProbeWorker.appId === root.selectedApp?.id
+                      ? "Checking application route…" : "Check application route"
+                    enabled: !!root.selectedApp && !appProbeWorker.running && !worker.running && !probeWorker.running
+                    selected: false
+                    onClicked: root.probeSelectedApplication()
+                  }
+                  Label {
+                    Layout.fillWidth: true
+                    text: root.selectedAppProbe
+                      ? (root.selectedAppProbe.supported === false ? "Not supported" :
+                         root.selectedAppProbe.success ? "Reachable" : "Failed")
+                      : "Not checked"
+                    color: root.selectedAppProbe?.supported === false ? Commons.Color.popups.text :
+                      root.selectedAppProbe?.success ? "#8acb88" : root.selectedAppProbe ? "#ff7777" : Commons.Color.popups.text
+                    opacity: root.selectedAppProbe ? 1 : 0.6
+                    font.pixelSize: Style.font.caption
+                    elide: Text.ElideRight
+                  }
+                }
+                Label {
+                  Layout.fillWidth: true
+                  visible: !!root.selectedAppProbe
+                  text: root.selectedAppProbe
+                    ? root.selectedAppProbe.message + (root.selectedAppProbe.transport && root.selectedAppProbe.transport !== "unavailable"
+                        ? " · " + root.selectedAppProbe.transport : "") : ""
+                  wrapMode: Text.Wrap
+                  font.pixelSize: Style.font.caption
+                }
+                Repeater {
+                  model: root.selectedAppProbe?.targets || []
+                  delegate: RowLayout {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Label {
+                      Layout.fillWidth: true
+                      text: modelData.name
+                      font.pixelSize: Style.font.caption
+                      elide: Text.ElideRight
+                    }
+                    Label {
+                      text: modelData.success ? "HTTP " + modelData.http_status + " · " + modelData.latency_ms + " ms" : modelData.message
+                      color: modelData.success ? "#8acb88" : "#ff7777"
+                      font.pixelSize: Style.font.caption
+                      elide: Text.ElideRight
+                    }
+                  }
+                }
+                Label {
+                  Layout.fillWidth: true
+                  visible: !!root.selectedAppProbe?.scope
+                  text: root.selectedAppProbe?.scope || ""
+                  wrapMode: Text.Wrap
+                  font.pixelSize: Style.font.caption
+                  opacity: 0.6
+                }
+                Ui.PanelSeparator { Layout.fillWidth: true }
+                Ui.PanelSectionHeader { text: "Choose a connection"; foreground: Commons.Color.popups.text }
+                Selection { id: profile; model: root.profiles; triggerLabel: currentText || "No connections yet" }
+                Label {
+                  Layout.fillWidth: true
+                  visible: !root.profiles.length
+                  text: "Add a connection first to use it with this app."
+                  opacity: 0.7
+                }
+                Action {
+                  visible: !root.profiles.length
+                  text: "Add a connection"
+                  onClicked: { root.activeTab = 1; root.proxyPage = 2 }
+                }
+                RowLayout {
+                  Layout.fillWidth: true
+                  spacing: Style.space(8)
+                  enabled: root.hasPair
+                  Action { selected: true; text: "Launch once"; onClicked: root.pair("once") }
+                  Action {
+                    text: root.savedAppChoice ? "✓ Always use · Saved" : "Always use · App Proxy"
+                    background: root.savedAppChoice ? Qt.rgba(0.54, 0.80, 0.53, 0.10) : "transparent"
+                    foreground: root.savedAppChoice ? "#8acb88" : Commons.Color.popups.text
+                    accent: root.savedAppChoice ? "#8acb88" : Commons.Color.accent
+                    onClicked: if (!root.savedAppChoice) root.pair("default")
+                  }
+                }
+                Label {
+                  Layout.fillWidth: true
+                  text: "Always use explicitly overrides the group. Automatic inherits the group. Close a running app before relaunching."
+                  font.pixelSize: Style.font.caption
+                  opacity: 0.7
+                }
+                Action {
+                  visible: !!root.selectedApp?.profile || root.selectedApp?.routing?.configuredMode !== "legacy" && !!root.selectedApp
+                  text: "Clear individual routing policy"
+                  iconText: "󰆴"
+                  foreground: "#ff7777"
+                  accent: "#ff7777"
+                  bordered: true
+                  onClicked: root.invoke("clear", [app.currentValue])
+                }
+                Action {
+                  text: root.appAdvanced ? "▾ App settings" : "▸ App settings"
+                  bordered: false
+                  leftAlign: true
+                  onClicked: root.appAdvanced = !root.appAdvanced
+                }
+                ColumnLayout {
+                  Layout.fillWidth: true
+                  visible: root.appAdvanced
+                  spacing: Style.space(6)
+                Ui.Dropdown {
+                  Layout.fillWidth: true
+                  label: "Application group"
+                  options: root.groupOptions("apps", false)
+                  value: root.selectedApp?.group || ""
+                  onChanged: function(group) { root.invoke("group-assign", ["apps", app.currentValue, group]) }
+                }
+                RowLayout {
                   Layout.fillWidth: true
                   Label {
                     Layout.fillWidth: true
-                    text: modelData.name
-                    font.pixelSize: Style.font.caption
-                    elide: Text.ElideRight
+                    text: "Runtime: " + (root.selectedApp?.detection?.runtime || "Unknown") +
+                      (root.selectedApp?.detection?.confidence && root.selectedApp.detection.confidence !== "unknown" ? " · " + root.selectedApp.detection.confidence + " confidence" : "")
+                    font.bold: true
                   }
-                  Label {
-                    text: modelData.success ? "HTTP " + modelData.http_status + " · " + modelData.latency_ms + " ms" : modelData.message
-                    color: modelData.success ? "#8acb88" : "#ff7777"
-                    font.pixelSize: Style.font.caption
-                    elide: Text.ElideRight
+                  Action {
+                    Layout.fillWidth: false
+                    iconText: "󰑐"
+                    bordered: false
+                    tooltipText: "Rescan · " + ((root.selectedApp?.detection?.evidence || []).concat(root.selectedApp?.detection?.warnings || []).join(" · ") || "No reliable runtime signature found")
+                    enabled: !worker.running
+                    onClicked: root.invoke("list", [])
                   }
                 }
-              }
-              Label {
-                Layout.fillWidth: true
-                visible: !!root.selectedAppProbe?.scope
-                text: root.selectedAppProbe?.scope || ""
-                wrapMode: Text.Wrap
-                font.pixelSize: Style.font.caption
-                opacity: 0.6
-              }
-              Ui.PanelSeparator { Layout.fillWidth: true }
-              Ui.PanelSectionHeader { text: "Choose a connection"; foreground: Commons.Color.popups.text }
-              Selection { id: profile; model: root.profiles; triggerLabel: currentText || "No connections yet" }
-              Label {
-                Layout.fillWidth: true
-                visible: !root.profiles.length
-                text: "Add a connection first to use it with this app."
-                opacity: 0.7
-              }
-              Action {
-                visible: !root.profiles.length
-                text: "Add a connection"
-                onClicked: { root.activeTab = 1; root.proxyPage = 2 }
-              }
-              RowLayout {
-                Layout.fillWidth: true
-                spacing: Style.space(8)
-                enabled: root.hasPair
-                Action { selected: true; text: "Launch once"; onClicked: root.pair("once") }
-                Action {
-                  text: root.savedAppChoice ? "✓ Always use · Saved" : "Always use · App Proxy"
-                  background: root.savedAppChoice ? Qt.rgba(0.54, 0.80, 0.53, 0.10) : "transparent"
-                  foreground: root.savedAppChoice ? "#8acb88" : Commons.Color.popups.text
-                  accent: root.savedAppChoice ? "#8acb88" : Commons.Color.accent
-                  onClicked: if (!root.savedAppChoice) root.pair("default")
+                Ui.Dropdown {
+                  id: electron
+                  Layout.fillWidth: true
+                  label: "Compatibility"
+                  options: root.launchModes
+                  value: "auto"
+                  enabled: true
+                  onChanged: function(selected) { value = selected }
                 }
-              }
-              Label {
-                Layout.fillWidth: true
-                text: "Always use explicitly overrides the group. Automatic inherits the group. Close a running app before relaunching."
-                font.pixelSize: Style.font.caption
-                opacity: 0.7
-              }
-              Action {
-                visible: !!root.selectedApp?.profile || root.selectedApp?.routing?.configuredMode !== "legacy" && !!root.selectedApp
-                text: "Clear individual routing policy"
-                iconText: "󰆴"
-                foreground: "#ff7777"
-                accent: "#ff7777"
-                bordered: true
-                onClicked: root.invoke("clear", [app.currentValue])
-              }
-              Action {
-                text: root.appAdvanced ? "▾ App settings" : "▸ App settings"
-                bordered: false
-                leftAlign: true
-                onClicked: root.appAdvanced = !root.appAdvanced
-              }
-              ColumnLayout {
-                Layout.fillWidth: true
-                visible: root.appAdvanced
-                spacing: Style.space(6)
-              Ui.Dropdown {
-                Layout.fillWidth: true
-                label: "Application group"
-                options: root.groupOptions("apps", false)
-                value: root.selectedApp?.group || ""
-                onChanged: function(group) { root.invoke("group-assign", ["apps", app.currentValue, group]) }
-              }
-              RowLayout {
-                Layout.fillWidth: true
                 Label {
                   Layout.fillWidth: true
-                  text: "Runtime: " + (root.selectedApp?.detection?.runtime || "Unknown") +
-                    (root.selectedApp?.detection?.confidence && root.selectedApp.detection.confidence !== "unknown" ? " · " + root.selectedApp.detection.confidence + " confidence" : "")
-                  font.bold: true
+                  text: "Automatic chooses Electron compatibility only when the runtime is identified with high confidence. Other apps use standard proxy settings."
+                  font.pixelSize: Style.font.caption
+                  opacity: 0.65
                 }
-                Action {
-                  Layout.fillWidth: false
-                  iconText: "󰑐"
-                  bordered: false
-                  tooltipText: "Rescan · " + ((root.selectedApp?.detection?.evidence || []).concat(root.selectedApp?.detection?.warnings || []).join(" · ") || "No reliable runtime signature found")
-                  enabled: !worker.running
-                  onClicked: root.invoke("list", [])
                 }
-              }
-              Ui.Dropdown {
-                id: electron
-                Layout.fillWidth: true
-                label: "Compatibility"
-                options: root.launchModes
-                value: "auto"
-                enabled: true
-                onChanged: function(selected) { value = selected }
-              }
-              Label {
-                Layout.fillWidth: true
-                text: "Automatic chooses Electron compatibility only when the runtime is identified with high confidence. Other apps use standard proxy settings."
-                font.pixelSize: Style.font.caption
-                opacity: 0.65
-              }
-              }
 
+              }
             }
           }
         }

@@ -14,7 +14,8 @@ with tempfile.TemporaryDirectory(prefix="roxiproxy-native-file-dialogs-") as dir
     shutil.copytree(PLUGIN / "native", root / "native")
     shutil.copyfile(PLUGIN / "BarWidget.qml", root / "BarWidget.qml")
     shutil.copyfile(PLUGIN / "GroupTree.qml", root / "GroupTree.qml")
-    shutil.copyfile(PLUGIN / "proxyctl", root / "proxyctl")
+    (root / "proxyctl").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    (root / "proxyctl").chmod(0o755)
     shutil.copytree(PLUGIN / "whole-device", root / "whole-device")
     for component in ("Commons", "Ui", "services"):
         (root / component).symlink_to(Path("/home/jamasb/omarchy/shell") / component,
@@ -33,4 +34,6 @@ with tempfile.TemporaryDirectory(prefix="roxiproxy-native-file-dialogs-") as dir
     assert result.returncode == 0 and "ROXI_PASS" in output and "ROXI_FAIL" not in output, output
     assert not any(term in output for term in ("ReferenceError:", "TypeError:",
                                                 "Binding loop detected", "Unable to assign")), output
+    scroll_result = next(line for line in output.splitlines() if "ROXI_PASS app details scroll viewport" in line)
+    print(scroll_result, flush=True)
     print("Native QtQuick file/folder picker integration: PASS", flush=True)
