@@ -37,6 +37,15 @@ pub use application::{
     ApplicationPolicy, ApplicationRuntime, MAX_APPLICATION_GROUP_LABEL, MAX_APPLICATION_GROUPS,
     MAX_APPLICATIONS, RuntimeConfidence, SavedApplication, SavedApplicationGroupPolicy,
 };
+mod application_environment;
+#[cfg(target_os = "linux")]
+pub(crate) use application_environment::ResolvedAppEnvOverride;
+pub use application_environment::{
+    AssembledLaunchEnvironment, EnvOperation, EnvOperationKind, EnvVarName, MAX_APP_ENV_OVERRIDES,
+    MAX_ENV_VALUE_BYTES, MAX_ENV_VAR_NAME, MAX_NO_PROXY_BYTES, PROXY_ADAPTER_VARS,
+    ProxyOverlayScheme, ProxyOverlaySpec, SavedAppEnvOverride, WATCHED_RUNTIME_VARS,
+    validate_env_value,
+};
 #[cfg(target_os = "linux")]
 mod application_preflight;
 #[cfg(target_os = "linux")]

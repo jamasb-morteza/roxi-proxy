@@ -1,5 +1,13 @@
 mod applications;
 pub use applications::*;
+#[cfg(target_os = "linux")]
+mod application_environment;
+#[cfg(target_os = "linux")]
+pub use application_environment::{
+    assemble_launch_environment, initialize_application_environment,
+    inspect_application_environment, list_application_env_overrides,
+    remove_application_env_override, set_application_env_override,
+};
 mod provider_registry;
 pub use provider_registry::{engine_registry, find_provider, provider_registry};
 #[cfg(target_os = "linux")]

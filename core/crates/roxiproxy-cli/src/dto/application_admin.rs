@@ -1,6 +1,6 @@
 use roxiproxy_core::providers::dto::{
-    ApplicationGroupInfo, ApplicationInventory, ApplicationLaunchPlan, ApplicationMutation,
-    ApplicationPreflightReview, NativeProbeReport,
+    ApplicationEnvPolicySummary, ApplicationGroupInfo, ApplicationInventory, ApplicationLaunchPlan,
+    ApplicationMutation, ApplicationPreflightReview, LaunchEnvironmentReport, NativeProbeReport,
 };
 use serde::Serialize;
 #[derive(Debug, Serialize)]
@@ -13,6 +13,8 @@ pub enum ApplicationAdminResponse {
     Plan(ApplicationLaunchPlan),
     PreflightReview(ApplicationPreflightReview),
     PreflightApps(roxiproxy_core::providers::dto::ApplicationPreflightApps),
+    EnvPolicy(ApplicationEnvPolicySummary),
+    EnvReport(LaunchEnvironmentReport),
 }
 
 #[derive(Debug, Serialize)]

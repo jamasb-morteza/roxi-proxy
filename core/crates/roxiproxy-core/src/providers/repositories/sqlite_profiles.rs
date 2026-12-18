@@ -1,3 +1,4 @@
+mod application_environment;
 mod applications;
 mod detached_references;
 mod groups;
@@ -84,7 +85,7 @@ impl SqliteProfiles {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .map_err(storage)?;
-        if application != APP_ID || !matches!(version, 1..=9) {
+        if application != APP_ID || !matches!(version, 1..=10) {
             return Err(ProviderError::Schema);
         }
         for name in ["profiles", "vault_meta"] {
@@ -123,6 +124,9 @@ impl SqliteProfiles {
         }
         if version >= 9 {
             applications::verify(&conn)?;
+        }
+        if version >= 10 {
+            application_environment::verify(&conn)?;
         }
         Ok(Self { conn, dir })
     }
@@ -181,7 +185,7 @@ impl SqliteProfiles {
                 return Err(ProviderError::Schema);
             }
             tx.execute_batch(SCHEMA).map_err(storage)?;
-        } else if application != APP_ID || !matches!(version, 1..=9) {
+        } else if application != APP_ID || !matches!(version, 1..=10) {
             return Err(ProviderError::Schema);
         }
         // Verify schema is usable without interpreting arbitrary SQL or views.
@@ -223,6 +227,9 @@ impl SqliteProfiles {
         }
         if version >= 9 {
             applications::verify(&tx)?;
+        }
+        if version >= 10 {
+            application_environment::verify(&tx)?;
         }
         tx.commit().map_err(storage)?;
         sync_dir(&dir)?;
@@ -269,7 +276,7 @@ fn fingerprint(conn: &Connection) -> Result<Option<Vec<u8>>, ProviderError> {
     .optional()
     .map_err(storage)
 }
-fn verify_key(conn: &Connection, key: &[u8; 32]) -> Result<(), ProviderError> {
+pub(super) fn verify_key(conn: &Connection, key: &[u8; 32]) -> Result<(), ProviderError> {
     let expected = fingerprint(conn)?.ok_or(ProviderError::Credential)?;
     let actual = ring::digest::digest(&ring::digest::SHA256, key);
     if expected.as_slice() != actual.as_ref() {
@@ -277,17 +284,31 @@ fn verify_key(conn: &Connection, key: &[u8; 32]) -> Result<(), ProviderError> {
     }
     Ok(())
 }
-fn key_for_write(
+pub(super) fn key_for_write(
     conn: &Connection,
     dir: &Path,
 ) -> Result<zeroize::Zeroizing<[u8; 32]>, ProviderError> {
-    let has_secret: bool = conn
+    let version: i64 = conn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .map_err(storage)?;
+    let has_profile_secret: bool = conn
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM profiles WHERE credential IS NOT NULL)",
             [],
             |r| r.get(0),
         )
         .map_err(storage)?;
+    let has_env_secret: bool = if version >= 10 {
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM application_env_overrides WHERE value_ciphertext IS NOT NULL)",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(storage)?
+    } else {
+        false
+    };
+    let has_secret = has_profile_secret || has_env_secret;
     let recorded = fingerprint(conn)?.is_some();
     if has_secret && !recorded {
         return Err(ProviderError::Credential);

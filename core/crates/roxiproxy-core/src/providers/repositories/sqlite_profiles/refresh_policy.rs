@@ -56,7 +56,7 @@ pub(super) fn verify_policy_schema(conn: &Connection) -> Result<(), ProviderErro
     Ok(())
 }
 fn require(conn: &Connection) -> Result<(), ProviderError> {
-    if !matches!(schema_version(conn)?, 5..=9) {
+    if !matches!(schema_version(conn)?, 5..=10) {
         return Err(ProviderError::Schema);
     }
     verify_policy_schema(conn)
@@ -93,7 +93,7 @@ impl SqliteProfiles {
         super::subscription_history::verify_history_schema(&tx)?;
         match schema_version(&tx)? {
             4 => tx.execute_batch(SCHEMA).map_err(storage)?,
-            5..=9 => {}
+            5..=10 => {}
             _ => return Err(ProviderError::Schema),
         }
         verify_policy_schema(&tx)?;

@@ -626,6 +626,57 @@ pub enum ApplicationAdminCommand {
         #[arg(long)]
         consent: bool,
     },
+    /// Explicitly migrate the existing v9 application store to schema v10 for per-app environment policies.
+    EnvInit {
+        #[arg(long)]
+        consent: bool,
+    },
+    /// List redacted per-app environment override rules (never emits override values).
+    EnvList { id: String },
+    /// Set a per-app environment variable override by reading its value from stdin.
+    EnvSet {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        var: String,
+        #[arg(long)]
+        value_stdin: bool,
+        #[arg(long)]
+        consent: bool,
+    },
+    /// Record an explicit per-app unset override for one environment variable.
+    EnvUnset {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        var: String,
+        #[arg(long)]
+        consent: bool,
+    },
+    /// Record an explicit per-app inherit override for one environment variable.
+    EnvInherit {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        var: String,
+        #[arg(long)]
+        consent: bool,
+    },
+    /// Remove a saved per-app environment variable override.
+    EnvRemove {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        var: String,
+        #[arg(long)]
+        consent: bool,
+    },
+    /// Read-only inspection of launch environment conflicts and policies (never emits values).
+    EnvInspect { id: String },
 }
 
 #[cfg(target_os = "linux")]

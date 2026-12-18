@@ -7,11 +7,37 @@ use roxiproxy_core::{
     providers::{
         actions,
         contracts::ProfileRepository,
+        dto::SetApplicationEnvOverrideInput,
         errors::ProviderError,
-        models::{ApplicationCompatibility, ApplicationMode, ApplicationPolicy, ProfileId},
+        models::{
+            ApplicationCompatibility, ApplicationMode, ApplicationPolicy, EnvOperationKind,
+            MAX_ENV_VALUE_BYTES, ProfileId, validate_env_value,
+        },
         repositories::SqliteProfiles,
     },
 };
+use std::{
+    collections::BTreeMap,
+    io::{self, Read},
+};
+use zeroize::Zeroizing;
+
+fn read_env_value_stdin() -> Result<Zeroizing<String>, ProviderError> {
+    let mut raw = Zeroizing::new(Vec::new());
+    io::stdin()
+        .lock()
+        .take(MAX_ENV_VALUE_BYTES as u64 + 1)
+        .read_to_end(&mut raw)
+        .map_err(|_| ProviderError::InvalidField("env_var_value"))?;
+    if raw.len() > MAX_ENV_VALUE_BYTES {
+        return Err(ProviderError::InvalidField("env_var_value"));
+    }
+    let text =
+        std::str::from_utf8(&raw).map_err(|_| ProviderError::InvalidField("env_var_value"))?;
+    let value = Zeroizing::new(text.to_owned());
+    validate_env_value(&value)?;
+    Ok(value)
+}
 
 fn policy(
     paths: &AppPaths,
@@ -162,6 +188,86 @@ pub fn run(
         Preflight { .. } => return Err(ProviderError::UnsupportedOperation.into()),
         PlanLaunch { id } => {
             ApplicationAdminResponse::Plan(actions::plan_application_launch(paths, &id)?)
+        }
+        EnvInit { consent } => ApplicationAdminResponse::Initialized {
+            schema_version: actions::initialize_application_environment(paths, consent)?,
+        },
+        EnvList { id } => ApplicationAdminResponse::EnvPolicy(
+            actions::list_application_env_overrides(paths, &id)?,
+        ),
+        EnvSet {
+            id,
+            revision,
+            var,
+            value_stdin,
+            consent,
+        } => {
+            if !consent {
+                return Err(ProviderError::ConsentRequired.into());
+            }
+            if !value_stdin {
+                return Err(ProviderError::InvalidField("value_stdin").into());
+            }
+            let value = read_env_value_stdin()?;
+            ApplicationAdminResponse::Mutation(actions::set_application_env_override(
+                paths,
+                SetApplicationEnvOverrideInput {
+                    application_id: id,
+                    revision,
+                    variable: var,
+                    operation: EnvOperationKind::Set,
+                    value: Some(value),
+                },
+                consent,
+            )?)
+        }
+        EnvUnset {
+            id,
+            revision,
+            var,
+            consent,
+        } => ApplicationAdminResponse::Mutation(actions::set_application_env_override(
+            paths,
+            SetApplicationEnvOverrideInput {
+                application_id: id,
+                revision,
+                variable: var,
+                operation: EnvOperationKind::Unset,
+                value: None,
+            },
+            consent,
+        )?),
+        EnvInherit {
+            id,
+            revision,
+            var,
+            consent,
+        } => ApplicationAdminResponse::Mutation(actions::set_application_env_override(
+            paths,
+            SetApplicationEnvOverrideInput {
+                application_id: id,
+                revision,
+                variable: var,
+                operation: EnvOperationKind::Inherit,
+                value: None,
+            },
+            consent,
+        )?),
+        EnvRemove {
+            id,
+            revision,
+            var,
+            consent,
+        } => ApplicationAdminResponse::Mutation(actions::remove_application_env_override(
+            paths, &id, revision, &var, consent,
+        )?),
+        EnvInspect { id } => {
+            let session_env: BTreeMap<String, String> = std::env::vars().collect();
+            ApplicationAdminResponse::EnvReport(actions::inspect_application_environment(
+                paths,
+                &id,
+                &session_env,
+            )?)
         }
     })
 }

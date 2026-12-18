@@ -72,7 +72,7 @@ pub(super) fn verify_session_probe_schema(conn: &Connection) -> Result<(), Provi
     Ok(())
 }
 fn require(conn: &Connection) -> Result<(), ProviderError> {
-    if !matches!(schema_version(conn)?, 8..=9) {
+    if !matches!(schema_version(conn)?, 8..=10) {
         return Err(ProviderError::Schema);
     }
     verify_session_probe_schema(conn)
@@ -86,7 +86,7 @@ impl SqliteProfiles {
         super::probe_history::verify_probe_schema(&tx)?;
         match schema_version(&tx)? {
             7 => tx.execute_batch(SCHEMA).map_err(storage)?,
-            8 | 9 => {}
+            8..=10 => {}
             _ => return Err(ProviderError::Schema),
         }
         verify_session_probe_schema(&tx)?;
@@ -95,7 +95,7 @@ impl SqliteProfiles {
         Ok(version)
     }
     pub fn session_probe_history_enabled(&self) -> Result<bool, ProviderError> {
-        if matches!(schema_version(&self.conn)?, 8..=9) {
+        if matches!(schema_version(&self.conn)?, 8..=10) {
             require(&self.conn)?;
             Ok(true)
         } else {

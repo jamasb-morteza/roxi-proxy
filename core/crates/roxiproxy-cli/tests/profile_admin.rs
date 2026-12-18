@@ -1996,3 +1996,236 @@ fn application_preflight_explicit_review_real_refusal_and_policy_invalidation() 
     assert_eq!(std::fs::read_to_string(&desktop).unwrap(), original);
     assert!(!sentinel.exists());
 }
+
+#[test]
+fn application_environment_cli_policy_inspection_and_redaction() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    let bin = home.join(".local/bin");
+    let apps_dir = home.join(".local/share/applications");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(&apps_dir).unwrap();
+    let exe = bin.join("fake-codex-app");
+    std::fs::write(&exe, b"#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let desktop = apps_dir.join("codex.desktop");
+    let desktop_content = format!(
+        "[Desktop Entry]\nType=Application\nName=Codex\nExec={} --proxy-server=http://127.0.0.1:2080\n",
+        exe.display()
+    );
+    std::fs::write(&desktop, &desktop_content).unwrap();
+    let app = "desktop:codex.desktop";
+
+    invoke(
+        &home,
+        &["profile", "create", "--consent"],
+        &serde_json::to_vec(&spec()).unwrap(),
+        0,
+    );
+    invoke(&home, &["group", "init", "--consent"], b"", 0);
+    for cmd in ["init", "init-history", "init-policy", "init-detached"] {
+        invoke(&home, &["subscription", cmd, "--consent"], b"", 0);
+    }
+    for cmd in ["init-probe-history", "init-session-history"] {
+        invoke(&home, &["profile", cmd, "--consent"], b"", 0);
+    }
+    invoke(&home, &["application", "init", "--consent"], b"", 0);
+    invoke(&home, &["application", "add", app, "--consent"], b"", 0);
+
+    // env-init requires consent and upgrades v9 -> v10.
+    assert_eq!(
+        invoke(&home, &["application", "env-init"], b"", 1)["error"]["code"],
+        "CONSENT_REQUIRED"
+    );
+    let init = invoke(&home, &["application", "env-init", "--consent"], b"", 0);
+    assert_eq!(init["data"]["schema_version"], 10);
+
+    // env-unset checks consent and exact revision.
+    assert_eq!(
+        invoke(
+            &home,
+            &[
+                "application",
+                "env-unset",
+                app,
+                "--revision",
+                "1",
+                "--var",
+                "CODEX_CLI_PATH"
+            ],
+            b"",
+            1
+        )["error"]["code"],
+        "CONSENT_REQUIRED"
+    );
+    assert_eq!(
+        invoke(
+            &home,
+            &[
+                "application",
+                "env-unset",
+                app,
+                "--revision",
+                "99",
+                "--var",
+                "CODEX_CLI_PATH",
+                "--consent"
+            ],
+            b"",
+            1
+        )["error"]["code"],
+        "PROFILE_CONFLICT"
+    );
+    let unset = invoke(
+        &home,
+        &[
+            "application",
+            "env-unset",
+            app,
+            "--revision",
+            "1",
+            "--var",
+            "CODEX_CLI_PATH",
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    assert_eq!(unset["data"]["revision"], 2);
+
+    // env-set requires --value-stdin, rejects proxy-managed vars, and redacts value.
+    assert_eq!(
+        invoke(
+            &home,
+            &[
+                "application",
+                "env-set",
+                app,
+                "--revision",
+                "2",
+                "--var",
+                "MY_APP_FLAG",
+                "--consent"
+            ],
+            b"cli-secret-marker-991",
+            1
+        )["error"]["code"],
+        "INVALID_PROFILE"
+    );
+    assert_eq!(
+        invoke(
+            &home,
+            &[
+                "application",
+                "env-set",
+                app,
+                "--revision",
+                "2",
+                "--var",
+                "HTTP_PROXY",
+                "--value-stdin",
+                "--consent"
+            ],
+            b"http://127.0.0.1:2080",
+            1
+        )["error"]["code"],
+        "INVALID_PROFILE"
+    );
+    let set = invoke(
+        &home,
+        &[
+            "application",
+            "env-set",
+            app,
+            "--revision",
+            "2",
+            "--var",
+            "MY_APP_FLAG",
+            "--value-stdin",
+            "--consent",
+        ],
+        b"cli-secret-marker-991",
+        0,
+    );
+    assert_eq!(set["data"]["revision"], 3);
+
+    let list = invoke(&home, &["application", "env-list", app], b"", 0);
+    assert_eq!(list["data"]["initialized"], true);
+    assert_eq!(list["data"]["application_revision"], 3);
+    assert_eq!(
+        list["data"]["overrides"],
+        json!([
+            {"variable":"CODEX_CLI_PATH","operation":"unset","has_value":false},
+            {"variable":"MY_APP_FLAG","operation":"set","has_value":true}
+        ])
+    );
+    assert!(
+        !serde_json::to_string(&list)
+            .unwrap()
+            .contains("cli-secret-marker-991")
+    );
+
+    // Run env-inspect with dirty synthetic session variables on the CLI subprocess.
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_roxiproxy"));
+    cmd.env("HOME", &home)
+        .env_remove("XDG_RUNTIME_DIR")
+        .env("XDG_DATA_DIRS", home.join("empty-system-data"))
+        .env("CODEX_CLI_PATH", "/synthetic/mise/codex-cli-secret")
+        .env("HTTP_PROXY", "http://127.0.0.1:2080")
+        .args(["application", "env-inspect", app, "--json"]);
+    for key in [
+        "XDG_DATA_HOME",
+        "XDG_CONFIG_HOME",
+        "XDG_CACHE_HOME",
+        "XDG_STATE_HOME",
+    ] {
+        cmd.env_remove(key);
+    }
+    let out = cmd.output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert!(out.stderr.is_empty());
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(!stdout.contains("codex-cli-secret"));
+    assert!(!stdout.contains("2080"));
+    assert!(!stdout.contains("cli-secret-marker-991"));
+    let report: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(report["data"]["env_policy_initialized"], true);
+    assert_eq!(report["data"]["execution_authorized"], false);
+    assert_eq!(report["data"]["global_environment_mutated"], false);
+    let conflicts = report["data"]["conflicts"].as_array().unwrap();
+    assert!(conflicts.iter().any(|c| {
+        c["name"] == "CODEX_CLI_PATH"
+            && c["category"] == "runtime_override"
+            && c["disposition"] == "unset_by_app_policy"
+    }));
+    assert!(conflicts.iter().any(|c| {
+        c["name"] == "HTTP_PROXY"
+            && c["category"] == "proxy_environment"
+            && c["disposition"] == "inherited_unchanged"
+    }));
+    assert!(conflicts.iter().any(|c| {
+        c["name"] == "--proxy-server"
+            && c["category"] == "chromium_proxy_flag"
+            && c["disposition"] == "inherited_unchanged"
+    }));
+
+    let removed = invoke(
+        &home,
+        &[
+            "application",
+            "env-remove",
+            app,
+            "--revision",
+            "3",
+            "--var",
+            "MY_APP_FLAG",
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    assert_eq!(removed["data"]["revision"], 4);
+    assert_eq!(std::fs::read_to_string(&desktop).unwrap(), desktop_content);
+}

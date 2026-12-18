@@ -1,7 +1,10 @@
 use super::private_files::{check_file, read_private, sync_dir};
 use crate::providers::{
     errors::ProviderError,
-    models::{Credential, ProfileId, ProfileSpec},
+    models::{
+        ApplicationId, Credential, EnvVarName, MAX_ENV_VALUE_BYTES, ProfileId, ProfileSpec,
+        validate_env_value,
+    },
 };
 use ring::{
     aead,
@@ -116,4 +119,63 @@ pub(crate) fn decrypt(
         )
         .map_err(|_| ProviderError::Credential)?;
     Credential::new(plain.to_vec()).map_err(|_| ProviderError::Credential)
+}
+
+fn env_associated_data(
+    app_id: &ApplicationId,
+    variable: &EnvVarName,
+) -> Result<Vec<u8>, ProviderError> {
+    serde_json::to_vec(&("RoxiProxy app env v1", app_id.as_str(), variable.as_str()))
+        .map_err(|_| ProviderError::Credential)
+}
+
+pub(crate) fn encrypt_env_value(
+    key: &[u8; 32],
+    app_id: &ApplicationId,
+    variable: &EnvVarName,
+    value: &str,
+) -> Result<Vec<u8>, ProviderError> {
+    validate_env_value(value)?;
+    let mut nonce = [0u8; 12];
+    SystemRandom::new()
+        .fill(&mut nonce)
+        .map_err(|_| ProviderError::Credential)?;
+    let mut data = Zeroizing::new(value.as_bytes().to_vec());
+    cipher(key)?
+        .seal_in_place_append_tag(
+            aead::Nonce::assume_unique_for_key(nonce),
+            aead::Aad::from(env_associated_data(app_id, variable)?),
+            &mut *data,
+        )
+        .map_err(|_| ProviderError::Credential)?;
+    let mut output = vec![FORMAT];
+    output.extend(nonce);
+    output.extend_from_slice(&data);
+    Ok(output)
+}
+
+pub(crate) fn decrypt_env_value(
+    key: &[u8; 32],
+    app_id: &ApplicationId,
+    variable: &EnvVarName,
+    data: &[u8],
+) -> Result<Zeroizing<String>, ProviderError> {
+    if data.len() < 29 || data.len() > MAX_ENV_VALUE_BYTES + 29 || data[0] != FORMAT {
+        return Err(ProviderError::Credential);
+    }
+    let nonce: [u8; 12] = data[1..13]
+        .try_into()
+        .map_err(|_| ProviderError::Credential)?;
+    let mut bytes = Zeroizing::new(data[13..].to_vec());
+    let plain = cipher(key)?
+        .open_in_place(
+            aead::Nonce::assume_unique_for_key(nonce),
+            aead::Aad::from(env_associated_data(app_id, variable)?),
+            &mut bytes,
+        )
+        .map_err(|_| ProviderError::Credential)?;
+    let text = String::from_utf8(plain.to_vec()).map_err(|_| ProviderError::Credential)?;
+    let value = Zeroizing::new(text);
+    validate_env_value(&value)?;
+    Ok(value)
 }

@@ -1,6 +1,6 @@
 # Application launch environment integrity — RP-05D.01
 
-Status: design requirement accepted; implementation remains gated by RP-05D guarded launch.
+Status: RP-05D.01 Rust environment integrity, redacted conflict detection, encrypted per-app override store (schema v10), tokenized argv/proxy overlay assembly, and CLI foundation implemented and isolated-acceptance verified; guarded application launch and launcher replacement remain gated by RP-05D.02/03 and RP-06B.
 
 ## Problem
 
@@ -160,3 +160,27 @@ Do not infer a TUN failure or full route coverage from these errors.
 Whole-interface counters and successful SOCKS probes are not proof of
 ChatGPT-specific egress. Full per-app packet-path and child-scope acceptance
 remains RP-06D.02, after production routing gates.
+
+## RP-05D.01 — Implemented Rust foundation and isolated acceptance (2026-12-18)
+
+Implemented the Rust `RP-05D.01` environment integrity and per-app policy foundation following Action + DTO:
+
+- **Models, DTOs & Actions (`core/crates/roxiproxy-core/src/providers/`):** `models/application_environment.rs`, `dto/application_environment.rs`, and `actions/application_environment.rs` (`initialize_application_environment`, `list_application_env_overrides`, `set_application_env_override`, `remove_application_env_override`, `inspect_application_environment`, `assemble_launch_environment`).
+- **Encrypted Storage & Schema v10 (`adapters/credential_vault.rs`, `repositories/sqlite_profiles/application_environment.rs`):** explicit consented v9→v10 SQLite migration creating `application_env_overrides` with `ON DELETE CASCADE` to `applications`, revision fencing (bumping `applications.revision`), proxy-managed variable override refusal, v1–v9 read backward compatibility, and AES-256-GCM value encryption (`encrypt_env_value` / `decrypt_env_value`, nonce + AAD bound to `("RoxiProxy app env v1", app_id, var_name)`). Raw environment values are redacted from reports, DTOs, errors, logs, `Debug` output, and plaintext SQLite columns.
+- **CLI (`core/crates/roxiproxy-cli`):** added `roxiproxy application env-init`, `env-list`, `env-set` (`--value-stdin` bounded zeroized input), `env-unset`, `env-inherit`, `env-remove`, and `env-inspect`.
+
+### Verified checks
+
+- `cd core && cargo fmt --all -- --check` — passed.
+- `cd core && cargo clippy --workspace --all-targets --offline --locked -- -D warnings` — passed.
+- `cd core && cargo test --workspace --offline --locked` — passed (`361 passed; 0 failed; 19 ignored`).
+- `cd core && cargo test -p roxiproxy-core --test application_environment --offline --locked` — passed (`6 passed; 0 failed`), plus `application_environment_cli_policy_inspection_and_redaction` in `core/crates/roxiproxy-cli/tests/profile_admin.rs`.
+
+### Verified isolated invariants and remaining gates
+
+- Default `CODEX_CLI_PATH` inheritance and redacted conflict reporting separate from network/auth diagnostics.
+- Consented per-app `unset` isolation verified across spawned isolated Python child and grandchild fixture processes without mutating parent or sibling process environments.
+- Concurrent applications receive distinct dynamic loopback HTTP/SOCKS5h proxy aliases and `NO_PROXY`/`no_proxy` overlays without hardcoded legacy wrapper ports (`2080`).
+- Tokenized Chromium/Electron `--proxy-server`, `--proxy-bypass-list`, and `--host-resolver-rules` conflict stripping and injection preserving `--` end-of-options markers and failing closed on dangling value flags, shell-injection patterns, or `Exec=env -i`.
+- Explicit `Direct` proxy env and Chromium proxy-flag stripping, AES-256-GCM at-rest encryption, revision fencing, proxy-variable override refusal, app-deletion cascade, and v9 database backward compatibility.
+- **Remaining boundaries:** `execution_authorized: false`, `global_environment_mutated: false`, and no live user `.desktop` modifications or desktop application spawning. Launcher-to-real-executable resolution (`RP-05D.02`), transactional managed launch/restore (`RP-05D.03`), and production routing (`RP-06B`/`RP-06C`/`RP-06D`) remain open gates.

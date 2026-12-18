@@ -51,9 +51,9 @@ fn version(conn: &Connection) -> Result<i64, ProviderError> {
         .map_err(storage)
 }
 fn require(conn: &Connection) -> Result<(), ProviderError> {
-    if version(conn)? != 9 {
+    if !matches!(version(conn)?, 9..=10) {
         return Err(ProviderError::Schema);
-    };
+    }
     verify(conn)
 }
 pub(super) fn verify(conn: &Connection) -> Result<(), ProviderError> {
@@ -244,15 +244,16 @@ impl SqliteProfiles {
             .map_err(storage)?;
         match version(&tx)? {
             8 => tx.execute_batch(SCHEMA).map_err(storage)?,
-            9 => {}
+            9 | 10 => {}
             _ => return Err(ProviderError::Schema),
         }
         verify(&tx)?;
+        let current = version(&tx)? as u32;
         tx.commit().map_err(storage)?;
-        Ok(9)
+        Ok(current)
     }
     pub fn applications_enabled(&self) -> Result<bool, ProviderError> {
-        if version(&self.conn)? == 9 {
+        if matches!(version(&self.conn)?, 9..=10) {
             verify(&self.conn)?;
             Ok(true)
         } else {
