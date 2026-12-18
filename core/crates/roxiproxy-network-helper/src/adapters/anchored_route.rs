@@ -293,6 +293,51 @@ impl AnchoredRouteBackend {
         )?;
         Ok((runtime, scope))
     }
+
+    pub(crate) fn verify_active_slot(&self, spec: &RouteSpec) -> Result<PathBuf, BackendError> {
+        let (scope, path) = self.open_active_scope(spec)?;
+        scope.verify()?;
+        Ok(path)
+    }
+
+    pub(crate) fn open_active_scope(
+        &self,
+        spec: &RouteSpec,
+    ) -> Result<(HostScope, PathBuf), BackendError> {
+        self.verify_context()?;
+        let (runtime, scope) = self.load_runtime(spec)?;
+        let rel_cgroup = relative_cgroup_path(&runtime.scope_path)?;
+        verify_egress_interface(
+            &scope.network,
+            &runtime.binding.plan.egress_ifname,
+            Some(runtime.binding.egress_ifindex),
+        )?;
+        let nft_state = inspect_nft_state(
+            &scope.network,
+            &runtime.binding.identity,
+            &runtime.binding.plan,
+            &rel_cgroup,
+        )?;
+        if nft_state.inet_handle.is_none()
+            || nft_state.inet_mode != Some(InetMode::Active)
+            || nft_state.ip_handle.is_some() != runtime.binding.plan.ipv4.is_some()
+            || nft_state.ip6_handle.is_some() != runtime.binding.plan.ipv6.is_some()
+        {
+            return Err(BackendError);
+        }
+        let ip_state = inspect_ip_state(
+            &scope.network,
+            &runtime.binding.identity,
+            &runtime.binding.plan,
+        )?;
+        if runtime.binding.plan.ipv4.is_some() != ip_state.v4.is_complete()
+            || runtime.binding.plan.ipv6.is_some() != ip_state.v6.is_complete()
+        {
+            return Err(BackendError);
+        }
+        let scope_dir = runtime.scope_path.clone();
+        Ok((scope, scope_dir))
+    }
 }
 
 impl RouteBackend for AnchoredRouteBackend {

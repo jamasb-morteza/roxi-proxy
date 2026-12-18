@@ -5,7 +5,8 @@ pub(crate) use credential_vault::{
     decrypt, decrypt_env_value, encrypt, encrypt_env_value, load_key,
 };
 pub(crate) use private_files::{
-    check_file, create_private, existing_directory, secure_directory, sync_dir,
+    check_file, check_file_for_owner, create_private, existing_directory,
+    existing_directory_for_owner, secure_directory, sync_dir,
 };
 mod metadata_source;
 pub mod native;

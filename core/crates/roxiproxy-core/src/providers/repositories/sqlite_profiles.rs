@@ -60,13 +60,43 @@ pub struct SqliteProfiles {
 impl SqliteProfiles {
     /// Open an existing private database without initializing a missing store.
     pub fn open_existing(data_dir: &Path) -> Result<Self, ProviderError> {
+        Self::open_existing_inner(data_dir, None)
+    }
+
+    /// Open an existing private database read-only on behalf of an explicit expected owner UID.
+    pub fn open_existing_for_owner(
+        data_dir: &Path,
+        expected_owner_uid: u32,
+    ) -> Result<Self, ProviderError> {
+        Self::open_existing_inner(data_dir, Some(expected_owner_uid))
+    }
+
+    fn open_existing_inner(
+        data_dir: &Path,
+        expected_owner_uid: Option<u32>,
+    ) -> Result<Self, ProviderError> {
         let dir = data_dir.join("profiles");
-        crate::providers::adapters::existing_directory(&dir)?;
+        match expected_owner_uid {
+            Some(uid) => crate::providers::adapters::existing_directory_for_owner(&dir, uid)?,
+            None => crate::providers::adapters::existing_directory(&dir)?,
+        }
         let path = dir.join(DB_NAME);
         for suffix in ["-journal", "-wal", "-shm"] {
-            check_file(&dir.join(format!("{DB_NAME}{suffix}")))?;
+            let sidecar = dir.join(format!("{DB_NAME}{suffix}"));
+            match expected_owner_uid {
+                Some(uid) => {
+                    crate::providers::adapters::check_file_for_owner(&sidecar, uid)?;
+                }
+                None => {
+                    check_file(&sidecar)?;
+                }
+            }
         }
-        if !check_file(&path)? {
+        let db_exists = match expected_owner_uid {
+            Some(uid) => crate::providers::adapters::check_file_for_owner(&path, uid)?,
+            None => check_file(&path)?,
+        };
+        if !db_exists {
             return Err(ProviderError::NotFound);
         }
         let conn = Connection::open_with_flags(

@@ -4,5 +4,9 @@ pub use anchored_route::{
 };
 mod combined_recovery;
 pub use combined_recovery::{CombinedRecoveryRequest, CombinedRecoveryStatus};
+mod confined_launch;
+pub use confined_launch::{
+    AnchoredLaunchConfigDto, ConfinedLaunchAuditDto, ProviderBridgeBindingDto,
+};
 mod flow_evidence;
 pub use flow_evidence::*;

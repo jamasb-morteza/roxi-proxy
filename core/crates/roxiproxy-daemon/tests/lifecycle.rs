@@ -1386,3 +1386,33 @@ async fn opted_in_monitor_group_and_sampled_events_are_exact_and_bounded() {
     daemon.signal("-TERM");
     assert!(daemon.wait().success());
 }
+
+#[tokio::test]
+async fn serve_daemon_publishes_checksummed_incarnation_and_cleans_up_on_shutdown() {
+    use roxiproxy_core::providers::models::{
+        INCARNATION_FILENAME, read_verified_incarnation_metadata,
+    };
+    use std::os::unix::fs::MetadataExt;
+
+    let f = Fixture::new();
+    let mut daemon = f.spawn();
+    daemon.ready(&f.socket()).await;
+
+    let app_dir = f.app_dir().canonicalize().unwrap();
+    let owner_uid = fs::metadata(&app_dir).unwrap().uid();
+    let meta = read_verified_incarnation_metadata(&app_dir, owner_uid).unwrap();
+    let lock_meta = fs::metadata(app_dir.join("daemon.lock")).unwrap();
+    assert_eq!(meta.pid, daemon.0.id());
+    assert_eq!(
+        (meta.lock_device, meta.lock_inode),
+        (lock_meta.dev(), lock_meta.ino())
+    );
+    assert_eq!(
+        meta.executable_path,
+        fs::canonicalize(env!("CARGO_BIN_EXE_roxiproxy-daemon")).unwrap()
+    );
+
+    daemon.signal("-TERM");
+    assert!(daemon.wait().success());
+    assert!(!app_dir.join(INCARNATION_FILENAME).exists());
+}

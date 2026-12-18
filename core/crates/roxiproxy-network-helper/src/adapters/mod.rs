@@ -11,8 +11,13 @@ mod service_socket;
 mod isolated_boundary;
 pub use isolated_boundary::IsolatedBoundary;
 
+pub(crate) mod anchored_launch_guard;
+pub use anchored_launch_guard::AnchoredLaunchScopeGuard;
 pub(crate) mod anchored_route;
 pub use anchored_route::AnchoredRouteBackend;
+
+pub(crate) mod daemon_incarnation_verifier;
+pub use daemon_incarnation_verifier::DaemonIncarnationVerifier;
 
 pub(crate) mod host_attestation;
 pub(crate) mod host_quarantine;

@@ -145,3 +145,35 @@ Date: 2026-12-18. Status: isolated kernel acceptance PASS; capability-free statu
 ### Remaining production gates
 
 `HostRecoveryBackend`, `handlers/privileged_service.rs`, `actions/dispatch.rs`, and `core/systemd/roxiproxy-network-helper.service.in` remain unchanged: the capability-free root status service continues to return `NetworkHelperReply::MutationDisabled` and refuses startup on unresolved same-boot state. Remaining P0 gates before enabling live host routing: `RP-06B.06B.03D` reviewed-executable launch confinement (`RP-05D.01–03` `LaunchScopeGuard` + provider bridge + exact daemon incarnation binding), `RP-06B.06B.03E` trusted root packaging + dedicated non-propagating host state mount + transactional systemd unit lifecycle, and live root/systemd acceptance.
+
+## RP-06B.06B.03D — Reviewed-executable launch confinement, provider bridge and daemon incarnation binding
+
+Date: 2026-12-18. Status: isolated kernel acceptance PASS; capability-free status service IPC mutation and `DisabledProductionScopeGuard` remain unchanged until `RP-06B.06B.03E`.
+
+### Implementation
+
+- **`roxiproxy-core` incarnation & confinement contracts:**
+  - Added `models/daemon_incarnation.rs` (`DaemonIncarnationMetadata`, `Zeroizing` redacted `DaemonIncarnationSecret`, `DaemonIncarnationChallenge`, `DaemonAdmissionTranscript`, `DaemonIncarnationProof`, `sign_daemon_admission`, `verify_daemon_admission`, `DaemonIncarnationHandle`, and `read_verified_incarnation_metadata`) binding an exact PID, `start_ticks`, `user_ns`/`net_ns`, `executable_path`/`FileIdentityStamp`, exclusive `daemon.lock` `(dev, ino)`, random `incarnation_id`, and single-use HMAC-SHA256 admission proofs inside a checksummed `0o600` `O_NOFOLLOW` `incarnation.json` with inode-verified cleanup on drop.
+  - Extended `ReviewedExecutable` (`capture_for_owner`, `path`, `stamp`, `pin_regular_executable_file`), `ScopeGuardStartRequest`, `ConfinedLaunchSpec`, and `compute_argv_digest`.
+  - Extended `LaunchScopeGuard` with `spawn_confined` and `attest_launched_process` (explicitly refused with `UnsupportedOperation` by `DisabledProductionScopeGuard`), added `GuardedLaunchSession::verify_active`, ordered `GuardedLaunchSession::terminate_and_release` to invoke `guard.revoke_and_release` before `child.kill()`/`wait()` while preserving live `PPid` lineage, added read-only `SqliteProfiles::open_existing_for_owner`, and exposed `verify_scope_guard_policy_snapshot`.
+- **`roxiproxy-daemon` live incarnation publication:**
+  - Added `InstanceLock::lock_identity()` and wired `serve_daemon` to publish `DaemonIncarnationHandle::publish_for_current_process` after acquiring the exclusive lock and drop it after socket/task shutdown before releasing the lock.
+- **`roxiproxy-network-helper` attested launch guard & zero-shell exec gate:**
+  - Added `models/confined_launch.rs` (`ProviderBridgeBinding`, `BridgeAttestationReceipt`, `LaunchAdmissionRecord`, `ConfinedExecGatePayload`), `dto/confined_launch.rs` (`ProviderBridgeBindingDto`, `AnchoredLaunchConfigDto`, `ConfinedLaunchAuditDto`), and `contracts/launch_admission.rs` (`DaemonIncarnationSigner`, `ProviderBridgeAttestor`, `NamespaceBridgePreparer`).
+  - Added `adapters/daemon_incarnation_verifier.rs` (`DaemonIncarnationVerifier`) checking `incarnation.json`, live `flock` on the exact `daemon.lock` inode, `/proc/<pid>/stat` non-zombie start ticks, all four UID fields, `ReviewedExecutable::matches_process_image`, `/proc/<pid>/ns/{user,net}`, and single-use HMAC-SHA256 challenge/proof; same-UID `SO_PEERCRED` alone never authorizes a launch or route.
+  - Added `adapters/anchored_launch_guard.rs` (`AnchoredLaunchScopeGuard`) implementing `LaunchScopeGuard` over `ProvisionedNamespace` + `RouteAssociation` + `AnchoredRouteBackend`, persisting checksummed `0o600` `launch-admissions/<slot>-<generation>.json` records, entering the pinned `HostScope` + `AnchorLocation`, spawning `examples/confined_exec_gate.rs` (`actions::confined_launch::run_confined_exec_gate`) via `setpriv` (`--no-new-privs` and all capability sets cleared) across a synchronized single-byte gate, opening `DirectElf` executables via `O_NOFOLLOW`/`/proc/self/fd/<fd>` or pinning interpreter + payload stamps for `InterpreterWithPayload`, rebinding stdin to `/dev/null`, and refusing termination cleanup if unrelated foreign members occupy the scope while leaving routes blocked (deny-only).
+
+### Actual acceptance and regression results
+
+- `cd core && cargo fmt --all -- --check`: passed.
+- `cd core && cargo clippy --workspace --all-targets --offline --locked -- -D warnings`: passed (0 warnings).
+- 10x stress runs of `cd core && cargo test -p roxiproxy-network-helper --lib --offline --locked --quiet`: all 10 consecutive runs passed (`45 passed; 0 failed; 8 ignored`).
+- `cd core && cargo test --workspace --offline --locked`: `396 passed; 0 failed; 22 ignored` across 46 test suites (including `daemon_incarnation` unit tests, `serve_daemon_publishes_checksummed_incarnation_and_cleans_up_on_shutdown`, and `DaemonIncarnationVerifier` / `AnchoredLaunchScopeGuard` unit tests).
+- `./scripts/qa_native_namespace_anchor.sh`: `1 passed; 0 failed` (`RP-06B.06B.03A` regression).
+- `./scripts/qa_native_combined_recovery.sh`: `1 passed; 0 failed` (`RP-06B.06B.03B` regression).
+- `./scripts/qa_native_anchored_route.sh`: `1 passed; 0 failed` (`RP-06B.06B.03C` regression).
+- `./scripts/qa_native_confined_launch.sh`: `1 passed; 0 failed` (`actions::confined_launch::tests::actual_confined_reviewed_app_launch_daemon_incarnation_and_revocation`), exercising (1) managed-launcher + `RP-05D` private env isolation with confined `InterpreterWithPayload` reaching `4/4` dual-stack selected-provider TCP/UDP probes and `0` direct leak packets under `NoNewPrivs == 1` / zero capabilities, (2) same-UID spoofing refusals (`/usr/bin/sleep`, wrong HMAC secret, spoofed `incarnation_id`, replayed nonce) and mid-session daemon `SIGKILL` + restart invalidation, (3) tampered executable pre-launch rejection plus mid-session provider bridge revocation and SQLite `rename_application` revision bump invalidation, and (4) `DirectElf` execution via `/proc/self/fd/<fd>` + foreign unrelated scope member preservation with deny-only fallback and post-exit empty-scope release (`ProvisionPhase::Released`).
+
+### Remaining production gates
+
+`HostRecoveryBackend`, `handlers/privileged_service.rs`, `actions/dispatch.rs`, `handlers/entrypoint.rs`, `core/systemd/roxiproxy-network-helper.service.in`, `core/Cargo.lock`, and `DisabledProductionScopeGuard` remain unchanged: production execution (`execution_authorized: false`, `direct_fallback: false`) and privileged IPC mutation remain disabled. Remaining P0 gate before enabling live host routing: `RP-06B.06B.03E` trusted root packaging, dedicated non-propagating host state mount, transactional system-unit lifecycle, narrowly scoped capability policy, and real root/systemd restart/SIGKILL acceptance.

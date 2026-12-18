@@ -40,4 +40,9 @@ impl InstanceLock {
         })?;
         Ok(Self { _file: file })
     }
+
+    pub fn lock_identity(&self) -> Result<(u64, u64), DaemonError> {
+        let meta = self._file.metadata()?;
+        Ok((meta.dev(), meta.ino()))
+    }
 }

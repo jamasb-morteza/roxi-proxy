@@ -10,3 +10,8 @@ mod anchored_route;
 pub use anchored_route::{
     AnchoredRouteIdentity, Ipv4RouteTarget, Ipv6RouteTarget, SelectedProviderPlan,
 };
+mod confined_launch;
+pub use confined_launch::{
+    BridgeAttestationReceipt, CONFINED_EXEC_GATE_VERSION, ConfinedExecGatePayload,
+    LAUNCH_ADMISSION_VERSION, LaunchAdmissionRecord, ProviderBridgeBinding,
+};

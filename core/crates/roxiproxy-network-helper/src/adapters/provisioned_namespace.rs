@@ -631,6 +631,14 @@ impl ProvisionedNamespace {
         &self.scope_path
     }
 
+    pub(crate) fn network_file(&self) -> &File {
+        &self.network.file
+    }
+
+    pub(crate) fn keeper_pid(&self) -> u32 {
+        self.keeper.0.id()
+    }
+
     /// Retire only the inert namespace keeper after `RouteAssociated`, keep the
     /// durable nsfs anchor mounted and quarantined, and release the ledger lock
     /// so `AnchoredRouteBackend` can take over route lifecycle management.

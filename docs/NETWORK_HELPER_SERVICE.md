@@ -84,16 +84,21 @@ by the per-user installer.
   controller SIGKILL recovery, and numeric-ID-only refusal inside anchored
   private namespaces (verified in isolated kernel QA); status-service IPC
   mutation remains disabled here.
-- Remaining P0:
-  - Bind admission to the reviewed application executable, launch contract
-    (`RP-05D.01–03` `LaunchScopeGuard`), provider bridge, and exact daemon
-    incarnation; same-UID peer checks are not sufficient authorization.
+- `RP-06B.06B.03D` integrates `RP-05D.01–03` `LaunchScopeGuard` confinement
+  (`AnchoredLaunchScopeGuard`, `confined_exec_gate`), `ReviewedExecutable` /
+  `ConfinedLaunchSpec` pinning, `ProviderBridgeBinding` attestation, and
+  `DaemonIncarnationVerifier` (live `daemon.lock` `flock`, `/proc/<pid>`
+  kernel attestation, and single-use HMAC-SHA256 admission proofs; same-UID
+  `SO_PEERCRED` alone refused) in isolated kernel QA
+  (`qa_native_confined_launch.sh`); production `DisabledProductionScopeGuard`
+  and capability-free status service IPC mutation remain unchanged/disabled.
+- Remaining P0 (`RP-06B.06B.03E`):
   - Add trusted root packaging, a reviewed non-propagating host state mount,
     and a privileged install/upgrade/uninstall transaction for the immutable
     helper binary and rendered system unit, with explicit consent, rollback,
     and real systemd restart/SIGKILL acceptance.
-  - Only after those gates pass, design a narrowly scoped capability policy and
-    separately enable route mutation.
+  - Only after `RP-06B.06B.03E` passes, design a narrowly scoped capability
+    policy and separately enable route mutation.
 
 
 ## RP-06B.06 — private namespace recovery boundary
@@ -287,5 +292,20 @@ generation-bound `AnchoredRouteIdentity`, checksummed write-ahead
 guard-to-active transition, immediate revocation, and controller `SIGKILL`
 recovery without deleting resources by numeric ID alone. The capability-free
 root status service (`HostRecoveryBackend` + `handlers/privileged_service.rs` +
-`actions/dispatch.rs`) remains unchanged with IPC mutation disabled. See
+`actions::dispatch.rs`) remains unchanged with IPC mutation disabled. See
 NATIVE_NAMESPACE_ANCHORS.md for observed dual-stack QA results and remaining gates.
+
+## RP-06B.06B.03D — Reviewed-executable launch confinement and daemon incarnation binding
+
+`AnchoredLaunchScopeGuard` (`adapters/anchored_launch_guard.rs`),
+`DaemonIncarnationVerifier` (`adapters/daemon_incarnation_verifier.rs`), and
+`actions::confined_launch` bind reviewed-executable launch confinement
+(`RP-05D.01–03` `LaunchScopeGuard`), `ProviderBridgeBinding` attestation, and
+live daemon incarnation HMAC-SHA256 challenge/proof verification to
+`AnchoredRouteBackend` inside isolated private namespaces
+(`qa_native_confined_launch.sh`). `HostRecoveryBackend`,
+`handlers/privileged_service.rs`, `actions/dispatch.rs`,
+`handlers/entrypoint.rs`, `core/systemd/roxiproxy-network-helper.service.in`,
+and `DisabledProductionScopeGuard` remain unchanged with production launch and
+status-service IPC mutation disabled until `RP-06B.06B.03E`. See
+NATIVE_NAMESPACE_ANCHORS.md for exact verified results.

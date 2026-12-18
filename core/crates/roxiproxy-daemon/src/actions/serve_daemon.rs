@@ -13,7 +13,14 @@ pub async fn serve_daemon(
     shutdown: impl Future<Output = ()>,
 ) -> Result<(), DaemonError> {
     prepare_runtime(&options.runtime_dir)?;
-    let _lock = InstanceLock::acquire(&options.runtime_dir)?;
+    let lock = InstanceLock::acquire(&options.runtime_dir)?;
+    let incarnation =
+        roxiproxy_core::providers::models::DaemonIncarnationHandle::publish_for_current_process(
+            &options.runtime_dir,
+            lock.lock_identity()?,
+            None,
+        )
+        .map_err(|_| DaemonError::UnsafeRuntime)?;
     let socket = BoundSocket::bind(&options.runtime_dir.join("core.sock")).await?;
     let paths = roxiproxy_core::paths::AppPaths::discover()?;
     let supervisor = Supervisor::new(
@@ -97,6 +104,8 @@ pub async fn serve_daemon(
         tasks.abort_all();
         while tasks.join_next().await.is_some() {}
     }
+    drop(incarnation);
+    drop(lock);
     tracing::info!("daemon stopped");
     Ok(())
 }

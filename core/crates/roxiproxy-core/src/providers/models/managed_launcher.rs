@@ -2,10 +2,12 @@ use crate::providers::{
     errors::ProviderError,
     models::{
         ApplicationGroup, ApplicationId, ApplicationMode, ApplicationPolicy, FileIdentityStamp,
-        OwnedScopeAnchor, Profile, ProfileId, ProxyOverlaySpec, SavedApplication,
+        InvocationKind, OwnedScopeAnchor, Profile, ProfileId, ProxyOverlaySpec, SavedApplication,
     },
 };
+use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, path::PathBuf};
 
 pub const MANAGED_LAUNCHER_LEDGER_SCHEMA_VERSION: u32 = 1;
 pub const MAX_MANAGED_LAUNCHERS: usize = 512;
@@ -102,8 +104,35 @@ pub struct ScopeGuardStartRequest {
     pub profile_revision: Option<u64>,
     pub identity_review_digest: String,
     pub instance_fingerprint: String,
+    pub real_executable_path: PathBuf,
     pub real_executable_stamp: FileIdentityStamp,
+    pub invocation_kind: InvocationKind,
+    pub expanded_argv_digest: String,
+    pub interpreter_payload_path: Option<PathBuf>,
+    pub interpreter_payload_stamp: Option<FileIdentityStamp>,
     pub explicit_direct_confirmed: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ConfinedLaunchSpec {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    pub env: BTreeMap<String, String>,
+    pub working_directory: Option<PathBuf>,
+    pub real_executable_path: PathBuf,
+    pub real_executable_stamp: FileIdentityStamp,
+    pub launch_program_stamp: Option<FileIdentityStamp>,
+    pub invocation_kind: InvocationKind,
+    pub expanded_argv_digest: String,
+}
+
+pub fn compute_argv_digest(argv: &[String]) -> String {
+    let mut data = Vec::from(b"roxiproxy-argv-v1\0".as_slice());
+    for arg in argv {
+        data.extend_from_slice(&(arg.len() as u64).to_be_bytes());
+        data.extend_from_slice(arg.as_bytes());
+    }
+    hex::encode(digest(&SHA256, &data).as_ref())
 }
 
 /// Linear, non-cloneable lease proving a launch scope + pre-exec guard was started.

@@ -63,6 +63,10 @@ impl<B: RouteBackend> RouteLifecycle<B> {
         }
     }
 
+    pub fn backend(&self) -> &B {
+        &self.backend
+    }
+
     /// Acquire the exclusive journal lock and reconcile every possibly-mutated
     /// resource before returning a usable manager. Ambiguity aborts startup.
     pub fn open(backend: B, journal: OwnershipJournal) -> Result<Self, LifecycleError> {

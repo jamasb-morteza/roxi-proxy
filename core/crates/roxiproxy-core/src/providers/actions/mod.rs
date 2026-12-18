@@ -23,6 +23,7 @@ pub use managed_launcher::{
     execute_guarded_launch_with_guard_and_roots, install_managed_launcher,
     install_managed_launcher_with_roots, list_managed_launchers, preview_managed_launcher,
     preview_managed_launcher_with_roots, reconcile_managed_launchers, restore_managed_launcher,
+    verify_scope_guard_policy_snapshot,
 };
 mod provider_registry;
 pub use provider_registry::{engine_registry, find_provider, provider_registry};

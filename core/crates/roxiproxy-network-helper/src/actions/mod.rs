@@ -5,6 +5,10 @@ pub use anchored_route::{
 };
 mod combined_recovery;
 pub use combined_recovery::{recover_associated_scope, recover_associated_scope_fixture};
+mod confined_launch;
+pub use confined_launch::{
+    open_anchored_launch_guard, open_anchored_launch_guard_fixture, run_confined_exec_gate,
+};
 mod dispatch;
 pub use dispatch::dispatch;
 mod ownership_journal;

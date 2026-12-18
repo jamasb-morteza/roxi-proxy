@@ -14,10 +14,11 @@ use crate::{
         },
         errors::ProviderError,
         models::{
-            ApplicationId, ApplicationMode, FileIdentityStamp, GuardReleaseReason,
-            OwnedScopeAnchor, ProxyOverlayScheme, ResolutionStatus, ScopeGuardLease,
-            ScopeGuardStartRequest, SingleInstanceLaunchPolicy, SingleInstanceRisk,
-            SingleInstanceStrategy, expand_desktop_field_codes, validate_launch_targets,
+            ApplicationId, ApplicationMode, ConfinedLaunchSpec, FileIdentityStamp,
+            GuardReleaseReason, OwnedScopeAnchor, ProxyOverlayScheme, ResolutionStatus,
+            ScopeGuardLease, ScopeGuardStartRequest, SingleInstanceLaunchPolicy,
+            SingleInstanceRisk, SingleInstanceStrategy, compute_argv_digest,
+            expand_desktop_field_codes, validate_launch_targets,
         },
         repositories::SqliteProfiles,
     },
@@ -27,18 +28,32 @@ use std::{
     collections::BTreeMap,
     fs::File,
     path::{Path, PathBuf},
-    process::{Child, Command, ExitStatus, Stdio},
+    process::{Child, ExitStatus},
 };
 
 pub struct GuardedLaunchSession {
     receipt: GuardedLaunchReceipt,
     child: Child,
     lease: Option<ScopeGuardLease>,
+    confined_spec: ConfinedLaunchSpec,
 }
 
 impl GuardedLaunchSession {
     pub fn receipt(&self) -> &GuardedLaunchReceipt {
         &self.receipt
+    }
+
+    pub fn verify_active<G: LaunchScopeGuard>(&self, guard: &G) -> Result<(), ProviderError> {
+        let Some(ref lease) = self.lease else {
+            return Err(ProviderError::Conflict);
+        };
+        guard.verify_guard_active(lease)?;
+        guard.attest_launched_process(
+            lease,
+            self.receipt.pid,
+            self.receipt.start_ticks,
+            &self.confined_spec,
+        )
     }
 
     pub fn wait_and_release<G: LaunchScopeGuard>(
@@ -57,12 +72,15 @@ impl GuardedLaunchSession {
         guard: &G,
         reason: GuardReleaseReason,
     ) -> Result<(), ProviderError> {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        if let Some(lease) = self.lease.take() {
-            guard.revoke_and_release(lease, reason)?;
+        let release_result = match self.lease.take() {
+            Some(lease) => guard.revoke_and_release(lease, reason),
+            None => Ok(()),
+        };
+        if let Ok(None) = self.child.try_wait() {
+            let _ = self.child.kill();
         }
-        Ok(())
+        let _ = self.child.wait();
+        release_result
     }
 }
 
@@ -214,6 +232,58 @@ fn stamp_of_regular_exe(path: &Path) -> Result<FileIdentityStamp, ProviderError>
     Ok(FileIdentityStamp::from_metadata(&meta))
 }
 
+/// Independently re-check an active SQLite application/group/profile policy snapshot
+/// against a previously admitted `ScopeGuardStartRequest`.
+pub fn verify_scope_guard_policy_snapshot(
+    data_dir: &Path,
+    expected_owner_uid: u32,
+    request: &ScopeGuardStartRequest,
+) -> Result<(), ProviderError> {
+    let store = SqliteProfiles::open_existing_for_owner(data_dir, expected_owner_uid)?;
+    let snapshot = store
+        .application_effective_policy_snapshot(&request.application_id)
+        .map_err(|err| match err {
+            ProviderError::NotFound => ProviderError::Conflict,
+            other => other,
+        })?;
+    if snapshot.application.revision != request.application_revision
+        || snapshot.group.as_ref().map(|g| g.id.as_str()) != request.group_id.as_deref()
+        || snapshot.group.as_ref().map(|g| g.revision) != request.group_revision
+    {
+        return Err(ProviderError::Conflict);
+    }
+    let policy = snapshot.effective_policy().ok_or(ProviderError::Conflict)?;
+    if matches!(
+        policy.mode,
+        ApplicationMode::NetworkProxy | ApplicationMode::WholeDevice
+    ) {
+        return Err(ProviderError::UnsupportedOperation);
+    }
+    if policy.mode != request.effective_mode {
+        return Err(ProviderError::Conflict);
+    }
+    if policy.mode == ApplicationMode::Direct {
+        if !request.explicit_direct_confirmed
+            || request.profile_id.is_some()
+            || request.profile_revision.is_some()
+        {
+            return Err(ProviderError::Conflict);
+        }
+    } else {
+        let Some(ref prof) = snapshot.profile else {
+            return Err(ProviderError::Conflict);
+        };
+        if Some(&prof.id) != request.profile_id.as_ref()
+            || Some(prof.revision) != request.profile_revision
+            || policy.profile_id.as_ref() != Some(&prof.id)
+            || policy.profile_revision != Some(prof.revision)
+        {
+            return Err(ProviderError::Conflict);
+        }
+    }
+    Ok(())
+}
+
 pub fn execute_guarded_launch_with_guard_and_roots<G: LaunchScopeGuard>(
     paths: &AppPaths,
     roots: &[PathBuf],
@@ -315,6 +385,18 @@ pub fn execute_guarded_launch_with_guard_and_roots<G: LaunchScopeGuard>(
         orig_ctx.launch_meta.app_name.as_deref(),
         orig_ctx.launch_meta.desktop_file.as_deref(),
     )?;
+    let expanded_argv_digest = compute_argv_digest(&expanded_argv);
+    let (interpreter_payload_path, interpreter_payload_stamp) = orig_ctx
+        .identity
+        .interpreter_contract
+        .as_ref()
+        .map(|contract| {
+            (
+                contract.payload_target.as_ref().map(PathBuf::from),
+                contract.payload_stamp.clone(),
+            )
+        })
+        .unwrap_or((None, None));
 
     let start_req = ScopeGuardStartRequest {
         application_id: id.clone(),
@@ -330,7 +412,12 @@ pub fn execute_guarded_launch_with_guard_and_roots<G: LaunchScopeGuard>(
             .instance_separation
             .instance_fingerprint
             .clone(),
+        real_executable_path: PathBuf::from(real_executable),
         real_executable_stamp: real_executable_stamp.clone(),
+        invocation_kind: orig_ctx.identity.invocation_kind,
+        expanded_argv_digest: expanded_argv_digest.clone(),
+        interpreter_payload_path,
+        interpreter_payload_stamp,
         explicit_direct_confirmed: request.explicit_direct_confirmed,
     };
 
@@ -396,21 +483,31 @@ pub fn execute_guarded_launch_with_guard_and_roots<G: LaunchScopeGuard>(
         return Err(ProviderError::Conflict);
     }
 
-    let mut cmd = Command::new(&assembled.program);
-    cmd.env_clear()
-        .envs(&assembled.env)
-        .args(&assembled.args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    if let Some(ref wd) = orig_ctx.launch_meta.working_directory {
-        let wd_path = Path::new(wd);
-        if wd_path.is_dir() {
-            cmd.current_dir(wd_path);
-        }
-    }
+    let program_path = PathBuf::from(&assembled.program);
+    let launch_program_stamp = if program_path.is_absolute() {
+        stamp_of_regular_exe(&program_path).ok()
+    } else {
+        None
+    };
+    let working_directory = orig_ctx
+        .launch_meta
+        .working_directory
+        .as_deref()
+        .map(PathBuf::from)
+        .filter(|wd| wd.is_dir());
+    let confined_spec = ConfinedLaunchSpec {
+        program: program_path,
+        args: assembled.args,
+        env: assembled.env,
+        working_directory,
+        real_executable_path: PathBuf::from(real_executable),
+        real_executable_stamp,
+        launch_program_stamp,
+        invocation_kind: orig_ctx.identity.invocation_kind,
+        expanded_argv_digest,
+    };
 
-    let mut child = match cmd.spawn() {
+    let mut child = match guard.spawn_confined(&lease, &confined_spec) {
         Ok(c) => c,
         Err(_) => {
             let _ = guard.revoke_and_release(lease, GuardReleaseReason::SpawnFailed);
@@ -426,14 +523,32 @@ pub fn execute_guarded_launch_with_guard_and_roots<G: LaunchScopeGuard>(
         return Err(ProviderError::Conflict);
     };
 
-    let anchor = lease
-        .scope_anchor
-        .clone()
-        .unwrap_or(OwnedScopeAnchor::ProcessTreeRoot {
+    if let Err(err) = guard.attest_launched_process(&lease, pid, start_ticks, &confined_spec) {
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = guard.revoke_and_release(lease, GuardReleaseReason::SpawnFailed);
+        return Err(err);
+    }
+
+    let anchor = match lease.scope_anchor.clone() {
+        Some(OwnedScopeAnchor::DedicatedCgroupV2 {
+            cgroup_path,
+            cgroup_device,
+            cgroup_inode,
+            expected_root_pid,
+        }) => OwnedScopeAnchor::DedicatedCgroupV2 {
+            cgroup_path,
+            cgroup_device,
+            cgroup_inode,
+            expected_root_pid: expected_root_pid.or(Some((pid, start_ticks))),
+        },
+        Some(other) => other,
+        None => OwnedScopeAnchor::ProcessTreeRoot {
             root_pid: pid,
             root_start_ticks: start_ticks,
             expected_executable: None,
-        });
+        },
+    };
     let scope_attribution = match attribute_owned_scope(&anchor) {
         Ok(rep) => rep,
         Err(err) => {
@@ -466,5 +581,6 @@ pub fn execute_guarded_launch_with_guard_and_roots<G: LaunchScopeGuard>(
         receipt,
         child,
         lease: Some(lease),
+        confined_spec,
     })
 }
