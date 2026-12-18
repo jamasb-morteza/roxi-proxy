@@ -216,15 +216,16 @@ Primary goal: a user adds the Omarchy plugin with one command, then can install 
 ## RP-12 — advanced connection intelligence [P2, TODO]
 - Explicit policy-driven failover, chaining, load balancing, smart selection, traffic analytics, quality scoring and provider distribution. Never silently fall back to direct; dependency-safe chain import remains P0.
 
-## RP-13 — RoxiProxy interactive TUI and monitor [P3, BACKLOG / DEFERRED]
-- First-class menu-driven terminal client, not just a dashboard. `roxiproxy tui` and `roxiproxy monitor`; proposed Ratatui/Crossterm/Tokio. See TUI.md.
+## RP-13 — RoxiProxy SSH-first interactive TUI and monitor [P3, BACKLOG / DEFERRED]
+- First-class, polished full-screen terminal client for local use and headless Linux servers over SSH; no desktop session, display server, GTK/Qt, X11 or Wayland dependency. Entry points: `roxiproxy tui` and `roxiproxy monitor`; proposed Ratatui/Crossterm/Tokio. See TUI.md.
+- Deliver a coherent RoxiProxy-only TUI design system: responsive multi-panel layouts, theme/color fallbacks, tables, status indicators, charts/sparklines, forms, selectors, dialogs, command palette and keyboard hints. Keyboard-first; mouse optional; no Nerd Font requirement; Unicode with ASCII fallback.
 - RP-13.01 shell, Core status/service actions after RP-02.04.
 - RP-13.02 connection CRUD/lifecycle, probes, timelines and histograms after RP-04.
 - RP-13.03 attributed live RX/TX and bounded opt-in speed tests after RP-04F/provider capabilities.
 - RP-13.04 applications/groups, subscriptions/import, engines and launch recovery after RP-04/RP-05.
 - RP-13.05 routing, device, DNS and kill switch controls after RP-06.
-- RP-13.06 events/logs/settings, command palette, terminal UX and integration tests.
-- Shared versioned IPC and Action + DTO, no direct configuration/engine access, no fabricated metrics, no silent direct fallback. TUI is P3, deferred until Core, installer, Omarchy integration and provider/routing parity are stable. Do not start TUI implementation or add dependencies unless explicitly reprioritized; current RP-02.04 priority is unchanged.
+- RP-13.06 events/logs/settings, command palette, in-project TUI components, terminal compatibility and integration tests.
+- Shared versioned IPC and Action + DTO, no direct configuration/engine access, no fabricated metrics, no silent direct fallback. Preserve non-interactive CLI/JSON; handle SSH disconnect/reconnect and always restore terminal state. This is scoped to RoxiProxy only. TUI is P3 and remains deferred until Core, installer, Omarchy integration and provider/routing parity are stable. Infrastructure remains the priority; do not start implementation or add dependencies unless explicitly reprioritized.
 
 ## RP-14 — Optional Android VPN Runtime & Automation Engine [P3, LAST PRIORITY / DEFERRED]
 - RP-14.01: feasibility and capability matrix for ReDroid, Waydroid and Android Emulator headless; assess Android VPNService/TUN, binder/KVM/container permissions, CPU/RAM/storage, APK ABI, optional Google services and licensing. Explore a stripped AOSP/RoxiDroid image only after measurements; no promised size or universal compatibility.
