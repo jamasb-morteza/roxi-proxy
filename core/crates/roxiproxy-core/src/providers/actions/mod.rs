@@ -25,6 +25,13 @@ pub use managed_launcher::{
     preview_managed_launcher_with_roots, reconcile_managed_launchers, restore_managed_launcher,
     verify_scope_guard_policy_snapshot,
 };
+#[cfg(target_os = "linux")]
+mod routing_policy;
+#[cfg(target_os = "linux")]
+pub use routing_policy::{
+    clear_whole_device_policy, initialize_routing_policy, plan_routing_policy,
+    set_whole_device_policy, show_whole_device_policy,
+};
 mod provider_registry;
 pub use provider_registry::{engine_registry, find_provider, provider_registry};
 #[cfg(target_os = "linux")]

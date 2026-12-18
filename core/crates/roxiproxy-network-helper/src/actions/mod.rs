@@ -37,3 +37,7 @@ pub use native_confinement::{native_bridge_entry, provisioned_bridge_entry};
 
 mod observe_fixture_flow;
 pub use observe_fixture_flow::observe_fixture_flow;
+mod multi_scope_routing;
+pub use multi_scope_routing::{
+    apply_multi_scope_fixture, revoke_multi_scope_fixture, teardown_multi_scope_fixture,
+};

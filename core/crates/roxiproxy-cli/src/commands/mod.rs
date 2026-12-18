@@ -145,6 +145,12 @@ pub enum Command {
         #[arg(long, default_value_t = 5000, value_parser = clap::value_parser!(u64).range(100..=30000))]
         wait_ms: u64,
     },
+    /// Inspect, configure, or plan per-app, group, and whole-device routing policies.
+    #[cfg(target_os = "linux")]
+    Routing {
+        #[command(subcommand)]
+        command: RoutingAdminCommand,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -717,4 +723,49 @@ pub struct ApplicationPreflightArgs {
     pub timeout_ms: u64,
     #[arg(long)]
     pub alternative: bool,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Subcommand)]
+pub enum RoutingAdminCommand {
+    /// Explicitly migrate the existing v10 store to schema v11 for whole-device routing policy.
+    Init {
+        #[arg(long)]
+        consent: bool,
+    },
+    /// Read-only inspection of the saved whole-device routing policy (requires no app detection).
+    WholeDeviceShow,
+    /// Configure the standalone whole-device default routing policy against an existing profile revision.
+    WholeDeviceSet {
+        #[arg(long)]
+        profile_id: String,
+        #[arg(long)]
+        profile_revision: u64,
+        #[arg(long)]
+        expected_revision: u64,
+        #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
+        lan_bypass: bool,
+        #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
+        allow_ipv6: bool,
+        #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
+        allow_udp: bool,
+        #[arg(long, default_value_t = false, action = clap::ArgAction::Set)]
+        allow_quic: bool,
+        #[arg(long, default_value = "provider_only")]
+        dns_mode: String,
+        #[arg(long)]
+        consent: bool,
+    },
+    /// Disable and clear the saved whole-device default routing policy.
+    WholeDeviceClear {
+        #[arg(long)]
+        expected_revision: u64,
+        #[arg(long)]
+        consent: bool,
+    },
+    /// Compute deterministic precedence and capability-verdict plan across app, group, and whole-device scopes.
+    Plan {
+        #[arg(long = "app")]
+        app_ids: Vec<String>,
+    },
 }

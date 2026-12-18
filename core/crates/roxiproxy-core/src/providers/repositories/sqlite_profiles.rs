@@ -6,6 +6,7 @@ mod metadata_import;
 mod metadata_snapshot;
 mod probe_history;
 mod refresh_policy;
+mod routing_policy;
 mod session_probe_history;
 mod subscription_history;
 mod subscription_import;
@@ -115,7 +116,7 @@ impl SqliteProfiles {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .map_err(storage)?;
-        if application != APP_ID || !matches!(version, 1..=10) {
+        if application != APP_ID || !matches!(version, 1..=11) {
             return Err(ProviderError::Schema);
         }
         for name in ["profiles", "vault_meta"] {
@@ -157,6 +158,9 @@ impl SqliteProfiles {
         }
         if version >= 10 {
             application_environment::verify(&conn)?;
+        }
+        if version >= 11 {
+            routing_policy::verify(&conn)?;
         }
         Ok(Self { conn, dir })
     }
@@ -215,7 +219,7 @@ impl SqliteProfiles {
                 return Err(ProviderError::Schema);
             }
             tx.execute_batch(SCHEMA).map_err(storage)?;
-        } else if application != APP_ID || !matches!(version, 1..=10) {
+        } else if application != APP_ID || !matches!(version, 1..=11) {
             return Err(ProviderError::Schema);
         }
         // Verify schema is usable without interpreting arbitrary SQL or views.
@@ -260,6 +264,9 @@ impl SqliteProfiles {
         }
         if version >= 10 {
             application_environment::verify(&tx)?;
+        }
+        if version >= 11 {
+            routing_policy::verify(&tx)?;
         }
         tx.commit().map_err(storage)?;
         sync_dir(&dir)?;
@@ -511,6 +518,20 @@ impl ProfileRepository for SqliteProfiles {
                 [id.as_str()],|r|r.get(0)).map_err(storage)?;
             if referenced {
                 return Err(ProviderError::InvalidField("profile_has_application_rules"));
+            }
+        }
+        if version >= 11 {
+            let referenced: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM whole_device_policy WHERE profile_id=?1)",
+                    [id.as_str()],
+                    |r| r.get(0),
+                )
+                .map_err(storage)?;
+            if referenced {
+                return Err(ProviderError::InvalidField(
+                    "profile_has_whole_device_policy",
+                ));
             }
         }
         tx.execute("DELETE FROM profiles WHERE id=?1", [id.as_str()])

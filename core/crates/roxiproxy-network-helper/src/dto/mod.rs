@@ -10,3 +10,5 @@ pub use confined_launch::{
 };
 mod flow_evidence;
 pub use flow_evidence::*;
+mod multi_scope_routing;
+pub use multi_scope_routing::MultiScopeRoutingSummaryDto;

@@ -87,3 +87,9 @@ pub use application_identity::{
     compute_instance_fingerprint, is_ambient_shared_cgroup, is_browser_host_executable,
     is_shared_host_executable, normalize_url_origin,
 };
+mod routing_policy;
+pub use routing_policy::{
+    CoexistenceConflictKind, DnsPolicyMode, RoutingPrecedenceSource, ScopeCoexistenceInput,
+    TrafficCapabilities, TrafficCapabilityVerdict, TrafficDisposition, WholeDevicePolicy,
+    WholeDevicePolicyTarget, evaluate_traffic_capabilities, validate_coexistence,
+};

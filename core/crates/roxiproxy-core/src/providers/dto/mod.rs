@@ -90,3 +90,8 @@ pub use managed_launcher::{
     ManagedLauncherPolicyManifest, ManagedLauncherPreview, ManagedLauncherReconcileReport,
     ManagedLauncherRecordDto, ManagedLauncherStatusReport, RestoreManagedLauncherInput,
 };
+mod routing_policy;
+pub use routing_policy::{
+    ClearWholeDevicePolicyInput, RoutingCoexistencePlanDto, ScopeRoutingPlanEntry,
+    SetWholeDevicePolicyInput, WholeDevicePolicyDto,
+};

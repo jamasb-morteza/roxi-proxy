@@ -42,3 +42,7 @@ pub use subscription_admin::SubscriptionAdminResponse;
 mod application_admin;
 #[cfg(target_os = "linux")]
 pub use application_admin::{ApplicationAdminResponse, ApplicationPreflightResult};
+#[cfg(target_os = "linux")]
+mod routing_admin;
+#[cfg(target_os = "linux")]
+pub use routing_admin::RoutingAdminResponse;

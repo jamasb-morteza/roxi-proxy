@@ -198,6 +198,10 @@ pub fn run() -> ExitCode {
         Command::Events { count, wait_ms } => {
             run_async(actions::read_events(&paths, count, wait_ms), cli.json)
         }
+        #[cfg(target_os = "linux")]
+        Command::Routing { command } => {
+            emit(actions::routing_admin::run(&paths, command), cli.json)
+        }
     }
 }
 

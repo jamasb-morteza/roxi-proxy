@@ -15,3 +15,8 @@ pub use confined_launch::{
     BridgeAttestationReceipt, CONFINED_EXEC_GATE_VERSION, ConfinedExecGatePayload,
     LAUNCH_ADMISSION_VERSION, LaunchAdmissionRecord, ProviderBridgeBinding,
 };
+mod multi_scope_routing;
+pub use multi_scope_routing::{
+    EngineBypassSpec, LanBypassSpec, MultiScopeRoutingPlan, ScopeRoutingState, ScopeTrafficCaps,
+    ScopedRouteEntry,
+};

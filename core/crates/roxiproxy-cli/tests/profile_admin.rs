@@ -2489,3 +2489,173 @@ fn managed_launcher_cli_preview_status_and_fail_closed_guarded_launch() {
     assert_eq!(launch_err["error"]["code"], "UNSUPPORTED_OPERATION");
     assert_eq!(std::fs::read_to_string(&desktop).unwrap(), desktop_content);
 }
+
+#[test]
+fn routing_policy_cli_whole_device_precedence_and_fail_closed_capabilities() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    std::fs::create_dir(&home).unwrap();
+
+    let prof = invoke(
+        &home,
+        &["profile", "create", "--consent"],
+        &serde_json::to_vec(&spec()).unwrap(),
+        0,
+    );
+    let pid = prof["data"]["id"].as_str().unwrap();
+    let prev = prof["data"]["revision"].as_u64().unwrap().to_string();
+
+    // Pre-v11 read-only inspection succeeds without mutating or requiring apps.
+    let pre_show = invoke(&home, &["routing", "whole-device-show"], b"", 0);
+    assert_eq!(pre_show["data"]["kind"], "whole_device");
+    assert_eq!(pre_show["data"]["schema_initialized"], false);
+    assert_eq!(pre_show["data"]["enabled"], false);
+    assert_eq!(pre_show["data"]["requires_app_detection"], false);
+    assert_eq!(pre_show["data"]["execution_authorized"], false);
+    assert_eq!(pre_show["data"]["host_network_mutated"], false);
+
+    // Consent & sequential v1..v10 migration preconditions enforced before v11.
+    assert_eq!(
+        invoke(&home, &["routing", "init"], b"", 1)["error"]["code"],
+        "CONSENT_REQUIRED"
+    );
+    assert_eq!(
+        invoke(&home, &["routing", "init", "--consent"], b"", 1)["error"]["code"],
+        "PROVIDER_SCHEMA_UNSUPPORTED"
+    );
+
+    invoke(&home, &["group", "init", "--consent"], b"", 0);
+    for cmd in ["init", "init-history", "init-policy", "init-detached"] {
+        invoke(&home, &["subscription", cmd, "--consent"], b"", 0);
+    }
+    for cmd in ["init-probe-history", "init-session-history"] {
+        invoke(&home, &["profile", cmd, "--consent"], b"", 0);
+    }
+    invoke(&home, &["application", "init", "--consent"], b"", 0);
+    invoke(&home, &["application", "env-init", "--consent"], b"", 0);
+
+    let init = invoke(&home, &["routing", "init", "--consent"], b"", 0);
+    assert_eq!(init["data"]["kind"], "initialized");
+    assert_eq!(init["data"]["schema_version"], 11);
+
+    // Invalid QUIC without UDP rejects cleanly.
+    let bad_set = invoke(
+        &home,
+        &[
+            "routing",
+            "whole-device-set",
+            "--profile-id",
+            pid,
+            "--profile-revision",
+            &prev,
+            "--expected-revision",
+            "1",
+            "--allow-udp",
+            "false",
+            "--allow-quic",
+            "true",
+            "--consent",
+        ],
+        b"",
+        1,
+    );
+    assert_eq!(bad_set["error"]["code"], "INVALID_PROFILE");
+
+    // Configure standalone whole-device policy with zero detected/registered apps.
+    let wd_set = invoke(
+        &home,
+        &[
+            "routing",
+            "whole-device-set",
+            "--profile-id",
+            pid,
+            "--profile-revision",
+            &prev,
+            "--expected-revision",
+            "1",
+            "--lan-bypass",
+            "true",
+            "--allow-ipv6",
+            "true",
+            "--allow-udp",
+            "true",
+            "--allow-quic",
+            "false",
+            "--dns-mode",
+            "provider_only",
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    assert_eq!(wd_set["data"]["schema_initialized"], true);
+    assert_eq!(wd_set["data"]["enabled"], true);
+    assert_eq!(wd_set["data"]["revision"], 2);
+    assert_eq!(wd_set["data"]["profile_id"], pid);
+    assert_eq!(wd_set["data"]["requires_app_detection"], false);
+    assert_eq!(wd_set["data"]["execution_authorized"], false);
+    assert_eq!(wd_set["data"]["host_network_mutated"], false);
+
+    // Bound profile cannot be deleted while whole-device references it.
+    assert_eq!(
+        invoke(
+            &home,
+            &["profile", "delete", pid, "--revision", &prev, "--consent"],
+            b"",
+            1,
+        )["error"]["code"],
+        "INVALID_PROFILE"
+    );
+
+    // Plan standalone whole-device + unclassified app: SOCKS5 routes IPv4/IPv6/TCP/DNS and
+    // fails closed on UDP/QUIC with zero silent direct fallback.
+    let plan = invoke(
+        &home,
+        &["routing", "plan", "--app", "org.roxi.UnclassifiedApp"],
+        b"",
+        0,
+    );
+    assert_eq!(plan["data"]["kind"], "plan");
+    assert_eq!(plan["data"]["schema_version"], 1);
+    assert_eq!(plan["data"]["whole_device"]["schema_initialized"], true);
+    assert_eq!(plan["data"]["whole_device_requires_app_detection"], false);
+    assert_eq!(plan["data"]["execution_authorized"], false);
+    assert_eq!(plan["data"]["host_network_mutated"], false);
+    assert_eq!(plan["data"]["conflicts"], json!([]));
+    let scopes = plan["data"]["scopes"].as_array().unwrap();
+    assert_eq!(scopes.len(), 2);
+    for scope in scopes {
+        assert_eq!(scope["source"], "whole_device");
+        assert_eq!(scope["silent_direct_fallback"], false);
+        assert_eq!(scope["verdicts"]["ipv4"], "routed_via_selected_provider");
+        assert_eq!(scope["verdicts"]["ipv6"], "routed_via_selected_provider");
+        assert_eq!(scope["verdicts"]["tcp"], "routed_via_selected_provider");
+        assert_eq!(scope["verdicts"]["dns"], "routed_via_selected_provider");
+        assert_eq!(scope["verdicts"]["udp"], "blocked_unsupported_fail_closed");
+        assert_eq!(scope["verdicts"]["quic"], "blocked_unsupported_fail_closed");
+    }
+
+    // Clear whole-device policy with optimistic revision, after which profile delete works again.
+    let cleared = invoke(
+        &home,
+        &[
+            "routing",
+            "whole-device-clear",
+            "--expected-revision",
+            "2",
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    assert_eq!(cleared["data"]["enabled"], false);
+    assert_eq!(cleared["data"]["revision"], 3);
+    assert!(cleared["data"]["profile_id"].is_null());
+
+    invoke(
+        &home,
+        &["profile", "delete", pid, "--revision", &prev, "--consent"],
+        b"",
+        0,
+    );
+}
