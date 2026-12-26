@@ -295,6 +295,15 @@ pub enum ProfileAdminCommand {
         #[arg(long)]
         consent: bool,
     },
+    /// Validate a bounded manual connection JSON payload from stdin without writing.
+    PreviewManual,
+    /// Save a reviewed manual connection from stdin with encrypted credentials.
+    CreateManual {
+        #[arg(long)]
+        review_token: String,
+        #[arg(long)]
+        consent: bool,
+    },
     /// Replace metadata with exact revision; retain credential only for same endpoint.
     Update {
         id: String,

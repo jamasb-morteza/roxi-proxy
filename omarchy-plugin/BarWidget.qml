@@ -403,6 +403,14 @@ BarWidget {
     id: nativeSubscriptionImport
     allowed: root.opened && root.activeTab === 1 && root.proxyPage === 2 && root.importMethod === "subscription" && !worker.running
   }
+  NativeHandlers.ProfileInventoryBridge {
+    id: nativeManualProfiles
+    allowed: root.opened && root.activeTab === 1 && root.proxyPage === 2 && root.importMethod === "manual" && !worker.running
+  }
+  NativeHandlers.ManualConnectionBridge {
+    id: nativeManualConnection
+    allowed: root.opened && root.activeTab === 1 && root.proxyPage === 2 && root.importMethod === "manual" && !worker.running
+  }
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
@@ -1652,10 +1660,22 @@ BarWidget {
               Layout.fillWidth: true
               label: "Add from"
               value: root.importMethod
-              options: [{value: "link", label: "Connection link"}, {value: "subscription", label: "Subscription link"},
+              options: [{value: "manual", label: strings.t("manualConnection.methodOption")},
+                        {value: "link", label: "Connection link"}, {value: "subscription", label: "Subscription link"},
                         {value: "clipboard", label: "Clipboard"}, {value: "file", label: "File"},
                         {value: "existing", label: "Another app (Throne / v2rayN)"}]
               onChanged: function(selected) { root.importMethod = selected }
+            }
+            ColumnLayout {
+              Layout.fillWidth: true
+              visible: root.importMethod === "manual"
+              NativeViews.ManualConnection {
+                Layout.fillWidth: true
+                bridge: nativeManualConnection
+                profileBridge: nativeManualProfiles
+                collapsible: false
+                expanded: true
+              }
             }
             ColumnLayout {
               Layout.fillWidth: true

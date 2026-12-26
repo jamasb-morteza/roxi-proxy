@@ -51,6 +51,10 @@ mod manage_profile_metadata;
 #[cfg(target_os = "linux")]
 pub use manage_profile_metadata::{create_profile, delete_profile, show_profile, update_profile};
 #[cfg(target_os = "linux")]
+mod manual_connection;
+#[cfg(target_os = "linux")]
+pub use manual_connection::{create_manual_connection, preview_manual_connection};
+#[cfg(target_os = "linux")]
 mod manage_profile_groups;
 #[cfg(target_os = "linux")]
 pub use manage_profile_groups::{

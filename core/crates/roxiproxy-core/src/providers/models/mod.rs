@@ -8,6 +8,10 @@ pub use secret::Credential;
 mod vless_encryption;
 #[cfg(target_os = "linux")]
 pub use vless_encryption::validate_vless_encryption;
+#[cfg(target_os = "linux")]
+mod manual_connection;
+#[cfg(target_os = "linux")]
+pub use manual_connection::ManualConnection;
 mod destination;
 pub use destination::Destination;
 mod profile_group;

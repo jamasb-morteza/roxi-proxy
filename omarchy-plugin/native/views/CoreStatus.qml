@@ -35,6 +35,10 @@ ColumnLayout {
         mode:"reimport"
         allowed:root.showProfiles&&root.bridge.report.state==="ready"&&!root.bridge.busy
     }
+    NativeHandlers.ManualConnectionBridge {
+        id:manualConnection
+        allowed:root.showProfiles&&root.bridge.report.state==="ready"&&!root.bridge.busy
+    }
     NativeHandlers.SubscriptionInventoryBridge {
         id:subscriptionInventory
         allowed:root.showProfiles&&root.bridge.report.state==="ready"&&!root.bridge.busy
@@ -218,6 +222,12 @@ ColumnLayout {
         Layout.fillWidth:true
         visible:root.showProfiles
         bridge:metadataReimport
+    }
+    ManualConnection {
+        Layout.fillWidth:true
+        visible:root.showProfiles
+        bridge:manualConnection
+        profileBridge:profileInventory
     }
     SubscriptionInventory {
         Layout.fillWidth:true

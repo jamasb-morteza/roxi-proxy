@@ -8,6 +8,12 @@ mod native_probe;
 pub use native_probe::NativeProbeReport;
 mod profile_metadata;
 pub use profile_metadata::ProfileMetadata;
+mod manual_connection;
+pub use manual_connection::{
+    MAX_MANUAL_CONNECTION_BYTES, ManualAuthInput, ManualConnectionInput, ManualConnectionPreview,
+    ManualConnectionReceipt, ManualFingerprint, ManualSecurityInput, ManualShadowsocksMethod,
+    ManualSshAuthInput, ManualTransportInput, ManualVlessFlow,
+};
 mod group_metadata;
 pub use group_metadata::{GroupMetadata, GroupPage};
 mod import_preview;

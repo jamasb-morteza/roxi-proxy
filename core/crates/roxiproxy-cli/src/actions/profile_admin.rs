@@ -6,17 +6,19 @@ use roxiproxy_core::{
     paths::AppPaths,
     providers::{
         actions::{
-            apply_metadata_reimport, apply_profile_metadata, create_profile, delete_profile,
-            initialize_probe_history, initialize_session_probe_history, preview_metadata_reimport,
+            apply_metadata_reimport, apply_profile_metadata, create_manual_connection,
+            create_profile, delete_profile, initialize_probe_history,
+            initialize_session_probe_history, preview_manual_connection, preview_metadata_reimport,
             preview_profile_metadata, probe_history, session_probe_history, show_profile,
             update_profile,
         },
-        dto::MAX_PREVIEW_BYTES,
+        dto::{MAX_MANUAL_CONNECTION_BYTES, MAX_PREVIEW_BYTES},
         errors::ProviderError,
         models::{Destination, ProfileId, ProfileSpec, SessionProbeScope},
     },
 };
 use std::io::{self, Read};
+use zeroize::Zeroizing;
 
 const MAX_INPUT: u64 = 4096;
 fn read_spec() -> Result<ProfileSpec, ProviderError> {
@@ -32,6 +34,18 @@ fn read_spec() -> Result<ProfileSpec, ProviderError> {
     // Unknown fields (including secret/password) are refused. No raw
     // input or parser diagnostics are emitted to stdout/stderr.
     serde_json::from_slice(&raw).map_err(|_| ProviderError::InvalidField("spec"))
+}
+fn read_manual_connection() -> Result<Zeroizing<Vec<u8>>, ProviderError> {
+    let mut raw = Zeroizing::new(Vec::new());
+    io::stdin()
+        .lock()
+        .take(MAX_MANUAL_CONNECTION_BYTES as u64 + 1)
+        .read_to_end(&mut raw)
+        .map_err(|_| ProviderError::InvalidField("manual_connection"))?;
+    if raw.len() > MAX_MANUAL_CONNECTION_BYTES {
+        return Err(ProviderError::InvalidField("manual_connection"));
+    }
+    Ok(raw)
 }
 fn read_batch() -> Result<Vec<u8>, ProviderError> {
     let mut raw = Vec::new();
@@ -132,6 +146,23 @@ pub fn run(
         Create { consent } => {
             consent_check(consent)?;
             ProfileAdminResponse::Profile(create_profile(data, &read_spec()?, consent)?)
+        }
+        PreviewManual => {
+            let raw = read_manual_connection()?;
+            ProfileAdminResponse::ManualPreview(Box::new(preview_manual_connection(data, &raw)?))
+        }
+        CreateManual {
+            review_token,
+            consent,
+        } => {
+            consent_check(consent)?;
+            let raw = read_manual_connection()?;
+            ProfileAdminResponse::ManualCreated(Box::new(create_manual_connection(
+                data,
+                &raw,
+                &review_token,
+                consent,
+            )?))
         }
         Update {
             id,

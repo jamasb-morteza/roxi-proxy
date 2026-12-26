@@ -363,6 +363,97 @@ fn external_vless_tls_fingerprint_is_preserved_for_both_engines() {
     }
 }
 #[test]
+fn manual_connection_vault_payloads_are_accepted_by_external_launch_adapters() {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use roxiproxy_core::providers::{
+        actions::{create_manual_connection, preview_manual_connection},
+        contracts::ProfileRepository,
+        models::ProfileId,
+        repositories::SqliteProfiles,
+    };
+
+    let temp = tempfile::tempdir().unwrap();
+    let mlkem = format!(
+        "mlkem768x25519plus.native.1rtt.{}",
+        URL_SAFE_NO_PAD.encode([0x42; 1184])
+    );
+    let payloads = [
+        json!({
+            "schema_version": 1,
+            "label": "Manual VLESS Reality",
+            "engine": "sing-box",
+            "protocol": "vless",
+            "host": "reality.example.test",
+            "port": 443,
+            "transport": { "kind": "tcp" },
+            "security": {
+                "kind": "reality",
+                "server_name": "www.example.test",
+                "public_key": "jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0",
+                "short_id": "0123456789abcdef",
+                "fingerprint": "chrome"
+            },
+            "auth": { "kind": "vless", "uuid": UUID, "flow": "vision" }
+        }),
+        json!({
+            "schema_version": 1,
+            "label": "Manual Xray MLKEM",
+            "engine": "xray",
+            "protocol": "vless",
+            "host": "quantum.example.test",
+            "port": 443,
+            "transport": { "kind": "tcp" },
+            "security": { "kind": "none" },
+            "auth": { "kind": "vless", "uuid": UUID, "encryption": mlkem }
+        }),
+        json!({
+            "schema_version": 1,
+            "label": "Manual Trojan gRPC",
+            "engine": "sing-box",
+            "protocol": "trojan",
+            "host": "trojan.example.test",
+            "port": 443,
+            "transport": { "kind": "grpc", "service_name": "svc" },
+            "security": { "kind": "tls", "server_name": "trojan.example.test", "alpn": ["h2"], "fingerprint": "safari" },
+            "auth": { "kind": "trojan", "password": "fixture-password" }
+        }),
+        json!({
+            "schema_version": 1,
+            "label": "Manual Shadowsocks",
+            "engine": "xray",
+            "protocol": "shadowsocks",
+            "host": "ss.example.test",
+            "port": 8388,
+            "transport": { "kind": "tcp" },
+            "security": { "kind": "none" },
+            "auth": { "kind": "shadowsocks", "method": "aes-256-gcm", "password": "fixture-password" }
+        }),
+    ];
+
+    for payload in payloads {
+        let raw = serde_json::to_vec(&payload).unwrap();
+        let preview = preview_manual_connection(temp.path(), &raw).unwrap();
+        let receipt =
+            create_manual_connection(temp.path(), &raw, &preview.review_token, true).unwrap();
+        let repo = SqliteProfiles::open_existing(temp.path()).unwrap();
+        let id = ProfileId::parse(&receipt.profile.id).unwrap();
+        let stored_profile = repo.get(&id).unwrap();
+        let stored_cred = repo
+            .credential(&id, stored_profile.revision)
+            .unwrap()
+            .unwrap();
+        let launch = ExternalLaunch::new(stored_profile, stored_cred, 0).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        launch
+            .args("127.0.0.1:12345".parse().unwrap(), dir.path())
+            .unwrap();
+        let config: Value =
+            serde_json::from_slice(&fs::read(dir.path().join("config.json")).unwrap()).unwrap();
+        assert_eq!(config["outbounds"].as_array().unwrap().len(), 1);
+    }
+}
+
+#[test]
 #[ignore = "opt-in configuration-only validation with installed sing-box"]
 fn actual_sing_box_config_validation() {
     for (protocol, transport, security, auth, wire, tls) in cases() {
