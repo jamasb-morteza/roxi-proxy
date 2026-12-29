@@ -982,7 +982,7 @@ time.sleep(30)
                         "-n",
                         "/usr/bin/bash",
                         "-c",
-                        "echo 0 > /proc/sys/net/ipv6/conf/default/accept_dad && echo 0 > /proc/sys/net/ipv6/conf/all/accept_dad",
+                        "echo 0 > /proc/sys/net/ipv6/conf/default/accept_dad && echo 0 > /proc/sys/net/ipv6/conf/all/accept_dad && echo 0 > /proc/sys/net/ipv4/conf/default/rp_filter && echo 0 > /proc/sys/net/ipv4/conf/all/rp_filter",
                     ])
                     .env_clear()
                     .status()
@@ -1032,7 +1032,7 @@ time.sleep(30)
                     "/usr/bin/bash",
                     &[
                         "-c",
-                        "echo 0 > /proc/sys/net/ipv6/conf/default/accept_dad && echo 0 > /proc/sys/net/ipv6/conf/all/accept_dad",
+                        "echo 0 > /proc/sys/net/ipv6/conf/default/accept_dad && echo 0 > /proc/sys/net/ipv6/conf/all/accept_dad && echo 0 > /proc/sys/net/ipv4/conf/default/rp_filter && echo 0 > /proc/sys/net/ipv4/conf/all/rp_filter",
                     ],
                 );
                 net_fd_cmd(network_fd, "/usr/bin/ip", &["link", "set", "lo", "up"]);

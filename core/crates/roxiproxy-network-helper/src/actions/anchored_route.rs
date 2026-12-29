@@ -587,7 +587,7 @@ with socket.socket(fam, kind) as s:
                     "-n",
                     "/usr/bin/bash",
                     "-c",
-                    "echo 0 > /proc/sys/net/ipv6/conf/default/accept_dad && echo 0 > /proc/sys/net/ipv6/conf/all/accept_dad",
+                    "echo 0 > /proc/sys/net/ipv6/conf/default/accept_dad && echo 0 > /proc/sys/net/ipv6/conf/all/accept_dad && echo 0 > /proc/sys/net/ipv4/conf/default/rp_filter && echo 0 > /proc/sys/net/ipv4/conf/all/rp_filter",
                 ])
                 .env_clear()
                 .output()
@@ -636,7 +636,7 @@ with socket.socket(fam, kind) as s:
                     "/usr/bin/bash",
                     &[
                         "-c",
-                        "echo 0 > /proc/sys/net/ipv6/conf/default/accept_dad && echo 0 > /proc/sys/net/ipv6/conf/all/accept_dad",
+                        "echo 0 > /proc/sys/net/ipv6/conf/default/accept_dad && echo 0 > /proc/sys/net/ipv6/conf/all/accept_dad && echo 0 > /proc/sys/net/ipv4/conf/default/rp_filter && echo 0 > /proc/sys/net/ipv4/conf/all/rp_filter",
                     ],
                     None,
                 )
