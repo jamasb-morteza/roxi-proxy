@@ -202,6 +202,8 @@ pub fn run() -> ExitCode {
         Command::Routing { command } => {
             emit(actions::routing_admin::run(&paths, command), cli.json)
         }
+        #[cfg(target_os = "linux")]
+        Command::Migrate { command } => emit(actions::migrate::run(&paths, command), cli.json),
     }
 }
 

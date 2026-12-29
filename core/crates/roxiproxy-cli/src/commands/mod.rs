@@ -151,6 +151,31 @@ pub enum Command {
         #[command(subcommand)]
         command: RoutingAdminCommand,
     },
+    /// Preview or apply read-only migration from legacy omarchy-app-proxy state.
+    #[cfg(target_os = "linux")]
+    Migrate {
+        #[command(subcommand)]
+        command: MigrateCommand,
+    },
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Subcommand)]
+pub enum MigrateCommand {
+    /// Read-only discovery, validation, and sanitized preview of legacy state.json.
+    PreviewLegacy {
+        #[arg(long)]
+        legacy_dir: Option<std::path::PathBuf>,
+    },
+    /// Back up legacy state.json and convert atomically into Core SQLite v12.
+    ApplyLegacy {
+        #[arg(long)]
+        legacy_dir: Option<std::path::PathBuf>,
+        #[arg(long)]
+        review_token: String,
+        #[arg(long)]
+        consent: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]

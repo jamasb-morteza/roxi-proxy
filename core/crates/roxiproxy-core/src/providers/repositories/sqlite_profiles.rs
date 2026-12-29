@@ -2,6 +2,7 @@ mod application_environment;
 mod applications;
 mod detached_references;
 mod groups;
+mod legacy_migration;
 mod manual_connection;
 mod metadata_import;
 mod metadata_snapshot;

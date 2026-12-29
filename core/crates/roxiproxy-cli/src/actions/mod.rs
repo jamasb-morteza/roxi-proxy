@@ -56,4 +56,6 @@ pub mod application_admin;
 #[cfg(target_os = "linux")]
 pub mod application_preflight;
 #[cfg(target_os = "linux")]
+pub mod migrate;
+#[cfg(target_os = "linux")]
 pub mod routing_admin;

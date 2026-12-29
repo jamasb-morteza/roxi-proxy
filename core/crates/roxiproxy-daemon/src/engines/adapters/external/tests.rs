@@ -512,3 +512,170 @@ fn actual_xray_config_validation() {
         println!("Actual Xray config check {protocol:?}/{transport:?}/{security:?}: PASS");
     }
 }
+
+#[test]
+fn migrated_legacy_external_profiles_are_accepted_by_external_launch_adapters() {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use roxiproxy_core::{
+        paths::{AppPaths, XdgEnvironment},
+        providers::{
+            actions::{apply_legacy_migration, preview_legacy_migration},
+            contracts::ProfileRepository,
+            repositories::SqliteProfiles,
+        },
+    };
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    let legacy = root.path().join("legacy");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&legacy).unwrap();
+    let paths = AppPaths::from_environment(XdgEnvironment {
+        home: Some(home.clone()),
+        config_home: Some(home.join(".config")),
+        data_home: Some(home.join(".local/share")),
+        state_home: Some(home.join(".local/state")),
+        cache_home: Some(home.join(".cache")),
+        runtime_dir: None,
+    })
+    .unwrap();
+
+    let mlkem = format!(
+        "mlkem768x25519plus.native.1rtt.{}",
+        URL_SAFE_NO_PAD.encode([0x55; 1184])
+    );
+    let state = json!({
+        "profiles": {
+            "00000000000000000000000000000011": {
+                "name": "SB Reality",
+                "engine": "sing-box",
+                "config": {
+                    "type": "vless",
+                    "server": "127.0.0.1",
+                    "server_port": 8443,
+                    "uuid": UUID,
+                    "flow": "xtls-rprx-vision",
+                    "tls": {
+                        "enabled": true,
+                        "server_name": "server.test",
+                        "utls": { "enabled": true, "fingerprint": "chrome" },
+                        "reality": {
+                            "enabled": true,
+                            "public_key": "jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0",
+                            "short_id": "0123456789abcdef"
+                        }
+                    }
+                }
+            },
+            "00000000000000000000000000000012": {
+                "name": "SB VMess WS",
+                "engine": "sing-box",
+                "config": {
+                    "type": "vmess",
+                    "server": "127.0.0.1",
+                    "server_port": 8444,
+                    "uuid": UUID,
+                    "transport": { "type": "ws", "path": "/ws", "headers": { "Host": "ws.test" } },
+                    "tls": { "enabled": true, "server_name": "ws.test", "alpn": ["http/1.1"] }
+                }
+            },
+            "00000000000000000000000000000013": {
+                "name": "SB Trojan gRPC",
+                "engine": "sing-box",
+                "config": {
+                    "type": "trojan",
+                    "server": "127.0.0.1",
+                    "server_port": 8445,
+                    "password": "fixture-trojan-password",
+                    "transport": { "type": "grpc", "service_name": "svc" },
+                    "tls": { "enabled": true, "server_name": "trojan.test", "alpn": ["h2"] }
+                }
+            },
+            "00000000000000000000000000000014": {
+                "name": "SB SS",
+                "engine": "sing-box",
+                "config": {
+                    "type": "shadowsocks",
+                    "server": "127.0.0.1",
+                    "server_port": 8388,
+                    "method": "aes-256-gcm",
+                    "password": "fixture-ss-password"
+                }
+            },
+            "00000000000000000000000000000015": {
+                "name": "Xray MLKEM",
+                "engine": "xray",
+                "config": {
+                    "protocol": "vless",
+                    "settings": {
+                        "address": "127.0.0.1",
+                        "port": 9443,
+                        "id": UUID,
+                        "encryption": mlkem,
+                        "flow": "xtls-rprx-vision"
+                    },
+                    "streamSettings": { "network": "tcp", "security": "none" }
+                }
+            },
+            "00000000000000000000000000000016": {
+                "name": "Xray Trojan TLS",
+                "engine": "xray",
+                "config": {
+                    "protocol": "trojan",
+                    "settings": {
+                        "servers": [{
+                            "address": "127.0.0.1",
+                            "port": 9444,
+                            "password": "fixture-xray-trojan"
+                        }]
+                    },
+                    "streamSettings": {
+                        "network": "tcp",
+                        "security": "tls",
+                        "tlsSettings": { "serverName": "xtrojan.test", "alpn": ["h2"] }
+                    }
+                }
+            }
+        }
+    });
+    fs::write(
+        legacy.join("state.json"),
+        serde_json::to_vec(&state).unwrap(),
+    )
+    .unwrap();
+
+    let preview = preview_legacy_migration(&paths, &legacy).unwrap();
+    assert_eq!(preview.counts.create, 6);
+    assert_eq!(preview.counts.conflicts, 0);
+    apply_legacy_migration(&paths, &legacy, &preview.review_token, true).unwrap();
+
+    let repo = SqliteProfiles::open_existing(paths.data_dir()).unwrap();
+    let profiles = repo.list(50, None).unwrap();
+    assert_eq!(profiles.len(), 6);
+    for saved in profiles {
+        let cred = repo
+            .credential(&saved.id, saved.revision)
+            .unwrap()
+            .expect("migrated external profile must have encrypted credential");
+        let engine = saved.spec.engine;
+        let launch = ExternalLaunch::new(saved, cred, 0).unwrap();
+        let dir = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
+        let _args = launch
+            .args("127.0.0.1:12345".parse().unwrap(), dir.path())
+            .unwrap();
+        let cfg_path = dir.path().join("config.json");
+        assert_eq!(
+            fs::metadata(&cfg_path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let cfg: Value = serde_json::from_slice(&fs::read(&cfg_path).unwrap()).unwrap();
+        assert_eq!(cfg["outbounds"].as_array().unwrap().len(), 1);
+        assert_eq!(cfg["outbounds"][0]["tag"], "upstream");
+        if engine == EngineId::Xray && cfg["outbounds"][0]["protocol"] == "vless" {
+            assert_eq!(cfg["outbounds"][0]["settings"]["encryption"], mlkem);
+        }
+    }
+}

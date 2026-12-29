@@ -112,3 +112,11 @@ pub use route_rules::{
     RouteRuleConflictDto, RouteRuleDto, RouteRuleSetSnapshotDto, RouteRuleSettingsDto,
     UpdateRouteRuleSettingsInput,
 };
+#[cfg(target_os = "linux")]
+mod legacy_migration;
+#[cfg(target_os = "linux")]
+pub use legacy_migration::{
+    LEGACY_MIGRATION_SCHEMA_VERSION, LegacyAppPreviewDto, LegacyGroupPreviewDto, LegacyItemStatus,
+    LegacyMigrationCountsDto, LegacyMigrationPreviewDto, LegacyMigrationReceiptDto,
+    LegacyProfilePreviewDto, LegacyRulePreviewDto, LegacyWarningDto, MAX_LEGACY_STATE_BYTES,
+};

@@ -115,3 +115,12 @@ pub use route_rules::{
     evaluate_route_decision, ip_in_cidr_v4, ip_in_cidr_v6, is_valid_rule_id, is_valid_sha256_hex,
     mask_ipv4, mask_ipv6, normalize_domain, parse_route_matcher,
 };
+#[cfg(target_os = "linux")]
+mod legacy_migration;
+#[cfg(target_os = "linux")]
+pub use legacy_migration::{
+    CoreMigrationSnapshot, LegacyMigrationPlan, PlannedAppCreate, PlannedAppGroupCreate,
+    PlannedProfileCreate, PlannedProfileGroupCreate, PlannedRouteRuleCreate,
+    PlannedRouteRuleSettingsUpdate, PlannedWholeDeviceUpdate, resolve_app_id, resolve_hex32_id,
+    sha256_hex,
+};

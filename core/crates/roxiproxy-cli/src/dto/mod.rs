@@ -46,3 +46,7 @@ pub use application_admin::{ApplicationAdminResponse, ApplicationPreflightResult
 mod routing_admin;
 #[cfg(target_os = "linux")]
 pub use routing_admin::RoutingAdminResponse;
+#[cfg(target_os = "linux")]
+mod migrate;
+#[cfg(target_os = "linux")]
+pub use migrate::MigrateResponse;
