@@ -33,3 +33,4 @@ pub(crate) mod flow_packets;
 pub mod multi_scope_ledger;
 pub mod multi_scope_router;
 pub(crate) mod namespace_anchor;
+pub mod route_rules_router;

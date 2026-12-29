@@ -69,7 +69,7 @@ pub(super) fn verify(conn: &Connection) -> Result<(), ProviderError> {
 }
 
 fn require(conn: &Connection) -> Result<(), ProviderError> {
-    if !matches!(schema_version(conn)?, 10..=11) {
+    if !matches!(schema_version(conn)?, 10..=12) {
         return Err(ProviderError::Schema);
     }
     super::applications::verify(conn)?;
@@ -101,7 +101,7 @@ impl SqliteProfiles {
         super::applications::verify(&tx)?;
         match schema_version(&tx)? {
             9 => tx.execute_batch(SCHEMA).map_err(storage)?,
-            10 | 11 => {}
+            10..=12 => {}
             _ => return Err(ProviderError::Schema),
         }
         verify(&tx)?;
@@ -111,7 +111,7 @@ impl SqliteProfiles {
     }
 
     pub fn application_environment_enabled(&self) -> Result<bool, ProviderError> {
-        if matches!(schema_version(&self.conn)?, 10..=11) {
+        if matches!(schema_version(&self.conn)?, 10..=12) {
             super::applications::verify(&self.conn)?;
             verify(&self.conn)?;
             Ok(true)
@@ -126,7 +126,7 @@ impl SqliteProfiles {
     ) -> Result<(u64, bool, Vec<SavedAppEnvOverride>), ProviderError> {
         let tx = self.conn.unchecked_transaction().map_err(storage)?;
         let version = schema_version(&tx)?;
-        if !(9..=11).contains(&version) {
+        if !(9..=12).contains(&version) {
             return Err(ProviderError::Schema);
         }
         super::applications::verify(&tx)?;
@@ -184,7 +184,7 @@ impl SqliteProfiles {
     ) -> Result<(u64, bool, Vec<ResolvedAppEnvOverride>), ProviderError> {
         let tx = self.conn.unchecked_transaction().map_err(storage)?;
         let version = schema_version(&tx)?;
-        if !(9..=11).contains(&version) {
+        if !(9..=12).contains(&version) {
             return Err(ProviderError::Schema);
         }
         super::applications::verify(&tx)?;

@@ -737,6 +737,67 @@ pub struct ApplicationPreflightArgs {
 #[cfg(target_os = "linux")]
 #[derive(Debug, Subcommand)]
 pub enum RoutingAdminCommand {
+    /// Initialize rule storage after routing init (schema 11).
+    RulesInit {
+        #[arg(long)]
+        consent: bool,
+    },
+    /// Show saved rules and conflicts.
+    RulesShow,
+    RulesAdd {
+        #[arg(long)]
+        expected_revision: u64,
+        #[arg(long, default_value = "whole_device")]
+        scope: String,
+        #[arg(long)]
+        action: String,
+        #[arg(long)]
+        matcher: String,
+        #[arg(long, default_value_t = 100)]
+        priority: u32,
+        #[arg(long)]
+        consent: bool,
+    },
+    RulesRemove {
+        #[arg(long)]
+        expected_revision: u64,
+        #[arg(long)]
+        rule_id: String,
+        #[arg(long)]
+        consent: bool,
+    },
+    RulesSet {
+        #[arg(long)]
+        expected_revision: u64,
+        #[arg(long)]
+        mode: String,
+        #[arg(long,action=clap::ArgAction::Set)]
+        local_bypass: bool,
+        #[arg(long,action=clap::ArgAction::Set)]
+        iran_bypass: bool,
+        #[arg(long)]
+        dns_strategy: String,
+        #[arg(long)]
+        consent: bool,
+    },
+    /// Simulate a destination without resolving names or changing routes.
+    RulesEvaluate {
+        #[arg(long, required_unless_present = "ip")]
+        domain: Option<String>,
+        #[arg(long)]
+        ip: Option<std::net::IpAddr>,
+        #[arg(long,value_parser=clap::value_parser!(u16).range(1..))]
+        port: Option<u16>,
+        #[arg(long)]
+        udp: bool,
+        #[arg(long)]
+        dns: bool,
+        #[arg(long, conflicts_with = "group")]
+        app: Option<String>,
+        #[arg(long)]
+        group: Option<String>,
+    },
+
     /// Explicitly migrate the existing v10 store to schema v11 for whole-device routing policy.
     Init {
         #[arg(long)]

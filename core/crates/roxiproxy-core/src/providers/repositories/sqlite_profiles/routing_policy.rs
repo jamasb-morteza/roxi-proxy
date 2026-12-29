@@ -73,7 +73,7 @@ pub(super) fn verify(conn: &Connection) -> Result<(), ProviderError> {
 }
 
 fn require(conn: &Connection) -> Result<(), ProviderError> {
-    if schema_version(conn)? != 11 {
+    if !matches!(schema_version(conn)?, 11..=12) {
         return Err(ProviderError::Schema);
     }
     verify(conn)
@@ -147,7 +147,7 @@ impl SqliteProfiles {
                 super::application_environment::verify(&tx)?;
                 tx.execute_batch(SCHEMA).map_err(storage)?;
             }
-            11 => {}
+            11 | 12 => {}
             _ => return Err(ProviderError::Schema),
         }
         verify(&tx)?;
@@ -157,7 +157,7 @@ impl SqliteProfiles {
     }
 
     pub fn routing_policy_enabled(&self) -> Result<bool, ProviderError> {
-        if schema_version(&self.conn)? == 11 {
+        if matches!(schema_version(&self.conn)?, 11..=12) {
             verify(&self.conn)?;
             Ok(true)
         } else {

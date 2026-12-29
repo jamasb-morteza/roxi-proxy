@@ -22,3 +22,8 @@ pub use multi_scope_routing::{
 };
 mod kill_switch;
 pub use kill_switch::{KillSwitchTrigger, MULTI_SCOPE_LEDGER_VERSION, MultiScopeLedgerRecord};
+mod route_rules;
+pub use route_rules::{
+    CountryBypassSpec, DestinationRuleAction, DestinationRuleEntry, DirectBypassSpec,
+    KernelDnsStrategy, KernelRuleMode, RouteRulesEnforcementPlan,
+};

@@ -103,3 +103,15 @@ pub use route_observability::{
     RouteObservabilityState, ScopeCounters, ScopeObservabilityInput, ScopeObservabilityVerdict,
     classify_provider_error, evaluate_scope_observability, sanitize_diagnostic_message,
 };
+mod route_rules;
+pub use route_rules::{
+    BUILTIN_IRAN_DOMAIN_SUFFIXES, BUILTIN_LOCAL_DOMAIN_SUFFIXES, BUILTIN_LOCAL_IPV4_CIDRS,
+    BUILTIN_LOCAL_IPV6_CIDRS, CountryRuleBundle, DnsDecisionTarget, DnsRuleStrategy,
+    MAX_ROUTE_RULES, MAX_RULE_NOTE_BYTES, MAX_RULE_PATTERN_BYTES, MAX_RULE_SET_CIDRS,
+    MAX_RULE_SET_DOMAINS, RouteDecision, RouteDecisionTarget, RouteDecisionTier,
+    RouteEvaluationContext, RouteMatcher, RouteQuery, RouteRule, RouteRuleAction,
+    RouteRuleConflict, RouteRuleConflictKind, RouteRuleMode, RouteRuleScope, RouteRuleSettings,
+    RuleConflictSeverity, ScopeDefaultDecision, detect_route_rule_conflicts, domain_matches_suffix,
+    evaluate_route_decision, ip_in_cidr_v4, ip_in_cidr_v6, is_valid_rule_id, is_valid_sha256_hex,
+    mask_ipv4, mask_ipv6, normalize_domain, parse_route_matcher,
+};

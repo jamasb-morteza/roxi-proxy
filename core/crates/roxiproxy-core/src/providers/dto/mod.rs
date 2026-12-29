@@ -106,3 +106,9 @@ pub use route_observability::{
     ExactProbeEvidenceDto, RoutingObservabilitySnapshotDto, SanitizedFailureDto, ScopeCountersDto,
     ScopeObservabilityReportDto,
 };
+mod route_rules;
+pub use route_rules::{
+    AddRouteRuleInput, EvaluateRouteQueryInput, RemoveRouteRuleInput, RouteDecisionDto,
+    RouteRuleConflictDto, RouteRuleDto, RouteRuleSetSnapshotDto, RouteRuleSettingsDto,
+    UpdateRouteRuleSettingsInput,
+};

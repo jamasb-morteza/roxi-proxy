@@ -7,6 +7,7 @@ mod metadata_import;
 mod metadata_snapshot;
 mod probe_history;
 mod refresh_policy;
+mod route_rules;
 mod routing_policy;
 mod session_probe_history;
 mod subscription_history;
@@ -117,7 +118,7 @@ impl SqliteProfiles {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .map_err(storage)?;
-        if application != APP_ID || !matches!(version, 1..=11) {
+        if application != APP_ID || !matches!(version, 1..=12) {
             return Err(ProviderError::Schema);
         }
         for name in ["profiles", "vault_meta"] {
@@ -162,6 +163,9 @@ impl SqliteProfiles {
         }
         if version >= 11 {
             routing_policy::verify(&conn)?;
+        }
+        if version >= 12 {
+            route_rules::verify(&conn)?;
         }
         Ok(Self { conn, dir })
     }
@@ -220,7 +224,7 @@ impl SqliteProfiles {
                 return Err(ProviderError::Schema);
             }
             tx.execute_batch(SCHEMA).map_err(storage)?;
-        } else if application != APP_ID || !matches!(version, 1..=11) {
+        } else if application != APP_ID || !matches!(version, 1..=12) {
             return Err(ProviderError::Schema);
         }
         // Verify schema is usable without interpreting arbitrary SQL or views.
@@ -268,6 +272,9 @@ impl SqliteProfiles {
         }
         if version >= 11 {
             routing_policy::verify(&tx)?;
+        }
+        if version >= 12 {
+            route_rules::verify(&tx)?;
         }
         tx.commit().map_err(storage)?;
         sync_dir(&dir)?;

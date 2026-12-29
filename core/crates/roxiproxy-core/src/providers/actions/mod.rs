@@ -36,6 +36,13 @@ mod route_observability;
 #[cfg(target_os = "linux")]
 pub use route_observability::inspect_routing_observability;
 pub use route_observability::{classify_and_redact_route_failure, evaluate_observability_report};
+#[cfg(target_os = "linux")]
+mod route_rules;
+#[cfg(target_os = "linux")]
+pub use route_rules::{
+    add_route_rule, add_route_rules_batch, evaluate_route_query, initialize_route_rules,
+    inspect_route_rules, remove_route_rule, update_route_rule_settings,
+};
 mod provider_registry;
 pub use provider_registry::{engine_registry, find_provider, provider_registry};
 #[cfg(target_os = "linux")]

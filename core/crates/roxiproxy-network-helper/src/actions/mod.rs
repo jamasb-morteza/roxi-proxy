@@ -47,3 +47,7 @@ pub use kill_switch_recovery::{
     read_multi_scope_counters_fixture, reconcile_controller_crash_fixture,
     release_reconciled_fixture,
 };
+mod route_rules_enforcement;
+pub use route_rules_enforcement::{
+    apply_route_rules_fixture, replace_route_rules_fixture, teardown_route_rules_fixture,
+};

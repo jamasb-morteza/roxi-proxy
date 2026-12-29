@@ -2,6 +2,16 @@ use crate::{
     commands::RoutingAdminCommand,
     dto::{ErrorResponse, RoutingAdminResponse},
 };
+use roxiproxy_core::providers::{
+    actions as rules,
+    dto::{
+        AddRouteRuleInput, EvaluateRouteQueryInput, RemoveRouteRuleInput,
+        UpdateRouteRuleSettingsInput,
+    },
+    models::{
+        DnsRuleStrategy, RouteRuleAction, RouteRuleMode, RouteRuleScope, parse_route_matcher,
+    },
+};
 use roxiproxy_core::{
     paths::AppPaths,
     providers::{
@@ -89,6 +99,100 @@ pub fn run(
     command: RoutingAdminCommand,
 ) -> Result<RoutingAdminResponse, ErrorResponse> {
     match command {
+        RoutingAdminCommand::RulesInit { consent } => Ok(RoutingAdminResponse::Initialized {
+            schema_version: rules::initialize_route_rules(paths, consent)?,
+        }),
+        RoutingAdminCommand::RulesShow => Ok(RoutingAdminResponse::Rules(Box::new(
+            rules::inspect_route_rules(paths)?,
+        ))),
+        RoutingAdminCommand::RulesAdd {
+            expected_revision,
+            scope,
+            action,
+            matcher,
+            priority,
+            consent,
+        } => {
+            let input = AddRouteRuleInput {
+                expected_revision,
+                scope: RouteRuleScope::parse(&scope)?,
+                action: RouteRuleAction::parse(&action)?,
+                matcher: parse_route_matcher(&matcher)?,
+                priority,
+                enabled: true,
+                note: None,
+                consent,
+            };
+            Ok(RoutingAdminResponse::Rules(Box::new(
+                rules::add_route_rule(paths, &input)?,
+            )))
+        }
+        RoutingAdminCommand::RulesRemove {
+            expected_revision,
+            rule_id,
+            consent,
+        } => Ok(RoutingAdminResponse::Rules(Box::new(
+            rules::remove_route_rule(
+                paths,
+                &RemoveRouteRuleInput {
+                    expected_revision,
+                    rule_id,
+                    consent,
+                },
+            )?,
+        ))),
+        RoutingAdminCommand::RulesSet {
+            expected_revision,
+            mode,
+            local_bypass,
+            iran_bypass,
+            dns_strategy,
+            consent,
+        } => {
+            let input = UpdateRouteRuleSettingsInput {
+                expected_revision,
+                mode: RouteRuleMode::parse(&mode)?,
+                local_bypass,
+                iran_bypass,
+                dns_strategy: DnsRuleStrategy::parse(&dns_strategy)?,
+                iran_bundle_sha256: rules::inspect_route_rules(paths)?
+                    .settings
+                    .iran_bundle_sha256,
+                consent,
+            };
+            Ok(RoutingAdminResponse::Rules(Box::new(
+                rules::update_route_rule_settings(paths, &input)?,
+            )))
+        }
+        RoutingAdminCommand::RulesEvaluate {
+            domain,
+            ip,
+            port,
+            udp,
+            dns,
+            app,
+            group,
+        } => {
+            let input = EvaluateRouteQueryInput {
+                domain,
+                ip,
+                port,
+                is_udp: udp,
+                is_dns: dns,
+                app_id: app,
+                group_id: group,
+                is_engine_process: false,
+            };
+            Ok(RoutingAdminResponse::Decision(Box::new(
+                rules::evaluate_route_query(
+                    paths,
+                    &input,
+                    &load_profile_capabilities(paths)?,
+                    None,
+                )?,
+            )))
+        }
+
         RoutingAdminCommand::Init { consent } => Ok(RoutingAdminResponse::Initialized {
             schema_version: initialize_routing_policy(paths, consent)?,
         }),

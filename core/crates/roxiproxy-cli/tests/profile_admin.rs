@@ -2537,6 +2537,49 @@ fn routing_policy_cli_whole_device_precedence_and_fail_closed_capabilities() {
     let init = invoke(&home, &["routing", "init", "--consent"], b"", 0);
     assert_eq!(init["data"]["kind"], "initialized");
     assert_eq!(init["data"]["schema_version"], 11);
+    let rules = invoke(&home, &["routing", "rules-init", "--consent"], b"", 0);
+    assert_eq!(rules["data"]["schema_version"], 12);
+    let added = invoke(
+        &home,
+        &[
+            "routing",
+            "rules-add",
+            "--action",
+            "block",
+            "--matcher",
+            "exact:blocked.example",
+            "--expected-revision",
+            "1",
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    let id = added["data"]["rules"][0]["id"].as_str().unwrap();
+    let decision = invoke(
+        &home,
+        &["routing", "rules-evaluate", "--domain", "blocked.example"],
+        b"",
+        0,
+    );
+    assert_eq!(decision["data"]["matched_rule_id"], id);
+    assert_eq!(decision["data"]["target"], "blocked_fail_closed");
+    assert_eq!(decision["data"]["execution_authorized"], false);
+    let removed = invoke(
+        &home,
+        &[
+            "routing",
+            "rules-remove",
+            "--rule-id",
+            id,
+            "--expected-revision",
+            "2",
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    assert_eq!(removed["data"]["rules"], serde_json::json!([]));
 
     // Invalid QUIC without UDP rejects cleanly.
     let bad_set = invoke(

@@ -69,7 +69,7 @@ pub(super) fn verify_probe_schema(conn: &Connection) -> Result<(), ProviderError
     Ok(())
 }
 fn require(conn: &Connection) -> Result<(), ProviderError> {
-    if !matches!(schema_version(conn)?, 7..=11) {
+    if !matches!(schema_version(conn)?, 7..=12) {
         return Err(ProviderError::Schema);
     }
     verify_probe_schema(conn)
@@ -140,7 +140,7 @@ impl SqliteProfiles {
         super::detached_references::verify_detached_schema(&tx)?;
         match schema_version(&tx)? {
             6 => tx.execute_batch(SCHEMA).map_err(storage)?,
-            7..=11 => {}
+            7..=12 => {}
             _ => return Err(ProviderError::Schema),
         }
         verify_probe_schema(&tx)?;
@@ -149,7 +149,7 @@ impl SqliteProfiles {
         Ok(version)
     }
     pub fn probe_history_enabled(&self) -> Result<bool, ProviderError> {
-        if matches!(schema_version(&self.conn)?, 7..=11) {
+        if matches!(schema_version(&self.conn)?, 7..=12) {
             verify_probe_schema(&self.conn)?;
             Ok(true)
         } else {

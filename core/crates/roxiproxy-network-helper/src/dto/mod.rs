@@ -14,3 +14,5 @@ mod multi_scope_routing;
 pub use multi_scope_routing::MultiScopeRoutingSummaryDto;
 mod kill_switch;
 pub use kill_switch::{CrashRecoveryReportDto, KernelScopeCountersDto, KillSwitchStatusDto};
+mod route_rules;
+pub use route_rules::RouteRulesEnforcementSummaryDto;
