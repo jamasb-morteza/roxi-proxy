@@ -38,9 +38,9 @@ fn cli_keygen_sign_core_and_verify_round_trip() {
         .args([
             "core",
             "--cli-bin",
-            "/usr/bin/true",
+            env!("CARGO_BIN_EXE_roxiproxy-release-verify"),
             "--daemon-bin",
-            "/usr/bin/true",
+            env!("CARGO_BIN_EXE_roxiproxy-release-verify"),
             "--output-dir",
             bundle.to_str().unwrap(),
             "--private-key",
@@ -102,7 +102,7 @@ fn cli_sign_network_helper_and_verify_round_trip() {
         .args([
             "network-helper",
             "--helper-bin",
-            "/usr/bin/true",
+            env!("CARGO_BIN_EXE_roxiproxy-release-verify"),
             "--output-dir",
             bundle.to_str().unwrap(),
             "--private-key",
@@ -158,9 +158,9 @@ fn sign_rejects_world_readable_key_symlink_non_elf_and_tampering() {
         .args([
             "core",
             "--cli-bin",
-            "/usr/bin/true",
+            env!("CARGO_BIN_EXE_roxiproxy-release-verify"),
             "--daemon-bin",
-            "/usr/bin/true",
+            env!("CARGO_BIN_EXE_roxiproxy-release-verify"),
             "--output-dir",
             dir.path().join("bad-perm").to_str().unwrap(),
             "--private-key",
@@ -177,14 +177,14 @@ fn sign_rejects_world_readable_key_symlink_non_elf_and_tampering() {
     // Restore 0600 and verify symlink and non-ELF rejection.
     fs::set_permissions(&priv_key, fs::Permissions::from_mode(0o600)).unwrap();
     let sym = dir.path().join("sym-bin");
-    symlink("/usr/bin/true", &sym).unwrap();
+    symlink(env!("CARGO_BIN_EXE_roxiproxy-release-verify"), &sym).unwrap();
     let bad_sym = Command::new(env!("CARGO_BIN_EXE_roxiproxy-release-sign"))
         .args([
             "core",
             "--cli-bin",
             sym.to_str().unwrap(),
             "--daemon-bin",
-            "/usr/bin/true",
+            env!("CARGO_BIN_EXE_roxiproxy-release-verify"),
             "--output-dir",
             dir.path().join("bad-sym").to_str().unwrap(),
             "--private-key",
@@ -204,7 +204,7 @@ fn sign_rejects_world_readable_key_symlink_non_elf_and_tampering() {
             "--cli-bin",
             non_elf.to_str().unwrap(),
             "--daemon-bin",
-            "/usr/bin/true",
+            env!("CARGO_BIN_EXE_roxiproxy-release-verify"),
             "--output-dir",
             dir.path().join("bad-elf").to_str().unwrap(),
             "--private-key",
@@ -224,9 +224,9 @@ fn sign_rejects_world_readable_key_symlink_non_elf_and_tampering() {
         .args([
             "core",
             "--cli-bin",
-            "/usr/bin/true",
+            env!("CARGO_BIN_EXE_roxiproxy-release-verify"),
             "--daemon-bin",
-            "/usr/bin/true",
+            env!("CARGO_BIN_EXE_roxiproxy-release-verify"),
             "--output-dir",
             bundle.to_str().unwrap(),
             "--private-key",

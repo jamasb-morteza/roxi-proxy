@@ -40,8 +40,11 @@ pub(crate) fn summarize_probe_history(
         samples: rows.len(),
         successes,
         failures: rows.len() - successes,
-        success_rate_percent: (!rows.is_empty())
-            .then(|| 100.0 * successes as f64 / rows.len() as f64),
+        success_rate_percent: if rows.is_empty() {
+            None
+        } else {
+            Some(100.0 * successes as f64 / rows.len() as f64)
+        },
         consecutive_failures,
         failure_streak_may_be_longer: consecutive_failures > 0
             && consecutive_failures == rows.len(),
