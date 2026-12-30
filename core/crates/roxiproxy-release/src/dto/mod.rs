@@ -6,3 +6,5 @@ mod engine_manifest;
 pub use engine_manifest::EngineManifest;
 mod network_helper_manifest;
 pub use network_helper_manifest::NetworkHelperManifest;
+mod signed_bundle_report;
+pub use signed_bundle_report::{KeygenReport, SignedBundleReport};

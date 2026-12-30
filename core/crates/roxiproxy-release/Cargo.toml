@@ -25,3 +25,7 @@ tempfile.workspace = true
 [[bin]]
 name = "roxiproxy-release-verify"
 path = "src/main.rs"
+
+[[bin]]
+name = "roxiproxy-release-sign"
+path = "src/sign.rs"

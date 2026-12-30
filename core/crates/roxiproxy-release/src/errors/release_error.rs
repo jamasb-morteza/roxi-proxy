@@ -30,6 +30,8 @@ pub enum ReleaseError {
     ArtifactHash(String),
     #[error("artifact is not a compatible Linux ELF executable: {0}")]
     ArtifactFormat(String),
+    #[error("private key file must be owner-only (0600)")]
+    UnsafeKeyPermissions,
 }
 
 impl ReleaseError {
@@ -49,6 +51,7 @@ impl ReleaseError {
             Self::ArtifactSize(_) => "ARTIFACT_SIZE",
             Self::ArtifactHash(_) => "ARTIFACT_HASH",
             Self::ArtifactFormat(_) => "ARTIFACT_FORMAT",
+            Self::UnsafeKeyPermissions => "UNSAFE_KEY_PERMISSIONS",
         }
     }
 }
