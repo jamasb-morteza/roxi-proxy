@@ -22,6 +22,7 @@ ShellRoot {
     IpcHandler {
         target: "shell"
         function rescanPlugins(): void { registry.rescan() }
+        function reloadPlugins(): void { registry.rescan() }
         function listPlugins(): string {
             return JSON.stringify(Object.values(registry.installedPlugins).map(p => ({
                 id: p.id, name: p.name, kinds: p.kinds,

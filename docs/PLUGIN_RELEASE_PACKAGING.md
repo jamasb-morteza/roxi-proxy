@@ -20,6 +20,11 @@ Status: **Implemented and verified in isolated tests** (offline reproducible loc
 
 ## Remaining Release Gates (`RP-08`)
 
-- Signed remote release artifact hosting and CI automation.
-- SBOM and license audit.
+- Signed remote release artifact hosting and official key ceremony.
+- Remote CI execution on GitHub once authorized to push (`.github/workflows/ci.yml` added in `RP-08.03`).
 - Fresh-machine Wayland host acceptance without Python/Cargo/npm.
+
+## CI & Update/Rollback Lifecycle (`RP-08.03`)
+
+- `.github/workflows/ci.yml` runs `rust-core` (`fmt`, strict `clippy`, locked tests, offline SBOM/license audit), `release-signing-smoke` (`roxiproxy-release` signing tests), and `plugin-packaging` (double-stage reproducibility, strict verify, SBOM tests, legacy Python unit tests) with `permissions: contents: read`.
+- `omarchy-plugin/tests/native/test_plugin_update_rollback.py` exercises `omarchy-plugin-add` (`1.0.0`), rejection of a broken incoming update (preserving `1.0.0`), fast-forward update (`1.0.0 -> 1.1.0`), fast-forward rollback restoring the exact `1.0.0` `tree_sha256`, and `omarchy-plugin-remove` while preserving `~/.local/share/roxiproxy/shared-core-sentinel.txt`.

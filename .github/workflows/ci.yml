@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  rust-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Format check
+        working-directory: core
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        working-directory: core
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Tests
+        working-directory: core
+        run: cargo test --workspace --locked
+      - name: SBOM and license audit
+        run: python3 scripts/generate_sbom_audit.py --manifest-dir core --verify
+
+  release-signing-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Signing round-trip and negative tests
+        working-directory: core
+        run: cargo test -p roxiproxy-release --test signing --locked
+
+  plugin-packaging:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build roxiproxy-bootstrap
+        working-directory: core
+        run: cargo build -p roxiproxy-installer --bin roxiproxy-bootstrap --locked
+      - name: Reproducible plugin staging and verification
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          python3 scripts/package_plugin_release.py stage --source-dir omarchy-plugin --bootstrap-bin core/target/debug/roxiproxy-bootstrap --strict-source --output "$tmp/pkg_a"
+          python3 scripts/package_plugin_release.py stage --source-dir omarchy-plugin --bootstrap-bin core/target/debug/roxiproxy-bootstrap --strict-source --output "$tmp/pkg_b"
+          cmp -s "$tmp/pkg_a/SHA256SUMS" "$tmp/pkg_b/SHA256SUMS"
+          cmp -s "$tmp/pkg_a/release-metadata.json" "$tmp/pkg_b/release-metadata.json"
+          python3 scripts/package_plugin_release.py verify --package-dir "$tmp/pkg_a"
+      - name: SBOM audit test suite
+        run: python3 omarchy-plugin/tests/native/test_sbom_audit.py
+      - name: Legacy Python unit tests
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s omarchy-plugin/tests -p "test_*.py"
