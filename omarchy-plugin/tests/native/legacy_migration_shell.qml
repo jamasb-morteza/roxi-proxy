@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import Quickshell
 import "native/handlers" as H
 import "native/views" as V
@@ -39,9 +40,24 @@ ShellRoot {
                     require(preview.writes_performed === false && preview.legacy_untouched === true, "read-only flags")
                     require(preview.runtime_ready === false && preview.execution_authorized === false && preview.host_network_mutated === false, "safety flags")
                     require(preview.can_apply === true && preview.counts.conflicts === 0, "can_apply flags")
-                    require(preview.counts.create === 9 && preview.counts.unsupported_needs_review === 1, "preview counts: " + JSON.stringify(preview.counts))
-                    require(preview.profiles.length === 3 && preview.groups.length === 2 && preview.apps.length === 1 && preview.rules.length === 4, "preview item lengths")
+                    require(preview.counts.create === 9 && preview.counts.unsupported_needs_review === 2, "preview counts: " + JSON.stringify(preview.counts))
+                    require(preview.profiles.length === 4 && preview.groups.length === 2 && preview.apps.length === 1 && preview.rules.length === 4, "preview item lengths")
                     require(preview.profiles.some(p => p.label === "<img src=x>"), "plain label preserved")
+                    require(preview.profiles.some(p => p.label === "✅ حجم 30.0 GB | 93 روز"), "mixed Persian label preserved")
+                    require(panel.detailsExpanded === false, "details collapsed by default")
+                    const notes = panel.friendlyNotes(preview).join("\n")
+                    require(notes.length > 0, "friendly notes populated")
+                    for (const rawCode of [
+                        "ssh_missing_pinned_host_key",
+                        "unsupported_transport",
+                        "legacy_subscription_urls_not_migrated",
+                        "referenced_profile_not_migrated",
+                        "group_member_not_migrated"
+                    ]) {
+                        require(!notes.includes(rawCode), "raw warning code leaked in summary: " + rawCode)
+                    }
+                    require(!panel.friendlyReason("unsupported_transport").includes("unsupported_transport"), "friendlyReason translated")
+                    require(panel.isolateLabel("abc").startsWith("\u2068") && panel.isolateLabel("abc").endsWith("\u2069"), "bidi isolation helper")
                     const rawPreview = JSON.stringify(preview)
                     require(!rawPreview.includes(root.socksSecret), "preview leaked socks password")
                     require(!rawPreview.includes(root.mlkemKey), "preview leaked mlkem key")
@@ -64,10 +80,7 @@ ShellRoot {
                     require(!panel.applyMigration(), "view consent gate enforced")
 
                     root.step = 2
-                    Qt.callLater(() => {
-                        panel.confirmed = true
-                        if (!panel.applyMigration()) root.fail("consented apply launch")
-                    })
+                    layoutTimer.start()
                 } else if (root.step === 2) {
                     require(operation === "apply" && !!receipt && error === "" && notice === "committed", "apply receipt: " + error)
                     require(receipt.target_schema_version === 12, "target schema v12")
@@ -96,7 +109,7 @@ ShellRoot {
                 } else {
                     require(operation === "preview" && !!preview && error === "", "re-preview ok")
                     require(preview.counts.create === 0 && preview.counts.conflicts === 0 && preview.counts.already_migrated === 9, "idempotent counts: " + JSON.stringify(preview.counts))
-                    require(preview.counts.unsupported_needs_review === 1 && preview.can_apply === false, "re-preview cannot re-apply")
+                    require(preview.counts.unsupported_needs_review === 2 && preview.can_apply === false, "re-preview cannot re-apply")
                     allowed = false
                     require(!canApply && !preview && !receipt, "permission withdrawal clears state")
                     console.log("ROXI_PASS actual QML legacy migration preview, apply, redaction, and idempotency lifecycle")
@@ -108,14 +121,33 @@ ShellRoot {
         }
     }
 
-    V.LegacyMigration {
-        id: panel
-        width: 400
-        bridge: migration
-        profileBridge: profiles
-        groupBridge: groups
-        collapsible: false
-        expanded: true
+    Timer {
+        id: layoutTimer
+        interval: 150
+        onTriggered: {
+            try {
+                require(panel.implicitHeight > 0 && panel.implicitHeight < 450, "compact preview height: " + panel.implicitHeight)
+                panel.confirmed = true
+                if (!panel.applyMigration()) root.fail("consented apply launch")
+            } catch (err) {
+                root.fail(err.message)
+            }
+        }
+    }
+
+    Window {
+        visible: true
+        width: 480
+        height: 700
+        V.LegacyMigration {
+            id: panel
+            width: 460
+            bridge: migration
+            profileBridge: profiles
+            groupBridge: groups
+            collapsible: false
+            expanded: true
+        }
     }
 
     Component.onCompleted: Qt.callLater(() => {

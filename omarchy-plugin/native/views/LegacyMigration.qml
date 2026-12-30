@@ -11,6 +11,8 @@ ColumnLayout {
     property var groupBridge: null
     property bool collapsible: true
     property bool expanded: false
+    property bool detailsExpanded: false
+    property bool showBackupPath: false
     property bool confirmed: false
     property bool waitingForRefresh: false
     property string legacyDir: ""
@@ -19,20 +21,62 @@ ColumnLayout {
     readonly property color ink: Commons.Color.popups.text
     readonly property bool dark: ink.r + ink.g + ink.b > 1.5
     readonly property color accent: dark ? "#8bd5b5" : "#16694b"
-    readonly property color warn: dark ? "#f2c97d" : "#8a5a00"
+    readonly property color muted: dark ? "#b8c0cc" : "#555d69"
     readonly property color danger: dark ? "#f4a6a6" : "#ad3030"
+    readonly property color subtleBorder: Qt.rgba(ink.r, ink.g, ink.b, 0.22)
 
     Commons.Translations { id: strings; directory: Qt.resolvedUrl("../../i18n") }
 
     function previewMigration() {
         confirmed = false
+        detailsExpanded = false
+        showBackupPath = false
         return bridge.previewMigration(legacyDir)
     }
 
     function applyMigration() {
         const accepted = bridge.applyMigration(legacyDir, confirmed)
-        if (accepted) confirmed = false
+        if (accepted) {
+            confirmed = false
+            detailsExpanded = false
+            showBackupPath = false
+        }
         return accepted
+    }
+
+    function isolateLabel(value) {
+        return "\u2068" + String(value ?? "") + "\u2069"
+    }
+
+    function countCreate(items) {
+        if (!Array.isArray(items)) return 0
+        let n = 0
+        for (let i = 0; i < items.length; i++) {
+            if (items[i].status === "create") n++
+        }
+        return n
+    }
+
+    function totalItems(preview) {
+        if (!preview) return 0
+        return preview.profiles.length + preview.groups.length + preview.apps.length + preview.rules.length
+    }
+
+    function statusHeadline(preview) {
+        if (!preview) return ""
+        if (preview.counts.conflicts > 0) return strings.t("legacyMigration.statusConflict")
+        if (preview.counts.create === 0) return strings.t("legacyMigration.statusUpToDate")
+        return strings.t("legacyMigration.statusReady")
+            .arg(Commons.I18n.formatNumber(preview.counts.create))
+    }
+
+    function breakdownText(preview) {
+        if (!preview || preview.counts.create === 0) return ""
+        return strings.t("legacyMigration.statusReadyBreakdown")
+            .arg(Commons.I18n.formatNumber(countCreate(preview.profiles)))
+            .arg(Commons.I18n.formatNumber(countCreate(preview.groups)))
+            .arg(Commons.I18n.formatNumber(countCreate(preview.apps)))
+            .arg(Commons.I18n.formatNumber(countCreate(preview.rules)))
     }
 
     function statusLabel(status) {
@@ -41,17 +85,134 @@ ColumnLayout {
         case "already_migrated": return strings.t("legacyMigration.statusAlreadyMigrated")
         case "unsupported_needs_review": return strings.t("legacyMigration.statusUnsupported")
         case "conflict": return strings.t("legacyMigration.statusConflict")
-        default: return status || ""
+        default: return ""
         }
     }
 
     function statusColor(status) {
         switch (status) {
         case "create": return root.accent
-        case "unsupported_needs_review": return root.warn
         case "conflict": return root.danger
-        default: return root.ink
+        default: return root.muted
         }
+    }
+
+    function friendlyReason(reason) {
+        switch (reason) {
+        case "ssh_missing_pinned_host_key":
+        case "ssh_missing_private_key_path":
+            return strings.t("legacyMigration.reasonSshHostKey")
+        case "unsupported_transport":
+            return strings.t("legacyMigration.reasonUnsupportedTransport")
+        case "unsupported_protocol":
+        case "unsupported_engine":
+        case "unsupported_shadowsocks_method":
+        case "unsupported_shadowsocks_plugin":
+        case "unsupported_vless_flow":
+        case "unsupported_alpn":
+        case "unsupported_tls_fingerprint":
+        case "unsupported_security":
+            return strings.t("legacyMigration.reasonUnsupportedProtocol")
+        case "chained_outbound_not_supported":
+            return strings.t("legacyMigration.reasonChainedOutbound")
+        case "insecure_tls_refused":
+            return strings.t("legacyMigration.reasonInsecureTls")
+        case "invalid_legacy_profile_config":
+        case "invalid_label":
+            return strings.t("legacyMigration.reasonInvalidConfig")
+        case "profile_id_conflict":
+        case "profile_id_collision":
+        case "profile_group_conflict":
+        case "app_group_conflict":
+        case "application_conflict":
+        case "whole_device_policy_conflict":
+        case "route_rule_settings_conflict":
+        case "route_rule_conflict":
+            return strings.t("legacyMigration.reasonConflict")
+        default:
+            return reason ? strings.t("legacyMigration.reasonInvalidConfig") : ""
+        }
+    }
+
+    function friendlyNotes(preview) {
+        if (!preview || !Array.isArray(preview.warnings)) return []
+        let sshSkipped = 0
+        let transportSkipped = 0
+        let protocolSkipped = 0
+        let otherProfileSkipped = 0
+        let subsExcluded = 0
+        let unassignedRules = 0
+        let iranNeedsList = false
+        let processRules = 0
+        let invalidRules = 0
+        let automaticRules = 0
+        let otherCount = 0
+
+        for (let i = 0; i < preview.warnings.length; i++) {
+            const w = preview.warnings[i]
+            const c = w.count || 0
+            switch (w.code) {
+            case "group_member_not_migrated":
+                break
+            case "ssh_missing_pinned_host_key":
+            case "ssh_missing_private_key_path":
+                sshSkipped += c
+                break
+            case "unsupported_transport":
+                transportSkipped += c
+                break
+            case "unsupported_protocol":
+            case "unsupported_engine":
+            case "unsupported_shadowsocks_method":
+            case "unsupported_shadowsocks_plugin":
+            case "unsupported_vless_flow":
+            case "unsupported_alpn":
+            case "unsupported_tls_fingerprint":
+            case "unsupported_security":
+                protocolSkipped += c
+                break
+            case "chained_outbound_not_supported":
+            case "insecure_tls_refused":
+            case "invalid_legacy_profile_config":
+                otherProfileSkipped += c
+                break
+            case "legacy_subscription_urls_not_migrated":
+                subsExcluded += c
+                break
+            case "referenced_profile_not_migrated":
+                unassignedRules += c
+                break
+            case "legacy_iran_ruleset_requires_bundle_import":
+                iranNeedsList = true
+                break
+            case "legacy_system_process_rule_not_migrated":
+                processRules += c
+                break
+            case "invalid_legacy_route_rule":
+                invalidRules += c
+                break
+            case "legacy_automatic_saved_profile_not_applied":
+                automaticRules += c
+                break
+            default:
+                otherCount += c
+                break
+            }
+        }
+
+        const out = []
+        if (sshSkipped > 0) out.push(strings.t("legacyMigration.noteSshSkipped").arg(Commons.I18n.formatNumber(sshSkipped)))
+        if (transportSkipped > 0) out.push(strings.t("legacyMigration.noteTransportSkipped").arg(Commons.I18n.formatNumber(transportSkipped)))
+        if (protocolSkipped > 0) out.push(strings.t("legacyMigration.noteProtocolSkipped").arg(Commons.I18n.formatNumber(protocolSkipped)))
+        if (otherProfileSkipped > 0) out.push(strings.t("legacyMigration.noteOtherProfileSkipped").arg(Commons.I18n.formatNumber(otherProfileSkipped)))
+        if (subsExcluded > 0) out.push(strings.t("legacyMigration.noteSubscriptionsExcluded").arg(Commons.I18n.formatNumber(subsExcluded)))
+        if (unassignedRules > 0) out.push(strings.t("legacyMigration.noteUnassignedRules").arg(Commons.I18n.formatNumber(unassignedRules)))
+        if (iranNeedsList) out.push(strings.t("legacyMigration.noteIranList"))
+        if (processRules > 0) out.push(strings.t("legacyMigration.noteSystemProcessRules").arg(Commons.I18n.formatNumber(processRules)))
+        if (invalidRules > 0) out.push(strings.t("legacyMigration.noteInvalidRouteRules").arg(Commons.I18n.formatNumber(invalidRules)))
+        if (automaticRules > 0) out.push(strings.t("legacyMigration.noteAutomaticAppRules").arg(Commons.I18n.formatNumber(automaticRules)))
+        if (otherCount > 0) out.push(strings.t("legacyMigration.noteOther").arg(Commons.I18n.formatNumber(otherCount)))
+        return out
     }
 
     function groupKindLabel(kind) {
@@ -112,6 +273,7 @@ ColumnLayout {
         bordered: true
         focusable: true
         enabled: !root.bridge.busy
+        opacity: enabled ? 1.0 : 0.45
         onClicked: root.expanded = !root.expanded
     }
 
@@ -122,8 +284,7 @@ ColumnLayout {
 
         Text {
             Layout.fillWidth: true
-            color: root.ink
-            opacity: 0.8
+            color: root.muted
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
             text: strings.t("legacyMigration.intro")
@@ -136,6 +297,7 @@ ColumnLayout {
             bordered: true
             focusable: true
             enabled: root.bridge.allowed && !root.bridge.busy && !root.bridge.reviewBlocked
+            opacity: enabled ? 1.0 : 0.45
             onClicked: root.previewMigration()
         }
 
@@ -165,6 +327,7 @@ ColumnLayout {
             bordered: true
             focusable: true
             enabled: !!root.profileBridge && root.profileBridge.allowed && !root.profileBridge.busy
+            opacity: enabled ? 1.0 : 0.45
             onClicked: {
                 if (root.refreshCoreState()) {
                     root.waitingForRefresh = true
@@ -178,244 +341,252 @@ ColumnLayout {
             radius: Commons.Style.space(6)
             color: "transparent"
             border.width: 1
-            border.color: root.bridge.preview?.counts?.conflicts > 0 ? root.danger : root.accent
+            border.color: root.bridge.preview?.counts?.conflicts > 0 ? root.danger : root.subtleBorder
             implicitHeight: previewCol.implicitHeight + Commons.Style.space(16)
 
             ColumnLayout {
                 id: previewCol
                 anchors.fill: parent
                 anchors.margins: Commons.Style.space(8)
-                spacing: Commons.Style.space(4)
+                spacing: Commons.Style.space(6)
 
                 Text {
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
-                    color: root.ink
+                    color: root.bridge.preview?.counts?.conflicts > 0
+                        ? root.danger
+                        : (root.bridge.preview?.counts?.create > 0 ? root.accent : root.ink)
                     font.bold: true
                     wrapMode: Text.Wrap
-                    text: root.bridge.preview
-                        ? strings.t("legacyMigration.countsSummary")
-                            .arg(Commons.I18n.formatNumber(root.bridge.preview.counts.create))
-                            .arg(Commons.I18n.formatNumber(root.bridge.preview.counts.already_migrated))
-                            .arg(Commons.I18n.formatNumber(root.bridge.preview.counts.unsupported_needs_review))
-                            .arg(Commons.I18n.formatNumber(root.bridge.preview.counts.conflicts))
-                        : ""
+                    text: root.statusHeadline(root.bridge.preview)
                 }
 
                 Text {
                     Layout.fillWidth: true
+                    visible: text.length > 0
                     textFormat: Text.PlainText
-                    color: root.ink
-                    opacity: 0.75
+                    color: root.muted
                     wrapMode: Text.Wrap
-                    text: root.bridge.preview
-                        ? strings.t("legacyMigration.sourceMeta")
-                            .arg(Commons.I18n.formatNumber(root.bridge.preview.source_bytes))
-                            .arg(Commons.I18n.formatNumber(root.bridge.preview.existing_schema_version))
-                        : ""
+                    text: root.breakdownText(root.bridge.preview)
                 }
 
-                Text {
+                ColumnLayout {
                     Layout.fillWidth: true
-                    visible: (root.bridge.preview?.counts?.conflicts ?? 0) > 0
-                    textFormat: Text.PlainText
-                    color: root.danger
-                    wrapMode: Text.Wrap
-                    text: strings.t("legacyMigration.conflictNotice")
-                }
+                    visible: root.friendlyNotes(root.bridge.preview).length > 0
+                    spacing: Commons.Style.space(3)
 
-                Text {
-                    Layout.fillWidth: true
-                    visible: !!root.bridge.preview &&
-                        root.bridge.preview.counts.conflicts === 0 &&
-                        root.bridge.preview.counts.create === 0
-                    textFormat: Text.PlainText
-                    color: root.ink
-                    wrapMode: Text.Wrap
-                    text: strings.t("legacyMigration.nothingToCreate")
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    visible: (root.bridge.preview?.profiles?.length ?? 0) > 0
-                    textFormat: Text.PlainText
-                    color: root.ink
-                    font.bold: true
-                    text: strings.t("legacyMigration.profilesHeading")
-                        .arg(Commons.I18n.formatNumber(root.bridge.preview?.profiles?.length ?? 0))
-                }
-                Repeater {
-                    model: root.sliceItems(root.bridge.preview?.profiles)
-                    delegate: RowLayout {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        Text {
-                            Layout.fillWidth: true
-                            textFormat: Text.PlainText
-                            color: root.ink
-                            elide: Text.ElideRight
-                            text: modelData.label + (modelData.protocol ? " · " + modelData.protocol : "")
-                        }
-                        Text {
-                            textFormat: Text.PlainText
-                            color: root.statusColor(modelData.status)
-                            text: root.statusLabel(modelData.status) + (modelData.reason ? " (" + modelData.reason + ")" : "")
-                        }
-                    }
-                }
-                Text {
-                    Layout.fillWidth: true
-                    visible: root.overflowCount(root.bridge.preview?.profiles) > 0
-                    textFormat: Text.PlainText
-                    color: root.ink
-                    opacity: 0.7
-                    text: strings.t("legacyMigration.moreItems")
-                        .arg(Commons.I18n.formatNumber(root.overflowCount(root.bridge.preview?.profiles)))
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    visible: (root.bridge.preview?.groups?.length ?? 0) > 0
-                    textFormat: Text.PlainText
-                    color: root.ink
-                    font.bold: true
-                    text: strings.t("legacyMigration.groupsHeading")
-                        .arg(Commons.I18n.formatNumber(root.bridge.preview?.groups?.length ?? 0))
-                }
-                Repeater {
-                    model: root.sliceItems(root.bridge.preview?.groups)
-                    delegate: RowLayout {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        Text {
-                            Layout.fillWidth: true
-                            textFormat: Text.PlainText
-                            color: root.ink
-                            elide: Text.ElideRight
-                            text: root.groupKindLabel(modelData.kind) + " · " + modelData.label
-                        }
-                        Text {
-                            textFormat: Text.PlainText
-                            color: root.statusColor(modelData.status)
-                            text: root.statusLabel(modelData.status)
-                        }
-                    }
-                }
-                Text {
-                    Layout.fillWidth: true
-                    visible: root.overflowCount(root.bridge.preview?.groups) > 0
-                    textFormat: Text.PlainText
-                    color: root.ink
-                    opacity: 0.7
-                    text: strings.t("legacyMigration.moreItems")
-                        .arg(Commons.I18n.formatNumber(root.overflowCount(root.bridge.preview?.groups)))
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    visible: (root.bridge.preview?.apps?.length ?? 0) > 0
-                    textFormat: Text.PlainText
-                    color: root.ink
-                    font.bold: true
-                    text: strings.t("legacyMigration.appsHeading")
-                        .arg(Commons.I18n.formatNumber(root.bridge.preview?.apps?.length ?? 0))
-                }
-                Repeater {
-                    model: root.sliceItems(root.bridge.preview?.apps)
-                    delegate: RowLayout {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        Text {
-                            Layout.fillWidth: true
-                            textFormat: Text.PlainText
-                            color: root.ink
-                            elide: Text.ElideRight
-                            text: modelData.label_override || modelData.app_id
-                        }
-                        Text {
-                            textFormat: Text.PlainText
-                            color: root.statusColor(modelData.status)
-                            text: root.statusLabel(modelData.status)
-                        }
-                    }
-                }
-                Text {
-                    Layout.fillWidth: true
-                    visible: root.overflowCount(root.bridge.preview?.apps) > 0
-                    textFormat: Text.PlainText
-                    color: root.ink
-                    opacity: 0.7
-                    text: strings.t("legacyMigration.moreItems")
-                        .arg(Commons.I18n.formatNumber(root.overflowCount(root.bridge.preview?.apps)))
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    visible: (root.bridge.preview?.rules?.length ?? 0) > 0
-                    textFormat: Text.PlainText
-                    color: root.ink
-                    font.bold: true
-                    text: strings.t("legacyMigration.rulesHeading")
-                        .arg(Commons.I18n.formatNumber(root.bridge.preview?.rules?.length ?? 0))
-                }
-                Repeater {
-                    model: root.sliceItems(root.bridge.preview?.rules)
-                    delegate: RowLayout {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        Text {
-                            Layout.fillWidth: true
-                            textFormat: Text.PlainText
-                            color: root.ink
-                            elide: Text.ElideRight
-                            text: root.ruleKindLabel(modelData.kind) +
-                                (modelData.matcher ? " · " + modelData.matcher : (modelData.mode ? " · " + modelData.mode : ""))
-                        }
-                        Text {
-                            textFormat: Text.PlainText
-                            color: root.statusColor(modelData.status)
-                            text: root.statusLabel(modelData.status)
-                        }
-                    }
-                }
-                Text {
-                    Layout.fillWidth: true
-                    visible: root.overflowCount(root.bridge.preview?.rules) > 0
-                    textFormat: Text.PlainText
-                    color: root.ink
-                    opacity: 0.7
-                    text: strings.t("legacyMigration.moreItems")
-                        .arg(Commons.I18n.formatNumber(root.overflowCount(root.bridge.preview?.rules)))
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    visible: (root.bridge.preview?.warnings?.length ?? 0) > 0
-                    textFormat: Text.PlainText
-                    color: root.warn
-                    font.bold: true
-                    text: strings.t("legacyMigration.warningsHeading")
-                        .arg(Commons.I18n.formatNumber(root.bridge.preview?.warnings?.length ?? 0))
-                }
-                Repeater {
-                    model: root.sliceItems(root.bridge.preview?.warnings)
-                    delegate: Text {
-                        required property var modelData
+                    Text {
                         Layout.fillWidth: true
                         textFormat: Text.PlainText
-                        color: root.warn
-                        wrapMode: Text.Wrap
-                        text: modelData.code + " (" + Commons.I18n.formatNumber(modelData.count) + "): " + modelData.message
+                        color: root.ink
+                        font.bold: true
+                        text: strings.t("legacyMigration.noteHeading")
+                    }
+
+                    Repeater {
+                        model: root.friendlyNotes(root.bridge.preview)
+                        delegate: Text {
+                            required property string modelData
+                            Layout.fillWidth: true
+                            textFormat: Text.PlainText
+                            color: root.muted
+                            wrapMode: Text.Wrap
+                            text: "• " + modelData
+                        }
                     }
                 }
-                Text {
+
+                Ui.Button {
                     Layout.fillWidth: true
-                    visible: root.overflowCount(root.bridge.preview?.warnings) > 0
-                    textFormat: Text.PlainText
-                    color: root.warn
-                    opacity: 0.8
-                    text: strings.t("legacyMigration.moreItems")
-                        .arg(Commons.I18n.formatNumber(root.overflowCount(root.bridge.preview?.warnings)))
+                    visible: root.totalItems(root.bridge.preview) > 0
+                    text: root.detailsExpanded
+                        ? strings.t("legacyMigration.hideDetails")
+                        : strings.t("legacyMigration.showDetails")
+                            .arg(Commons.I18n.formatNumber(root.totalItems(root.bridge.preview)))
+                    foreground: root.muted
+                    bordered: false
+                    focusable: true
+                    onClicked: root.detailsExpanded = !root.detailsExpanded
+                }
+
+                Flickable {
+                    id: detailsFlick
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: root.detailsExpanded
+                        ? Math.min(detailsCol.implicitHeight, Commons.Style.space(240))
+                        : 0
+                    visible: root.detailsExpanded
+                    contentWidth: width
+                    contentHeight: detailsCol.implicitHeight
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
+
+                    ColumnLayout {
+                        id: detailsCol
+                        width: detailsFlick.width
+                        spacing: Commons.Style.space(4)
+
+                        Text {
+                            Layout.fillWidth: true
+                            visible: (root.bridge.preview?.profiles?.length ?? 0) > 0
+                            textFormat: Text.PlainText
+                            color: root.ink
+                            font.bold: true
+                            text: strings.t("legacyMigration.profilesHeading")
+                                .arg(Commons.I18n.formatNumber(root.bridge.preview?.profiles?.length ?? 0))
+                        }
+                        Repeater {
+                            model: root.sliceItems(root.bridge.preview?.profiles)
+                            delegate: RowLayout {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                spacing: Commons.Style.space(6)
+                                Text {
+                                    Layout.fillWidth: true
+                                    textFormat: Text.PlainText
+                                    color: root.ink
+                                    horizontalAlignment: root.LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
+                                    elide: Text.ElideRight
+                                    text: root.isolateLabel(modelData.label)
+                                }
+                                Text {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    textFormat: Text.PlainText
+                                    color: root.statusColor(modelData.status)
+                                    text: modelData.reason
+                                        ? root.statusLabel(modelData.status) + " · " + root.friendlyReason(modelData.reason)
+                                        : root.statusLabel(modelData.status)
+                                }
+                            }
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            visible: root.overflowCount(root.bridge.preview?.profiles) > 0
+                            textFormat: Text.PlainText
+                            color: root.muted
+                            text: strings.t("legacyMigration.moreItems")
+                                .arg(Commons.I18n.formatNumber(root.overflowCount(root.bridge.preview?.profiles)))
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            visible: (root.bridge.preview?.groups?.length ?? 0) > 0
+                            textFormat: Text.PlainText
+                            color: root.ink
+                            font.bold: true
+                            text: strings.t("legacyMigration.groupsHeading")
+                                .arg(Commons.I18n.formatNumber(root.bridge.preview?.groups?.length ?? 0))
+                        }
+                        Repeater {
+                            model: root.sliceItems(root.bridge.preview?.groups)
+                            delegate: RowLayout {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                spacing: Commons.Style.space(6)
+                                Text {
+                                    Layout.fillWidth: true
+                                    textFormat: Text.PlainText
+                                    color: root.ink
+                                    horizontalAlignment: root.LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
+                                    elide: Text.ElideRight
+                                    text: root.groupKindLabel(modelData.kind) + " · " + root.isolateLabel(modelData.label)
+                                }
+                                Text {
+                                    textFormat: Text.PlainText
+                                    color: root.statusColor(modelData.status)
+                                    text: root.statusLabel(modelData.status)
+                                }
+                            }
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            visible: root.overflowCount(root.bridge.preview?.groups) > 0
+                            textFormat: Text.PlainText
+                            color: root.muted
+                            text: strings.t("legacyMigration.moreItems")
+                                .arg(Commons.I18n.formatNumber(root.overflowCount(root.bridge.preview?.groups)))
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            visible: (root.bridge.preview?.apps?.length ?? 0) > 0
+                            textFormat: Text.PlainText
+                            color: root.ink
+                            font.bold: true
+                            text: strings.t("legacyMigration.appsHeading")
+                                .arg(Commons.I18n.formatNumber(root.bridge.preview?.apps?.length ?? 0))
+                        }
+                        Repeater {
+                            model: root.sliceItems(root.bridge.preview?.apps)
+                            delegate: RowLayout {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                spacing: Commons.Style.space(6)
+                                Text {
+                                    Layout.fillWidth: true
+                                    textFormat: Text.PlainText
+                                    color: root.ink
+                                    horizontalAlignment: root.LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
+                                    elide: Text.ElideRight
+                                    text: root.isolateLabel(modelData.label_override || modelData.app_id)
+                                }
+                                Text {
+                                    textFormat: Text.PlainText
+                                    color: root.statusColor(modelData.status)
+                                    text: root.statusLabel(modelData.status)
+                                }
+                            }
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            visible: root.overflowCount(root.bridge.preview?.apps) > 0
+                            textFormat: Text.PlainText
+                            color: root.muted
+                            text: strings.t("legacyMigration.moreItems")
+                                .arg(Commons.I18n.formatNumber(root.overflowCount(root.bridge.preview?.apps)))
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            visible: (root.bridge.preview?.rules?.length ?? 0) > 0
+                            textFormat: Text.PlainText
+                            color: root.ink
+                            font.bold: true
+                            text: strings.t("legacyMigration.rulesHeading")
+                                .arg(Commons.I18n.formatNumber(root.bridge.preview?.rules?.length ?? 0))
+                        }
+                        Repeater {
+                            model: root.sliceItems(root.bridge.preview?.rules)
+                            delegate: RowLayout {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                spacing: Commons.Style.space(6)
+                                Text {
+                                    Layout.fillWidth: true
+                                    textFormat: Text.PlainText
+                                    color: root.ink
+                                    horizontalAlignment: root.LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
+                                    elide: Text.ElideRight
+                                    text: root.ruleKindLabel(modelData.kind) +
+                                        (modelData.matcher ? " · " + root.isolateLabel(modelData.matcher) : (modelData.mode ? " · " + modelData.mode : ""))
+                                }
+                                Text {
+                                    textFormat: Text.PlainText
+                                    color: root.statusColor(modelData.status)
+                                    text: root.statusLabel(modelData.status)
+                                }
+                            }
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            visible: root.overflowCount(root.bridge.preview?.rules) > 0
+                            textFormat: Text.PlainText
+                            color: root.muted
+                            text: strings.t("legacyMigration.moreItems")
+                                .arg(Commons.I18n.formatNumber(root.overflowCount(root.bridge.preview?.rules)))
+                        }
+                    }
                 }
             }
         }
@@ -436,6 +607,7 @@ ColumnLayout {
             bordered: true
             focusable: true
             enabled: root.bridge.canApply && root.confirmed
+            opacity: enabled ? 1.0 : 0.45
             onClicked: root.applyMigration()
         }
 
@@ -445,7 +617,7 @@ ColumnLayout {
             radius: Commons.Style.space(6)
             color: "transparent"
             border.width: 1
-            border.color: root.accent
+            border.color: root.subtleBorder
             implicitHeight: receiptCol.implicitHeight + Commons.Style.space(16)
 
             ColumnLayout {
@@ -460,50 +632,65 @@ ColumnLayout {
                     color: root.accent
                     font.bold: true
                     wrapMode: Text.Wrap
+                    text: strings.t("legacyMigration.receiptHeadline")
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    textFormat: Text.PlainText
+                    color: root.ink
+                    wrapMode: Text.Wrap
                     text: root.bridge.receipt
                         ? strings.t("legacyMigration.receiptSummary")
-                            .arg(Commons.I18n.formatNumber(root.bridge.receipt.target_schema_version))
                             .arg(Commons.I18n.formatNumber(root.bridge.receipt.created_profiles))
-                            .arg(Commons.I18n.formatNumber(root.bridge.receipt.created_profile_groups))
-                            .arg(Commons.I18n.formatNumber(root.bridge.receipt.created_app_groups))
+                            .arg(Commons.I18n.formatNumber(root.bridge.receipt.created_profile_groups + root.bridge.receipt.created_app_groups))
                             .arg(Commons.I18n.formatNumber(root.bridge.receipt.created_apps))
-                            .arg(Commons.I18n.formatNumber(root.bridge.receipt.created_route_rules))
+                            .arg(Commons.I18n.formatNumber(
+                                (root.bridge.receipt.updated_whole_device_policy ? 1 : 0) +
+                                (root.bridge.receipt.updated_route_rule_settings ? 1 : 0) +
+                                root.bridge.receipt.created_route_rules))
                         : ""
                 }
 
                 Text {
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
-                    color: root.ink
+                    color: root.muted
                     wrapMode: Text.Wrap
                     text: root.bridge.receipt
-                        ? strings.t("legacyMigration.receiptFlags")
-                            .arg(root.bridge.receipt.updated_whole_device_policy ? strings.t("legacyMigration.yes") : strings.t("legacyMigration.no"))
-                            .arg(root.bridge.receipt.updated_route_rule_settings ? strings.t("legacyMigration.yes") : strings.t("legacyMigration.no"))
-                            .arg(Commons.I18n.formatNumber(root.bridge.receipt.already_migrated))
+                        ? strings.t("legacyMigration.receiptSkipped")
                             .arg(Commons.I18n.formatNumber(root.bridge.receipt.unsupported_needs_review))
-                        : ""
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    visible: !!root.bridge.receipt?.backup_dir
-                    textFormat: Text.PlainText
-                    color: root.ink
-                    opacity: 0.8
-                    wrapMode: Text.WrapAnywhere
-                    text: root.bridge.receipt?.backup_dir
-                        ? strings.t("legacyMigration.receiptBackup").arg(root.bridge.receipt.backup_dir)
+                            .arg(Commons.I18n.formatNumber(root.bridge.receipt.already_migrated))
                         : ""
                 }
 
                 Text {
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
-                    color: root.ink
-                    opacity: 0.8
+                    color: root.muted
                     wrapMode: Text.Wrap
                     text: strings.t("legacyMigration.receiptUntouched")
+                }
+
+                Ui.Button {
+                    Layout.fillWidth: true
+                    visible: !!root.bridge.receipt?.backup_dir
+                    text: root.showBackupPath
+                        ? strings.t("legacyMigration.receiptBackupToggleHide")
+                        : strings.t("legacyMigration.receiptBackupToggleShow")
+                    foreground: root.muted
+                    bordered: false
+                    focusable: true
+                    onClicked: root.showBackupPath = !root.showBackupPath
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    visible: root.showBackupPath && !!root.bridge.receipt?.backup_dir
+                    textFormat: Text.PlainText
+                    color: root.muted
+                    wrapMode: Text.WrapAnywhere
+                    text: root.bridge.receipt?.backup_dir ?? ""
                 }
             }
         }

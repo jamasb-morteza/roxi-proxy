@@ -61,6 +61,15 @@ with tempfile.TemporaryDirectory(prefix="roxiproxy-legacy-migration-ui-") as dir
                 "engine": "ssh",
                 "config": {"server": "ssh.ui.test", "server_port": 22, "user": "ops"},
             },
+            "legacy-mixed-bidi": {
+                "name": "✅ حجم 30.0 GB | 93 روز",
+                "engine": "xray",
+                "config": {
+                    "protocol": "vless",
+                    "settings": {"address": "bidi.ui.test", "port": 443, "id": VLESS_UUID},
+                    "streamSettings": {"network": "xhttp", "security": "tls"},
+                },
+            },
         },
         "groups": {
             "profiles": {"pg-ui": "UI Profiles"},
