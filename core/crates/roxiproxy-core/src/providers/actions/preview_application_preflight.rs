@@ -1,7 +1,7 @@
 use crate::{
     paths::AppPaths,
     providers::{
-        adapters::applications::discover_application_for_paths,
+        adapters::applications::discover_application_paths_for_review,
         dto::{ApplicationPolicyInfo, ApplicationPreflightInput, ApplicationPreflightReview},
         errors::ProviderError,
         models::{ApplicationId, ApplicationMode, Destination, EngineId, ProfileId, Protocol},
@@ -46,7 +46,7 @@ pub fn preview_application_preflight(
     if !matches_policy && !input.alternative {
         return Err(ProviderError::Conflict);
     }
-    let discovered = discover_application_for_paths(paths, id.as_str())?;
+    let discovered = discover_application_paths_for_review(paths, id.as_str())?;
     let executable = discovered
         .executable
         .as_deref()

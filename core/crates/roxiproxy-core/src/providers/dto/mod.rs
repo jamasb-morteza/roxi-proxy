@@ -60,6 +60,8 @@ pub use application::{
     ApplicationLaunchPlan, ApplicationMutation, ApplicationPolicyInfo, ApplicationProfileInfo,
     DiscoveredApplication, EffectiveApplicationPolicy, RuntimeDetection,
 };
+mod application_entry_paths;
+pub use application_entry_paths::ApplicationEntryPaths;
 mod application_environment;
 pub use application_environment::{
     ApplicationEnvOverrideEntry, ApplicationEnvPolicySummary, AssembleLaunchEnvironmentInput,

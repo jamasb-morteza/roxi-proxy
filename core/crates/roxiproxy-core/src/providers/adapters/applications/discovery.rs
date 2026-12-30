@@ -1,5 +1,5 @@
 use crate::providers::{
-    dto::{DiscoveredApplication, RuntimeDetection},
+    dto::{ApplicationEntryPaths, DiscoveredApplication, RuntimeDetection},
     errors::ProviderError,
     models::{ApplicationRuntime, MAX_APPLICATIONS, RuntimeConfidence},
 };
@@ -691,6 +691,94 @@ pub fn discover_applications() -> Result<Vec<DiscoveredApplication>, ProviderErr
     discover_applications_at(&home, &data_home)
 }
 
+fn desktop_entry_paths(path: &Path) -> Option<ApplicationEntryPaths> {
+    let raw = read_regular(path, MAX_DESKTOP_BYTES);
+    let (_name, _description, _icon, _exec, argv) = parse_entry(&raw)?;
+    let args = unwrapped(&argv);
+    let executable = args.first().and_then(|v| resolve_executable(v));
+    Some(ApplicationEntryPaths {
+        desktop_file: Some(path.to_string_lossy().into_owned()),
+        executable: executable.map(|p| p.to_string_lossy().into_owned()),
+    })
+}
+fn find_user_executable_path(home: &Path, wanted: &str) -> Option<PathBuf> {
+    let mut seen = HashSet::new();
+    for dir in [
+        home.join(".local/bin"),
+        home.join("Applications"),
+        home.join("Downloads"),
+    ]
+    .iter()
+    {
+        let Ok(entries) = fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if seen.len() >= MAX_USER_BINARIES {
+                break;
+            }
+            let path = entry.path();
+            let Ok(meta) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() || !meta.is_file() || !is_executable(&path) {
+                continue;
+            }
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            let appimage = name.to_ascii_lowercase().ends_with(".appimage");
+            if !appimage && dir.file_name().is_some_and(|n| n == "Downloads") {
+                continue;
+            }
+            let Ok(real) = fs::canonicalize(&path) else {
+                continue;
+            };
+            if !seen.insert(real.clone()) {
+                continue;
+            }
+            if stable_executable_id(&real) == wanted {
+                return Some(real);
+            }
+        }
+    }
+    None
+}
+/// Lightweight path-only lookup for preflight review and periodic rechecks.
+/// Preserves desktop shadowing and `exec:` matching rules without scanning
+/// target binaries for runtime classification.
+pub fn discover_application_paths_for_review(
+    paths: &crate::paths::AppPaths,
+    id: &str,
+) -> Result<ApplicationEntryPaths, ProviderError> {
+    let home = paths
+        .bin_dir()
+        .parent()
+        .and_then(Path::parent)
+        .ok_or(ProviderError::InvalidField("home"))?;
+    let data_home = paths
+        .data_dir()
+        .parent()
+        .ok_or(ProviderError::InvalidField("data_home"))?;
+    if id.starts_with("exec:") {
+        let executable = find_user_executable_path(home, id).ok_or(ProviderError::NotFound)?;
+        return Ok(ApplicationEntryPaths {
+            desktop_file: None,
+            executable: Some(executable.to_string_lossy().into_owned()),
+        });
+    }
+    for root in desktop_roots(home, data_home) {
+        let mut files = Vec::new();
+        walk_desktops(&root, &root, 0, &mut files);
+        files.sort();
+        for path in files {
+            if desktop_key(&root, &path).as_deref() == Some(id) {
+                // Even hidden/malformed higher-priority entries shadow the
+                // lower-priority source, matching full discovery.
+                return desktop_entry_paths(&path).ok_or(ProviderError::NotFound);
+            }
+        }
+    }
+    Err(ProviderError::NotFound)
+}
 /// The review and route adapter must use the same explicit account paths as
 /// the repository, rather than silently switching to the ambient HOME.
 pub fn discover_application_for_paths(
@@ -820,5 +908,57 @@ mod tests {
         let result = runtime(&[exe.to_string_lossy().into_owned()], Some(&exe), "desktop");
         assert_eq!(result.runtime, ApplicationRuntime::Unknown);
         assert!(result.warnings.iter().any(|w| w.contains("Conflicting")));
+    }
+    #[test]
+    fn review_paths_match_discovery_respect_shadowing_and_find_user_exec() {
+        use crate::paths::{AppPaths, XdgEnvironment};
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        let data_home = home.join(".local/share");
+        let apps_dir = data_home.join("applications");
+        let bin_dir = home.join(".local/bin");
+        fs::create_dir_all(&apps_dir).unwrap();
+        fs::create_dir_all(&bin_dir).unwrap();
+        let exe = bin_dir.join("sample-app");
+        fs::write(&exe, b"\x7fELF\0sample-app").unwrap();
+        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+        let desktop = apps_dir.join("sample.desktop");
+        fs::write(
+            &desktop,
+            format!(
+                "[Desktop Entry]\nType=Application\nName=Sample\nExec={} %U\n",
+                exe.display()
+            ),
+        )
+        .unwrap();
+        let paths = AppPaths::from_environment(XdgEnvironment {
+            home: Some(home.clone()),
+            data_home: Some(data_home),
+            ..Default::default()
+        })
+        .unwrap();
+        let full = discover_application_for_paths(&paths, "desktop:sample.desktop").unwrap();
+        let lite = discover_application_paths_for_review(&paths, "desktop:sample.desktop").unwrap();
+        assert_eq!(lite.desktop_file, full.desktop_file);
+        assert_eq!(lite.executable, full.executable);
+
+        let real_exe = fs::canonicalize(&exe).unwrap();
+        let exec_id = stable_executable_id(&real_exe);
+        let exec_lite = discover_application_paths_for_review(&paths, &exec_id).unwrap();
+        assert_eq!(exec_lite.desktop_file, None);
+        assert_eq!(
+            exec_lite.executable.as_deref(),
+            Some(real_exe.to_str().unwrap())
+        );
+
+        fs::write(
+            &desktop,
+            "[Desktop Entry]\nType=Application\nName=Hidden\nHidden=true\nExec=/bin/true\n",
+        )
+        .unwrap();
+        assert!(matches!(
+            discover_application_paths_for_review(&paths, "desktop:sample.desktop"),
+            Err(ProviderError::NotFound)
+        ));
     }
 }

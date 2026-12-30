@@ -411,12 +411,20 @@ impl AppRouteFixture {
         })
         .unwrap();
         let desktop = home.join(".local/share/applications/roxiproxy-owned-route-qa.desktop");
+        let qa_app = home.join(".local/bin/qa-app");
         let sentinel = home.join("unexpected-launch");
         std::fs::create_dir_all(desktop.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(qa_app.parent().unwrap()).unwrap();
+        std::fs::write(&qa_app, b"\x7fELF\0qa-app").unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&qa_app, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
         std::fs::write(
             &desktop,
             format!(
-                "[Desktop Entry]\nType=Application\nName=Owned route QA\nExec=/usr/bin/touch {}\n",
+                "[Desktop Entry]\nType=Application\nName=Owned route QA\nExec={} {}\n",
+                qa_app.display(),
                 sentinel.display()
             ),
         )
@@ -450,7 +458,7 @@ impl AppRouteFixture {
                 &app,
                 "desktop",
                 Some(desktop.to_str().unwrap()),
-                Some("/usr/bin/touch"),
+                Some(qa_app.to_str().unwrap()),
             )
             .unwrap();
         store
