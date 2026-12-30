@@ -92,16 +92,13 @@ ColumnLayout {
             placeholderTextColor: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.65)
             background: Rectangle { radius: 6; color: root.surface; border.color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.24) }
         }
-        Controls.ComboBox {
+        ThemedComboBox {
             Layout.fillWidth: true
+            foreground: root.foreground
+            surface: root.surface
             model: [qsTr("All severities"), qsTr("Info"), qsTr("Success"), qsTr("Warning"), qsTr("Error")]
             currentIndex: ["", "info", "success", "warning", "error"].indexOf(root.severity)
             onActivated: root.severity = ["", "info", "success", "warning", "error"][currentIndex]
-            palette.buttonText: root.foreground
-            palette.text: root.foreground
-            palette.base: root.surface
-            palette.button: root.surface
-            palette.window: root.surface
         }
         RowLayout {
             Layout.fillWidth: true

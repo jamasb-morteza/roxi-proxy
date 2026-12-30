@@ -24,6 +24,7 @@ BarWidget {
   property var installed: []
   property string newlyAddedApp: ""
   readonly property var availableApps: installed.filter(item => !apps.some(appItem => appItem.id === item.id))
+  function isolateBidi(value) { return "\u2068" + String(value || "") + "\u2069" }
   function addApplication(id) {
     if (worker.running || !availableApps.some(item => item.id === id)) return
     addAppPopover.close()
@@ -1373,7 +1374,9 @@ BarWidget {
             Label {
               Layout.fillWidth: true
               text: root.proxyPage === 2 ? "Add connection" : root.selectedProxyGroup
-                ? root.groups.profiles?.[root.selectedProxyGroup] || "" : (root.selectedProxy?.label || "Select a proxy")
+                ? root.isolateBidi(root.groups.profiles?.[root.selectedProxyGroup] || "")
+                : (root.selectedProxy?.label ? root.isolateBidi(root.selectedProxy.label) : "Select a proxy")
+              horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
               font.pixelSize: Style.font.subtitle
               font.bold: true
               elide: Text.ElideRight

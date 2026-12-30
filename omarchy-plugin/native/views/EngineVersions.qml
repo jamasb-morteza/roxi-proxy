@@ -31,6 +31,7 @@ ColumnLayout {
         text:root.snapshot?qsTr("Refresh managed versions"):qsTr("Manage versions")
         foreground:root.foreground;bordered:true
         enabled:!root.bridge.busy&&!root.bridge.blocked
+        opacity:enabled?1.0:0.45
         onClicked:root.bridge.loadVersions(root.engineId)
     }
     Text {
@@ -60,10 +61,10 @@ ColumnLayout {
                 Text {Layout.fillWidth:true;color:tile.modelData.verified?(root.dark?"#8bd5b5":"#16694b"):(root.dark?"#f4a6a6":"#ad3030");text:tile.modelData.verified?qsTr("Signature verified · %1").arg(Bytes.formatBytes(tile.modelData.verified_size)):qsTr("Invalid: %1").arg(tile.modelData.detail);wrapMode:Text.Wrap;textFormat:Text.PlainText}
                 RowLayout {
                     Layout.fillWidth:true
-                    Ui.Button {Layout.fillWidth:true;visible:tile.modelData.verified&&root.snapshot?.selected!==tile.modelData.version;text:qsTr("Select…");foreground:root.foreground;bordered:true;enabled:!root.bridge.busy&&!root.bridge.blocked;onClicked:root.request("select",tile.modelData.version)}
-                    Ui.Button {Layout.fillWidth:true;visible:tile.modelData.verified&&root.snapshot?.selected===tile.modelData.version;text:qsTr("Unselect…");foreground:root.foreground;bordered:true;enabled:!root.bridge.busy&&!root.bridge.blocked;onClicked:root.request("unselect",tile.modelData.version)}
-                    Ui.Button {Layout.fillWidth:true;text:qsTr("Repair…");foreground:root.foreground;bordered:true;enabled:!root.bridge.busy&&!root.bridge.blocked;onClicked:root.request("repair",tile.modelData.version)}
-                    Ui.Button {Layout.fillWidth:true;visible:tile.modelData.verified&&root.snapshot?.selected!==tile.modelData.version;text:qsTr("Remove…");foreground:root.dark?"#f4a6a6":"#ad3030";bordered:true;enabled:!root.bridge.busy&&!root.bridge.blocked;onClicked:root.request("uninstall",tile.modelData.version)}
+                    Ui.Button {Layout.fillWidth:true;visible:tile.modelData.verified&&root.snapshot?.selected!==tile.modelData.version;text:qsTr("Select…");foreground:root.foreground;bordered:true;enabled:!root.bridge.busy&&!root.bridge.blocked;opacity:enabled?1.0:0.45;onClicked:root.request("select",tile.modelData.version)}
+                    Ui.Button {Layout.fillWidth:true;visible:tile.modelData.verified&&root.snapshot?.selected===tile.modelData.version;text:qsTr("Unselect…");foreground:root.foreground;bordered:true;enabled:!root.bridge.busy&&!root.bridge.blocked;opacity:enabled?1.0:0.45;onClicked:root.request("unselect",tile.modelData.version)}
+                    Ui.Button {Layout.fillWidth:true;text:qsTr("Repair…");foreground:root.foreground;bordered:true;enabled:!root.bridge.busy&&!root.bridge.blocked;opacity:enabled?1.0:0.45;onClicked:root.request("repair",tile.modelData.version)}
+                    Ui.Button {Layout.fillWidth:true;visible:tile.modelData.verified&&root.snapshot?.selected!==tile.modelData.version;text:qsTr("Remove…");foreground:root.dark?"#f4a6a6":"#ad3030";bordered:true;enabled:!root.bridge.busy&&!root.bridge.blocked;opacity:enabled?1.0:0.45;onClicked:root.request("uninstall",tile.modelData.version)}
                 }
             }
         }
@@ -76,7 +77,7 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth:true;visible:root.confirmAction!==""
         Ui.Button {Layout.fillWidth:true;text:qsTr("Cancel");foreground:root.foreground;bordered:true;onClicked:root.confirmAction=""}
-        Ui.Button {Layout.fillWidth:true;text:qsTr("Confirm");foreground:root.confirmAction==="uninstall"?(root.dark?"#f4a6a6":"#ad3030"):root.foreground;bordered:true;enabled:!root.bridge.busy&&!root.bridge.blocked;onClicked:{const action=root.confirmAction;const version=root.confirmVersion;root.confirmAction="";root.bridge.maintain(root.engineId,version,action,true)}}
+        Ui.Button {Layout.fillWidth:true;text:qsTr("Confirm");foreground:root.confirmAction==="uninstall"?(root.dark?"#f4a6a6":"#ad3030"):root.foreground;bordered:true;enabled:!root.bridge.busy&&!root.bridge.blocked;opacity:enabled?1.0:0.45;onClicked:{const action=root.confirmAction;const version=root.confirmVersion;root.confirmAction="";root.bridge.maintain(root.engineId,version,action,true)}}
     }
     Ui.Button {
         Layout.fillWidth:true;visible:root.records.length>0;text:root.historyOpen?qsTr("Hide history"):qsTr("Operation history (%1)").arg(root.records.length)
@@ -84,7 +85,7 @@ ColumnLayout {
     }
     ColumnLayout {
         Layout.fillWidth:true;visible:root.historyOpen&&!!root.record
-        Controls.ComboBox {
+        ThemedComboBox {
             Layout.fillWidth:true
             model:root.records.map(r=>"#"+r.id+" · "+r.kind+" "+r.version+" · "+r.outcome)
             currentIndex:root.records.findIndex(r=>r.id===root.record?.id)

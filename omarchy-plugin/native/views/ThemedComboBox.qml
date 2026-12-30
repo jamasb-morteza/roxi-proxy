@@ -4,8 +4,8 @@ import qs.Commons as Commons
 
 Controls.ComboBox {
     id: control
-    readonly property color foreground: Commons.Color.popups.text
-    readonly property color surface: Commons.Color.popups.background
+    property color foreground: Commons.Color.popups.text
+    property color surface: Commons.Color.popups.background
     readonly property bool dark: foreground.r + foreground.g + foreground.b > 1.5
     readonly property color tint: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.055)
     readonly property color stroke: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.18)

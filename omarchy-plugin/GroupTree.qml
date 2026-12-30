@@ -23,6 +23,7 @@ Controls.ScrollView {
   signal renameRequested(string kind, string itemId, string name)
   property string editingKind: ""
   property string editingId: ""
+  function isolateBidi(value) { return "\u2068" + String(value || "") + "\u2069" }
   function isEditing(kind, id) { return editingKind === kind && editingId === id }
   function beginEdit(kind, id) { editingKind = kind; editingId = id }
   function cancelEdit() { editingKind = ""; editingId = "" }
@@ -175,7 +176,8 @@ Controls.ScrollView {
                 anchors.rightMargin: section.modelData.id ? groupActions.width + Style.space(10) : Style.space(8)
                 anchors.verticalCenter: parent.verticalCenter
                 visible: !groupRow.editing
-                text: (tree.collapsed[section.modelData.id] ? "▸ " : "▾ ") + section.modelData.label + " (" + tree.members(section.modelData.id).length + ")"
+                text: (tree.collapsed[section.modelData.id] ? "▸ " : "▾ ") + tree.isolateBidi(section.modelData.label) + " (" + tree.members(section.modelData.id).length + ")"
+                horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
                 textFormat: Text.PlainText
                 color: Commons.Color.popups.text
                 font.family: Style.font.family
@@ -265,7 +267,8 @@ Controls.ScrollView {
                       Text {
                         width: parent.width
                         textFormat: Text.PlainText
-                        text: row.modelData.label
+                        text: tree.isolateBidi(row.modelData.label)
+                        horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
                         color: Commons.Color.popups.text
                         font.family: Style.font.family
                         font.pixelSize: Style.font.body
@@ -284,6 +287,7 @@ Controls.ScrollView {
                              "Reachable · " + sample.transport) : "Failed") +
                           " · " + Qt.formatDateTime(new Date(sample.checked_at * 1000), "MM-dd HH:mm") : "Not checked"
                         textFormat: Text.PlainText
+                        horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
                         color: sample ? (sample.supported === false ? Commons.Color.popups.text :
                           sample.success ? "#8acb88" : "#ff7777") : Commons.Color.popups.text
                         opacity: sample ? 0.95 : 0.55
@@ -327,7 +331,8 @@ Controls.ScrollView {
                       anchors.fill: parent
                       anchors.margins: Style.space(8)
                       textFormat: Text.PlainText
-                      text: row.modelData.label
+                      text: tree.isolateBidi(row.modelData.label)
+                      horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
                       color: Commons.Color.popups.text
                       font.family: Style.font.family
                       font.pixelSize: Style.font.body
