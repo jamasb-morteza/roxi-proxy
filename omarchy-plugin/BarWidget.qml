@@ -634,8 +634,8 @@ BarWidget {
     function indexOfValue(key) { return model.findIndex(item => item.id === key) }
     Layout.fillWidth: true
     showLabel: false
-    options: model.map(item => ({value: item.id, label: item.label}))
-    triggerLabel: currentIndex >= 0 ? currentText : "Select…"
+    options: model.map(item => ({value: item.id, label: root.isolateBidi(item.label)}))
+    triggerLabel: currentIndex >= 0 ? root.isolateBidi(currentText) : "Select…"
     placeholderText: "Search…"
     emptyText: "No matches"
     onChanged: function(selected) { value = selected }
@@ -833,7 +833,8 @@ BarWidget {
                 Label {
                   width: parent.width - installedAppIcon.width - parent.spacing
                   anchors.verticalCenter: parent.verticalCenter
-                  text: installedAppRow.modelData.label
+                  text: root.isolateBidi(installedAppRow.modelData.label)
+                  horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
                   wrapMode: Text.NoWrap
                   elide: Text.ElideRight
                 }
@@ -978,14 +979,16 @@ BarWidget {
               spacing: Style.space(4)
               Label {
                 Layout.fillWidth: true
-                text: root.selectedApp?.label || "Select an application"
+                text: root.selectedApp?.label ? root.isolateBidi(root.selectedApp.label) : "Select an application"
+                horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
                 font.pixelSize: Style.font.subtitle
                 font.bold: true
               }
               Label {
                 Layout.fillWidth: true
                 text: root.selectedApp ? (root.selectedApp?.effectiveProfile ?
-                  "Saved connection: " + (root.profiles.find(item => item.id === root.selectedApp.effectiveProfile)?.label || "—") : "No connection assigned") : "Use + to add an application."
+                  "Saved connection: " + root.isolateBidi(root.profiles.find(item => item.id === root.selectedApp.effectiveProfile)?.label || "—") : "No connection assigned") : "Use + to add an application."
+                horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
                 font.pixelSize: Style.font.caption
                 opacity: 0.65
               }
@@ -1029,10 +1032,11 @@ BarWidget {
                 Label {
                   Layout.fillWidth: true
                   text: root.selectedApp?.routing?.profile
-                    ? "Effective app proxy: " + (root.profiles.find(p => p.id === root.selectedApp.routing.profile)?.label || "Missing profile")
+                    ? "Effective app proxy: " + root.isolateBidi(root.profiles.find(p => p.id === root.selectedApp.routing.profile)?.label || "Missing profile")
                     : root.selectedApp?.routing?.systemProfileCandidate
-                      ? "Configured TUN candidate (not verified): " + (root.profiles.find(p => p.id === root.selectedApp.routing.systemProfileCandidate)?.label || "Unknown")
+                      ? "Configured TUN candidate (not verified): " + root.isolateBidi(root.profiles.find(p => p.id === root.selectedApp.routing.systemProfileCandidate)?.label || "Unknown")
                       : "No app-level proxy selected"
+                  horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
                   wrapMode: Text.Wrap
                 }
                 Label {
@@ -1224,8 +1228,9 @@ BarWidget {
           Label {
             Layout.fillWidth: true
             text: root.appGroupSettings[root.selectedAppGroup]?.profile
-              ? "Saved connection: " + (root.profiles.find(p => p.id === root.appGroupSettings[root.selectedAppGroup].profile)?.label || "—")
+              ? "Saved connection: " + root.isolateBidi(root.profiles.find(p => p.id === root.appGroupSettings[root.selectedAppGroup].profile)?.label || "—")
               : "No shared connection assigned"
+            horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
             font.bold: true
           }
           Selection { id: groupProxy; model: root.profiles; triggerLabel: currentText || "No connections yet" }
@@ -1823,7 +1828,8 @@ BarWidget {
                   Label {
                     Layout.fillWidth:true
                     visible:root.deviceAuto
-                    text:root.deviceBest ? "Best recent result: "+root.deviceBest.label : "No fresh successful result. Probe a connection below."
+                    text:root.deviceBest ? "Best recent result: "+root.isolateBidi(root.deviceBest.label) : "No fresh successful result. Probe a connection below."
+                    horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
                     color:root.deviceBest?Commons.Color.accent:Commons.Color.popups.text
                     font.pixelSize:Style.font.caption
                   }
@@ -1962,7 +1968,8 @@ BarWidget {
         }
         Label {
           Layout.fillWidth: true
-          text: root.selectedApp ? strings.t("target").arg(root.selectedApp.label).arg(profile.currentText) : strings.t("selectFirst")
+          text: root.selectedApp ? strings.t("target").arg(root.isolateBidi(root.selectedApp.label)).arg(root.isolateBidi(profile.currentText)) : strings.t("selectFirst")
+          horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
         }
         Label {
           Layout.fillWidth: true
