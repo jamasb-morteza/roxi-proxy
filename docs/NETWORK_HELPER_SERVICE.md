@@ -360,3 +360,9 @@ NATIVE_NAMESPACE_ANCHORS.md for exact verified results.
   `/etc/systemd/system`, `/usr/lib/roxiproxy`, and `/var/lib/roxiproxy/network-helper`
   and capability/route-mutation enablement remain explicitly gated. See
   NATIVE_NAMESPACE_ANCHORS.md.
+
+## Operator CLI (`RP-06B.06B.03F`)
+
+Added thin binary `roxiproxy-helper-install` (`core/crates/roxiproxy-installer/src/helper_install.rs`, `commands/helper_install.rs`, `handlers/helper_install.rs`) and `inspect_network_helper_host()` exposing `{inspect, install, upgrade, rollback, recover, uninstall}` over `NetworkHelperInstallPaths::production_host()` with JSON envelopes matching `roxiproxy-install`. Production mutation gates (`HostRecoveryBackend`, `handlers/privileged_service.rs`, `actions/dispatch.rs`, `handlers/entrypoint.rs`, `roxiproxy-network-helper.service.in`, `DisabledProductionScopeGuard`) remain untouched.
+
+Verified unprivileged contract test `core/crates/roxiproxy-installer/tests/helper_install_cli.rs` (`CONSENT_REQUIRED` without `--consent`, `ROOT_REQUIRED` when invoked non-root with `--consent`; workspace `449 passed; 0 failed; 28 ignored across 59 suites`, `Cargo.lock` clean). Local operator signing keypair and signed `0.1.0` bundle are staged outside the repo under `~/.local/state/roxiproxy/`; root `sudo` deployment into `/etc/systemd/system` was paused because the `request_secret` sudo prompt closed/cancelled and awaits explicit operator execution.

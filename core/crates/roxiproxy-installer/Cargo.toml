@@ -34,3 +34,7 @@ ring.workspace = true
 [[bin]]
 name = "roxiproxy-bootstrap"
 path = "src/bootstrap.rs"
+
+[[bin]]
+name = "roxiproxy-helper-install"
+path = "src/helper_install.rs"

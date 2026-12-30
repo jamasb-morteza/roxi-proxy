@@ -9,7 +9,7 @@ mod upgrade;
 #[cfg(test)]
 mod acceptance;
 
-pub use inspect::inspect_network_helper_packaging;
+pub use inspect::{inspect_network_helper_host, inspect_network_helper_packaging};
 pub use install::{install_network_helper, install_network_helper_with_controller};
 pub use recover::{recover_network_helper, recover_network_helper_with_controller};
 pub use rollback::{rollback_network_helper, rollback_network_helper_with_controller};

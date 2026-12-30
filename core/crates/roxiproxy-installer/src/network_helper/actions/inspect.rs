@@ -43,3 +43,13 @@ pub async fn inspect_network_helper_packaging(
         state_mount_valid,
     })
 }
+
+/// Read-only inspection of the production host network-helper installation.
+pub async fn inspect_network_helper_host() -> Result<HelperPackagingStatusReport, InstallError> {
+    inspect_network_helper_packaging(
+        &NetworkHelperInstallPaths::production_host(),
+        0,
+        &crate::network_helper::adapters::systemd_controller::HostSystemdController,
+    )
+    .await
+}
