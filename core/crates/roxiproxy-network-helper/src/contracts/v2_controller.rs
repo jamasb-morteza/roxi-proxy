@@ -1,9 +1,30 @@
-use crate::models::Owner;
+use crate::models::{Owner, RouteKey, SelectedProviderPlan};
 use roxiproxy_core::providers::models::FileIdentityStamp;
 use roxiproxy_ipc::dto::{
-    DaemonAdmissionProofDto, DnsStrategyV2, NetworkHelperReplyV2, ProviderBridgeBindingV2Dto,
-    RevokeReasonV2,
+    DaemonAdmissionProofDto, DnsStrategyV2, NetworkHelperRefusalCode, NetworkHelperReplyV2,
+    ProviderBridgeBindingV2Dto, RevokeReasonV2,
 };
+use std::fs::File;
+
+/// Host/fixture adapter supplying a validated `SelectedProviderPlan` and optional
+/// private-netns link preparation for IPC v2 `ActivateAnchoredRoute`.
+/// Untrusted IPC callers never submit raw routes or interface commands directly.
+pub trait V2RoutePlanResolver: Send + Sync {
+    fn resolve_route_plan(
+        &self,
+        binding: &ProviderBridgeBindingV2Dto,
+        route_spec_digest: &str,
+    ) -> Result<SelectedProviderPlan, NetworkHelperRefusalCode>;
+
+    fn prepare_namespace_link(
+        &self,
+        _key: RouteKey,
+        _net_file: &File,
+        _binding: &ProviderBridgeBindingV2Dto,
+    ) -> Result<(), NetworkHelperRefusalCode> {
+        Ok(())
+    }
+}
 
 pub struct ProvisionScopeParams<'a> {
     pub slot: u64,

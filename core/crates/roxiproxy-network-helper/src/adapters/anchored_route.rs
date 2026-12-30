@@ -338,6 +338,54 @@ impl AnchoredRouteBackend {
         let scope_dir = runtime.scope_path.clone();
         Ok((scope, scope_dir))
     }
+
+    /// Re-verify the active scope, exact nft tables, and ip routes/rules, then
+    /// read the kernel packet counter on the generation-bound marked `egress` accept rule.
+    pub(crate) fn read_active_egress_packets(&self, spec: &RouteSpec) -> Result<u64, BackendError> {
+        let (scope, _) = self.open_active_scope(spec)?;
+        scope.verify()?;
+        let runtime = self.active_slots.get(&spec.key).ok_or(BackendError)?;
+        let table = &runtime.binding.identity.table_name;
+        let doc = scope.network.nft_json(&["list", "table", "inet", table])?;
+        let entries = doc
+            .get("nftables")
+            .and_then(Value::as_array)
+            .ok_or(BackendError)?;
+        let mut egress_packets = None;
+        for entry in entries {
+            let Some(rule) = entry.get("rule") else {
+                continue;
+            };
+            if rule.get("chain").and_then(Value::as_str) != Some("egress") {
+                continue;
+            }
+            let Some(expr) = rule.get("expr").and_then(Value::as_array) else {
+                continue;
+            };
+            let is_marked = expr.iter().any(|item| {
+                item.get("match")
+                    .and_then(|m| m.get("left"))
+                    .and_then(|l| l.get("meta"))
+                    .and_then(|m| m.get("key"))
+                    .and_then(Value::as_str)
+                    == Some("mark")
+            });
+            let is_accept = expr.iter().any(|item| item.get("accept").is_some());
+            if is_marked && is_accept {
+                for item in expr {
+                    if let Some(packets) = item
+                        .get("counter")
+                        .and_then(|c| c.get("packets"))
+                        .and_then(Value::as_u64)
+                    {
+                        egress_packets = Some(packets);
+                        break;
+                    }
+                }
+            }
+        }
+        egress_packets.ok_or(BackendError)
+    }
 }
 
 impl RouteBackend for AnchoredRouteBackend {

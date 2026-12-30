@@ -233,6 +233,9 @@ impl OwnershipJournal {
     pub(crate) fn slot_generation(&self, slot: u64) -> Option<u64> {
         self.payload.generations.get(&slot).copied()
     }
+    pub(crate) fn generations(&self) -> &BTreeMap<u64, u64> {
+        &self.payload.generations
+    }
     pub(super) fn is_poisoned(&self) -> bool {
         self.poisoned
     }
