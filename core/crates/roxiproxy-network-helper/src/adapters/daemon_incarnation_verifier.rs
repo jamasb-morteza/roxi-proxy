@@ -338,12 +338,15 @@ mod tests {
         let meta = handle.metadata().clone();
         let secret = DaemonIncarnationSecret::from_bytes(*handle.secret().as_bytes()).unwrap();
         let self_exe = fs::canonicalize("/proc/self/exe").unwrap();
+        let other_exe = runtime.join("other-daemon");
+        fs::write(&other_exe, b"\x7fELF\0other-daemon").unwrap();
+        fs::set_permissions(&other_exe, fs::Permissions::from_mode(0o755)).unwrap();
 
-        // Wrong binary (same-UID /usr/bin/sleep or /usr/bin/true) must be refused.
+        // Wrong binary (distinct regular ELF stub) must be refused.
         assert!(
             DaemonIncarnationVerifier::new(
                 &runtime,
-                Path::new("/usr/bin/sleep"),
+                &other_exe,
                 meta.clone(),
                 secret.clone(),
                 allowed_uid,
@@ -427,18 +430,22 @@ mod tests {
             .is_err()
         );
 
-        let sleep_exe =
-            ReviewedExecutable::capture_for_owner(Path::new("/usr/bin/sleep"), 0, None).unwrap();
+        let other_pinned = ReviewedExecutable::capture_for_owner(
+            &other_exe,
+            if fixture { 0 } else { allowed_uid },
+            None,
+        )
+        .unwrap();
         let mut spoofed_exe_meta = meta;
         spoofed_exe_meta.pid = std::process::id();
-        spoofed_exe_meta.executable_path = sleep_exe.path().to_path_buf();
-        spoofed_exe_meta.executable_stamp = sleep_exe.stamp();
+        spoofed_exe_meta.executable_path = other_pinned.path().to_path_buf();
+        spoofed_exe_meta.executable_stamp = other_pinned.stamp();
         spoofed_exe_meta.lock_device = lock2.0;
         spoofed_exe_meta.lock_inode = lock2.1;
         assert!(
             DaemonIncarnationVerifier::new(
                 &runtime,
-                Path::new("/usr/bin/sleep"),
+                &other_exe,
                 spoofed_exe_meta,
                 DaemonIncarnationSecret::from_bytes([0x11; 32]).unwrap(),
                 allowed_uid,
