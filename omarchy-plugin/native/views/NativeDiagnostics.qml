@@ -79,7 +79,7 @@ ColumnLayout {
     }
     Text {Layout.fillWidth:true;text:qsTr("Prepare from saved native profile");color:root.foreground;font.bold:true}
     Text {Layout.fillWidth:true;visible:!root.eligible.length;text:qsTr("Refresh saved profiles below, then select a Native SOCKS5, HTTP or HTTPS profile.");color:root.foreground;wrapMode:Text.Wrap}
-    Controls.ComboBox {id:profilePicker;Layout.fillWidth:true;model:root.eligible;textRole:"label";onCurrentIndexChanged:root.confirmation=null;enabled:root.bridge.allowed&&!root.bridge.busy&&root.eligible.length>0}
+    ThemedComboBox {id:profilePicker;Layout.fillWidth:true;model:root.eligible;textRole:"label";onCurrentIndexChanged:root.confirmation=null;enabled:root.bridge.allowed&&!root.bridge.busy&&root.eligible.length>0}
     Controls.TextField {
         id:host;Layout.fillWidth:true;placeholderText:qsTr("Destination hostname or IPv4");maximumLength:253
         color:root.foreground;placeholderTextColor:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.55)

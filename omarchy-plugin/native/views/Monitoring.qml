@@ -50,7 +50,7 @@ ColumnLayout {
                     Ui.Button {Layout.fillWidth:true;foreground:root.ink;bordered:true;text:qsTr("Read quality metrics");enabled:root.bridge.allowed&&!root.bridge.busy&&tile.modelData.listener_observed;onClicked:root.bridge.readHistory(tile.modelData)}
                     RowLayout {
                         Layout.fillWidth:true
-                        Controls.ComboBox {id:interval;model:[30,60,120,300,900,3600];currentIndex:1;enabled:!tile.policy&&!root.bridge.busy}
+                        ThemedComboBox {id:interval;model:[30,60,120,300,900,3600];currentIndex:1;enabled:!tile.policy&&!root.bridge.busy}
                         Ui.Button {Layout.fillWidth:true;foreground:tile.policy?root.danger:root.accent;bordered:true;text:tile.policy?qsTr("Disable…"):qsTr("Enable…");enabled:root.bridge.allowed&&!root.bridge.busy&&tile.modelData.listener_observed&&!tile.modelData.draining;onClicked:root.confirmation={kind:"policy",identity:tile.modelData.identity,interval:tile.policy?null:Number(interval.currentText)}}
                     }
                 }
@@ -90,7 +90,7 @@ ColumnLayout {
         }
         Text {Layout.fillWidth:true;color:root.ink;font.bold:true;text:qsTr("Probe prepared sessions by group")}
         Text {Layout.fillWidth:true;color:root.ink;wrapMode:Text.Wrap;text:qsTr("Uses only already prepared Native sessions in the selected group. No automatic creation. Busy or absent members are reported separately.")}
-        Controls.ComboBox {id:groupPicker;Layout.fillWidth:true;model:root.groupBridge.groups;textRole:"label";onCurrentIndexChanged:root.confirmation=null}
+        ThemedComboBox {id:groupPicker;Layout.fillWidth:true;model:root.groupBridge.groups;textRole:"label";onCurrentIndexChanged:root.confirmation=null}
         Ui.Button {Layout.fillWidth:true;foreground:root.accent;bordered:true;text:qsTr("Probe group…");enabled:root.bridge.allowed&&!root.bridge.busy&&DTO.validGroup(root.groupBridge.groups[groupPicker.currentIndex]);onClicked:root.confirmation={kind:"group",group:root.groupBridge.groups[groupPicker.currentIndex]}}
         Text {Layout.fillWidth:true;visible:!!root.bridge.receipt?.rows;color:root.ink;wrapMode:Text.Wrap;text:qsTr("Accepted: %1 of %2 (not completed)").arg(root.bridge.receipt?.rows?.filter(r=>r.error===null).length??0).arg(root.bridge.receipt?.rows?.length??0)}
         Repeater {

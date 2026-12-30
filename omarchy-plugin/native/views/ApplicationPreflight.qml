@@ -33,14 +33,24 @@ ColumnLayout {
             Ui.Button {Layout.fillWidth:true;foreground:root.ink;bordered:true;text:qsTr("Saved apps");enabled:root.bridge.allowed&&!root.bridge.busy;onClicked:root.bridge.load(null)}
             Ui.Button {foreground:root.ink;bordered:true;text:qsTr("Next page");visible:root.bridge.nextAfter!==null;enabled:root.bridge.allowed&&!root.bridge.busy;onClicked:root.bridge.load(root.bridge.nextAfter)}
         }
-        Controls.ComboBox {id:appPicker;Layout.fillWidth:true;model:root.bridge.apps;textRole:"label";enabled:root.bridge.allowed&&!root.bridge.busy;onCurrentIndexChanged:root.bridge.invalidate()}
+        ThemedComboBox {id:appPicker;Layout.fillWidth:true;model:root.bridge.apps;textRole:"label";enabled:root.bridge.allowed&&!root.bridge.busy;onCurrentIndexChanged:root.bridge.invalidate()}
         Text {Layout.fillWidth:true;color:root.ink;visible:!root.bridge.apps.length;wrapMode:Text.Wrap;text:qsTr("Add applications using Core CLI first.")}
-        Controls.ComboBox {id:profilePicker;Layout.fillWidth:true;model:root.profiles;textRole:"label";enabled:root.bridge.allowed&&!root.bridge.busy;onCurrentIndexChanged:root.bridge.invalidate()}
+        ThemedComboBox {id:profilePicker;Layout.fillWidth:true;model:root.profiles;textRole:"label";enabled:root.bridge.allowed&&!root.bridge.busy;onCurrentIndexChanged:root.bridge.invalidate()}
         Text {Layout.fillWidth:true;color:root.ink;visible:!root.profiles.length;wrapMode:Text.Wrap;text:qsTr("Refresh the saved profiles section to choose a Native profile.")}
-        Controls.TextField {id:host;Layout.fillWidth:true;placeholderText:qsTr("HTTPS destination hostname or IPv4");maximumLength:253;enabled:root.bridge.allowed&&!root.bridge.busy;onTextChanged:root.bridge.invalidate()}
-        Controls.TextField {id:port;Layout.fillWidth:true;text:"443";maximumLength:5;enabled:root.bridge.allowed&&!root.bridge.busy;onTextChanged:root.bridge.invalidate()}
+        Controls.TextField {
+            id:host;Layout.fillWidth:true;placeholderText:qsTr("HTTPS destination hostname or IPv4");maximumLength:253;enabled:root.bridge.allowed&&!root.bridge.busy
+            color:root.ink;placeholderTextColor:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.55)
+            background:Rectangle{radius:6;color:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.055);border.color:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.18)}
+            onTextChanged:root.bridge.invalidate()
+        }
+        Controls.TextField {
+            id:port;Layout.fillWidth:true;text:"443";maximumLength:5;enabled:root.bridge.allowed&&!root.bridge.busy
+            color:root.ink
+            background:Rectangle{radius:6;color:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.055);border.color:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.18)}
+            onTextChanged:root.bridge.invalidate()
+        }
         Controls.CheckBox {id:alternative;Layout.fillWidth:true;text:qsTr("Try an explicit alternative (once)");enabled:root.bridge.allowed&&!root.bridge.busy;onCheckedChanged:root.bridge.invalidate()}
-        Ui.Button {Layout.fillWidth:true;foreground:root.accent;bordered:true;text:root.bridge.busy?qsTr("Working…"):qsTr("Review preflight");enabled:root.bridge.allowed&&!root.bridge.busy&&!!root.request();onClicked:root.bridge.preview(root.request())}
+        Ui.Button {Layout.fillWidth:true;foreground:root.accent;bordered:true;text:root.bridge.busy?qsTr("Working…"):qsTr("Review preflight");enabled:root.bridge.allowed&&!root.bridge.busy&&!!root.request();opacity:enabled?1.0:0.45;onClicked:root.bridge.preview(root.request())}
         Rectangle {
             Layout.fillWidth:true;visible:!!root.bridge.review;implicitHeight:reviewBody.implicitHeight+20;radius:10
             color:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.055);border.color:root.accent
@@ -51,7 +61,7 @@ ColumnLayout {
                 Text {Layout.fillWidth:true;color:root.ink;wrapMode:Text.Wrap;textFormat:Text.PlainText;text:qsTr("%1 · revision %2").arg(reviewBody.r?.profile_label??"").arg(reviewBody.r?.profile_revision??0)}
                 Text {Layout.fillWidth:true;color:root.ink;wrapMode:Text.Wrap;textFormat:Text.PlainText;text:qsTr("Destination: %1").arg(reviewBody.r?.destination??"")}
                 Text {Layout.fillWidth:true;color:root.warning;wrapMode:Text.Wrap;text:reviewBody.r?.selection==="explicit_alternative"?qsTr("Explicit alternative; saved rule will not change."):qsTr("Saved effective policy: %1").arg(reviewBody.r?.effective_source??"")}
-                Ui.Button {Layout.fillWidth:true;foreground:root.accent;bordered:true;text:qsTr("Confirm and send HTTPS probe");enabled:root.bridge.allowed&&!root.bridge.busy&&!!root.bridge.review&&!!root.request();onClicked:root.bridge.apply(root.request(),true)}
+                Ui.Button {Layout.fillWidth:true;foreground:root.accent;bordered:true;text:qsTr("Confirm and send HTTPS probe");enabled:root.bridge.allowed&&!root.bridge.busy&&!!root.bridge.review&&!!root.request();opacity:enabled?1.0:0.45;onClicked:root.bridge.apply(root.request(),true)}
                 Ui.Button {Layout.fillWidth:true;foreground:root.ink;bordered:true;text:qsTr("Cancel review");onClicked:root.bridge.invalidate()}
             }
         }

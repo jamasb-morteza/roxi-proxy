@@ -41,7 +41,7 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: root.expanded && root.selected !== null
         spacing: 6
-        Controls.ComboBox {
+        ThemedComboBox {
             Layout.fillWidth: true
             model: root.records.map(r => "#" + r.id + " · " + root.operationLabel(r.kind) + " " + (r.version ?? "") + " · " + root.outcomeLabel(r.outcome))
             currentIndex: root.records.findIndex(r => r.id === root.selected?.id)

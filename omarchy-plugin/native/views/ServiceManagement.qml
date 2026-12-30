@@ -51,9 +51,12 @@ ColumnLayout {
     Text {
         Layout.fillWidth: true
         visible: !!root.service?.detail
-        text: qsTr("Service controls unavailable: %1").arg(root.service?.detail || "")
+        text: root.service?.detail === "TRUST_NOT_CONFIGURED"
+            ? qsTr("Service actions require a signed release build.")
+            : qsTr("Service controls unavailable: %1").arg(root.service?.detail || "")
         textFormat: Text.PlainText
         color: Commons.Color.popups.text
+        opacity: 0.75
         wrapMode: Text.Wrap
     }
     Flow {
@@ -68,6 +71,7 @@ ColumnLayout {
                 bordered: true
                 focusable: true
                 enabled: !root.bridge.busy && !root.confirmation
+                opacity: enabled ? 1.0 : 0.45
                 onClicked: root.confirmation = modelData
             }
         }
@@ -96,6 +100,7 @@ ColumnLayout {
             bordered: true
             foreground: Commons.Color.popups.text
             enabled: !root.bridge.busy && !!root.confirmation
+            opacity: enabled ? 1.0 : 0.45
             onClicked: {
                 const action = root.confirmation
                 root.confirmation = ""
