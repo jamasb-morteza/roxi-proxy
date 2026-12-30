@@ -39,6 +39,10 @@ ColumnLayout {
         id:manualConnection
         allowed:root.showProfiles&&root.bridge.report.state==="ready"&&!root.bridge.busy
     }
+    NativeHandlers.LegacyMigrationBridge {
+        id:legacyMigration
+        allowed:root.showProfiles&&root.bridge.report.state==="ready"&&!root.bridge.busy
+    }
     NativeHandlers.SubscriptionInventoryBridge {
         id:subscriptionInventory
         allowed:root.showProfiles&&root.bridge.report.state==="ready"&&!root.bridge.busy
@@ -228,6 +232,13 @@ ColumnLayout {
         visible:root.showProfiles
         bridge:manualConnection
         profileBridge:profileInventory
+    }
+    LegacyMigration {
+        Layout.fillWidth:true
+        visible:root.showProfiles
+        bridge:legacyMigration
+        profileBridge:profileInventory
+        groupBridge:groupInventory
     }
     SubscriptionInventory {
         Layout.fillWidth:true

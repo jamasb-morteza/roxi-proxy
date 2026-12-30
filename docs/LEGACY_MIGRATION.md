@@ -49,18 +49,23 @@ roxiproxy migrate apply-legacy [--legacy-dir <PATH>] --review-token <SHA256> --c
 - Atomic SQLite repository: [legacy_migration.rs](file:///home/jamasb/Projects/Personal/roxiproxy/core/crates/roxiproxy-core/src/providers/repositories/sqlite_profiles/legacy_migration.rs)
 - Actions and private backup: [legacy_migration.rs](file:///home/jamasb/Projects/Personal/roxiproxy/core/crates/roxiproxy-core/src/providers/actions/legacy_migration.rs)
 - CLI command, DTO, and action: [commands/mod.rs](file:///home/jamasb/Projects/Personal/roxiproxy/core/crates/roxiproxy-cli/src/commands/mod.rs), [migrate.rs](file:///home/jamasb/Projects/Personal/roxiproxy/core/crates/roxiproxy-cli/src/dto/migrate.rs), [migrate.rs](file:///home/jamasb/Projects/Personal/roxiproxy/core/crates/roxiproxy-cli/src/actions/migrate.rs)
+- Omarchy QML UI (`RP-07.02`): [MigrateLegacy.js](file:///home/jamasb/Projects/Personal/roxiproxy/omarchy-plugin/native/actions/MigrateLegacy.js), [LegacyMigration.js](file:///home/jamasb/Projects/Personal/roxiproxy/omarchy-plugin/native/dto/LegacyMigration.js), [LegacyMigrationBridge.qml](file:///home/jamasb/Projects/Personal/roxiproxy/omarchy-plugin/native/handlers/LegacyMigrationBridge.qml), [LegacyMigration.qml](file:///home/jamasb/Projects/Personal/roxiproxy/omarchy-plugin/native/views/LegacyMigration.qml), wired into [CoreStatus.qml](file:///home/jamasb/Projects/Personal/roxiproxy/omarchy-plugin/native/views/CoreStatus.qml) with matching `legacyMigration.*` keys in [en.json](file:///home/jamasb/Projects/Personal/roxiproxy/omarchy-plugin/i18n/en.json) and [fa.json](file:///home/jamasb/Projects/Personal/roxiproxy/omarchy-plugin/i18n/fa.json).
 
-## Verified Rust Evidence
+## Verified Rust & QML Evidence
 
+- `cargo build -p roxiproxy-cli --offline --locked`: exit `0`.
 - `cargo fmt --all -- --check`: exit `0`.
 - `cargo clippy --workspace --all-targets --offline --locked -- -D warnings`: exit `0`.
 - `cargo test --workspace --offline --locked`: **`434 passed; 0 failed; 28 ignored across 54 suites`**, including:
   - [legacy_migration.rs](file:///home/jamasb/Projects/Personal/roxiproxy/core/crates/roxiproxy-core/tests/legacy_migration.rs) (4 tests: multi-protocol preview/apply/redaction/backup perms/idempotency, refusals & safety guards including symlink/oversized/malformed/stale token, v1->v12 upgrade with `pre-core-profiles.sqlite3` backup SHA-256 verification, and profile ID conflict refusal).
   - `engines::adapters::external::tests::migrated_legacy_external_profiles_are_accepted_by_external_launch_adapters` in [tests.rs](file:///home/jamasb/Projects/Personal/roxiproxy/core/crates/roxiproxy-daemon/src/engines/adapters/external/tests.rs) (6 migrated `sing-box`/`xray` profiles including REALITY and Xray ML-KEM accepted by `ExternalLaunch`, emitting single `upstream` outbound with `0o600` config).
   - [legacy_migration.rs](file:///home/jamasb/Projects/Personal/roxiproxy/core/crates/roxiproxy-cli/tests/legacy_migration.rs) (1 test: real `roxiproxy` binary `migrate preview-legacy`, consent refusal, `migrate apply-legacy`, `0o700`/`0o600` backup, independent parity checks via `profile show`, `group list`, `application list`, `routing whole-device-show`, `routing rules-show`, and re-preview/re-apply idempotency).
+- Isolated Quickshell acceptance (`omarchy-plugin/tests/native/`):
+  - [test_legacy_migration.py](file:///home/jamasb/Projects/Personal/roxiproxy/omarchy-plugin/tests/native/test_legacy_migration.py) + [legacy_migration_shell.qml](file:///home/jamasb/Projects/Personal/roxiproxy/omarchy-plugin/tests/native/legacy_migration_shell.qml): PASS (missing dir refusal without store init, read-only preview, secret/URL redaction, forged preview/receipt DTO rejection, traversal/consent/overlap gates, consented apply to schema v12, `0o700`/`0o600` backup & redacted `manifest.json`, unchanged legacy `state.json`, re-preview idempotency, permission withdrawal clearing state, `en.json`/`fa.json` key parity, `Text.PlainText`).
+  - Native QML regressions passed: `test_manual_connection.py`, `test_bar_widget_dialogs.py`, `test_metadata_import.py`, `test_metadata_reimport.py`, `test_group_mutation.py`, `test_profile_inventory.py`, `test_subscription_import.py`.
 
 ## Limitations & Remaining Work
 
-- Tested solely against isolated temp fixtures; live `~/.config/omarchy-app-proxy/` and live Omarchy plugin files were not read or modified.
+- Tested solely against isolated temp fixtures; live `~/.config/omarchy-app-proxy/` and live Omarchy plugin files (`~/.config/omarchy/plugins/jamasb.app-proxy/`) were not read or modified.
 - Legacy `state.json` conversion does not execute engines, certify live provider connectivity, or enable host network mutation (`runtime_ready: false`, `execution_authorized: false`, `host_network_mutated: false`).
-- QML migration wizard UI and explicit owner-approved live workstation cutover remain open.
+- Explicit owner-approved deployment of the updated plugin and live workstation cutover remain open.
