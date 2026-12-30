@@ -67,6 +67,10 @@ ColumnLayout {
         id: applicationPreflight
         allowed: root.showProfiles && root.bridge.report.state === "ready" && !root.bridge.busy
     }
+    NativeHandlers.RouteRulesBridge {
+        id: routeRules
+        allowed: root.showProfiles && root.bridge.report.state === "ready" && !root.bridge.busy
+    }
 
     function statusDotColor(state) {
         switch (state) {
@@ -327,6 +331,11 @@ ColumnLayout {
             Layout.fillWidth: true
             visible: root.showProfiles
             bridge: metadataReimport
+        }
+        RouteRules {
+            Layout.fillWidth: true
+            visible: root.showProfiles
+            bridge: routeRules
         }
 
         Ui.PanelSeparator {
