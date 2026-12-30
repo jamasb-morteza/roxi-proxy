@@ -157,6 +157,11 @@ pub async fn install_network_helper_with_controller(
                 owner_uid,
                 &verified.sha256,
                 None,
+                if paths.fixture {
+                    None
+                } else {
+                    Some((request.allowed_uid, request.socket_gid))
+                },
             )
             .await
     }

@@ -6,7 +6,7 @@ use super::{
     provisioned_namespace::ProvisionedNamespace,
 };
 use super::{
-    host_attestation::{HostScope, boot_id, require_host_controller, trusted_directory},
+    host_attestation::{HostScope, boot_id, require_host_status_controller, trusted_directory},
     provision_ledger::ProvisionLedger,
     provisioned_namespace::provision_marker,
 };
@@ -27,7 +27,7 @@ pub(crate) struct HostRecoveryBackend {
 
 impl HostRecoveryBackend {
     pub(crate) fn new(state: &Path, allowed_uid: u32) -> Result<Self, BackendError> {
-        require_host_controller()?;
+        require_host_status_controller()?;
         trusted_directory(state)?;
         if allowed_uid == 0 || allowed_uid == u32::MAX {
             return Err(BackendError);

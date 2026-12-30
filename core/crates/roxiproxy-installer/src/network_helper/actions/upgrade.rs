@@ -147,6 +147,11 @@ pub async fn upgrade_network_helper_with_controller(
                 owner_uid,
                 &verified.sha256,
                 prior_pid,
+                if paths.fixture {
+                    None
+                } else {
+                    Some((request.allowed_uid, request.socket_gid))
+                },
             )
             .await
     }
@@ -197,6 +202,11 @@ pub async fn upgrade_network_helper_with_controller(
                         owner_uid,
                         &record.active_sha256,
                         None,
+                        if paths.fixture {
+                            None
+                        } else {
+                            Some((record.allowed_uid, record.socket_gid))
+                        },
                     )
                     .await?;
                 Ok(())

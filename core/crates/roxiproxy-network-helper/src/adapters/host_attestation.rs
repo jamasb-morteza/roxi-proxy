@@ -13,6 +13,7 @@ use std::{
 
 pub(crate) const CGROUP2_MAGIC: u64 = 0x63677270;
 const NSFS_MAGIC: u64 = 0x6e736673;
+const PROC_USER_INIT_INO: u64 = 0xEFFF_FFFD;
 
 pub(crate) fn boot_id() -> Result<[u8; 16], BackendError> {
     let raw = fs::read_to_string("/proc/sys/kernel/random/boot_id").map_err(|_| BackendError)?;
@@ -57,6 +58,48 @@ pub(crate) fn trusted_directory(path: &Path) -> Result<(), BackendError> {
             return Err(BackendError);
         }
     }
+    Ok(())
+}
+
+fn host_status_identity_valid(euid: u32, uid_map: &str, gid_map: &str, self_user_ino: u64) -> bool {
+    euid == 0
+        && uid_map.split_whitespace().collect::<Vec<_>>() == ["0", "0", "4294967295"]
+        && gid_map.split_whitespace().collect::<Vec<_>>() == ["0", "0", "4294967295"]
+        && self_user_ino == PROC_USER_INIT_INO
+}
+
+fn check_optional_init_ns(self_path: &Path, init_path: &Path) -> Result<(), BackendError> {
+    let self_id = ns_identity(self_path)?;
+    match File::open(init_path) {
+        Ok(file) => {
+            if identity(&file)? != self_id {
+                return Err(BackendError);
+            }
+            Ok(())
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => Ok(()),
+        Err(_) => Err(BackendError),
+    }
+}
+
+/// Host identity check for the capability-free status service (`User=root`,
+/// `Group=<desktop-gid>`, empty capability bounding set). Linux
+/// `ptrace_may_access` denies `/proc/1/ns/*` when `gid != 0` and
+/// `CAP_SYS_PTRACE` is absent, so verify full identity maps and
+/// `PROC_USER_INIT_INO`, then cross-check PID 1 when readable.
+pub(crate) fn require_host_status_controller() -> Result<(), BackendError> {
+    let euid = rustix::process::geteuid().as_raw();
+    let uid_map = fs::read_to_string("/proc/self/uid_map").map_err(|_| BackendError)?;
+    let gid_map = fs::read_to_string("/proc/self/gid_map").map_err(|_| BackendError)?;
+    let (_, self_user_ino) = ns_identity(Path::new("/proc/self/ns/user"))?;
+    if !host_status_identity_valid(euid, &uid_map, &gid_map, self_user_ino) {
+        return Err(BackendError);
+    }
+    check_optional_init_ns(
+        Path::new("/proc/self/ns/user"),
+        Path::new("/proc/1/ns/user"),
+    )?;
+    check_optional_init_ns(Path::new("/proc/self/ns/net"), Path::new("/proc/1/ns/net"))?;
     Ok(())
 }
 
@@ -355,5 +398,43 @@ mod tests {
         spec.owner.net_inode = net_inode;
         spec.owner.user_inode ^= 1;
         assert!(verify_original_process(&spec, &path, false).is_err());
+    }
+
+    #[test]
+    fn host_status_controller_rejects_non_root_mapped_userns_and_wrong_inode() {
+        let full = "0 0 4294967295\n";
+        assert!(host_status_identity_valid(
+            0,
+            full,
+            full,
+            PROC_USER_INIT_INO
+        ));
+        assert!(!host_status_identity_valid(
+            1000,
+            full,
+            full,
+            PROC_USER_INIT_INO
+        ));
+        assert!(!host_status_identity_valid(
+            0,
+            "0 1000 1\n",
+            full,
+            PROC_USER_INIT_INO
+        ));
+        assert!(!host_status_identity_valid(
+            0,
+            full,
+            "0 1000 1\n",
+            PROC_USER_INIT_INO
+        ));
+        assert!(!host_status_identity_valid(
+            0,
+            full,
+            full,
+            PROC_USER_INIT_INO + 1
+        ));
+        if !rustix::process::geteuid().is_root() {
+            assert!(require_host_status_controller().is_err());
+        }
     }
 }

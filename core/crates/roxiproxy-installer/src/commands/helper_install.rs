@@ -73,4 +73,14 @@ pub enum HelperInstallCommand {
         #[arg(long)]
         consent: bool,
     },
+    /// Internal readiness probe executed as the configured desktop peer via setpriv.
+    #[command(hide = true)]
+    ProbePeer {
+        #[arg(long)]
+        socket: PathBuf,
+        #[arg(long)]
+        expected_service_uid: u32,
+        #[arg(long)]
+        expected_pid: u32,
+    },
 }

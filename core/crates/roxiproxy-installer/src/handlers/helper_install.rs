@@ -172,5 +172,46 @@ async fn execute(command: HelperInstallCommand) -> Result<serde_json::Value, Ins
                 .await?
             ))
         }
+        HelperInstallCommand::ProbePeer {
+            socket,
+            expected_service_uid,
+            expected_pid,
+        } => {
+            use roxiproxy_ipc::{
+                adapters::{
+                    network_helper_confirm_mutation_disabled_for_peer,
+                    network_helper_status_for_peer,
+                },
+                dto::NetworkHelperReply,
+            };
+            use std::time::Duration;
+            let status = network_helper_status_for_peer(
+                &socket,
+                expected_service_uid,
+                Some(expected_pid),
+                Duration::from_secs(2),
+            )
+            .await
+            .map_err(|_| InstallError::ServiceNotReady)?;
+            network_helper_confirm_mutation_disabled_for_peer(
+                &socket,
+                expected_service_uid,
+                Some(expected_pid),
+                Duration::from_secs(2),
+            )
+            .await
+            .map_err(|_| InstallError::ServiceNotReady)?;
+            match status {
+                NetworkHelperReply::Status {
+                    routing_enabled: false,
+                    mutation_supported: false,
+                } => Ok(serde_json::json!({
+                    "routing_enabled": false,
+                    "mutation_supported": false,
+                    "mutation_disabled_confirmed": true,
+                })),
+                _ => Err(InstallError::ServiceNotReady),
+            }
+        }
     }
 }

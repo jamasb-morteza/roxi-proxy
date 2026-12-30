@@ -365,4 +365,22 @@ NATIVE_NAMESPACE_ANCHORS.md for exact verified results.
 
 Added thin binary `roxiproxy-helper-install` (`core/crates/roxiproxy-installer/src/helper_install.rs`, `commands/helper_install.rs`, `handlers/helper_install.rs`) and `inspect_network_helper_host()` exposing `{inspect, install, upgrade, rollback, recover, uninstall}` over `NetworkHelperInstallPaths::production_host()` with JSON envelopes matching `roxiproxy-install`. Production mutation gates (`HostRecoveryBackend`, `handlers/privileged_service.rs`, `actions/dispatch.rs`, `handlers/entrypoint.rs`, `roxiproxy-network-helper.service.in`, `DisabledProductionScopeGuard`) remain untouched.
 
-Verified unprivileged contract test `core/crates/roxiproxy-installer/tests/helper_install_cli.rs` (`CONSENT_REQUIRED` without `--consent`, `ROOT_REQUIRED` when invoked non-root with `--consent`; workspace `449 passed; 0 failed; 28 ignored across 59 suites`, `Cargo.lock` clean). Local operator signing keypair and signed `0.1.0` bundle are staged outside the repo under `~/.local/state/roxiproxy/`; root `sudo` deployment into `/etc/systemd/system` was paused because the `request_secret` sudo prompt closed/cancelled and awaits explicit operator execution.
+Verified unprivileged contract test `core/crates/roxiproxy-installer/tests/helper_install_cli.rs` (`CONSENT_REQUIRED` without `--consent`, `ROOT_REQUIRED` when invoked non-root with `--consent`; workspace `450 passed; 0 failed; 28 ignored across 59 suites`, `Cargo.lock` clean).
+
+### Live Host-Root Acceptance (`0.1.1`)
+
+Two real-host bugs surfaced during first live installation and were fixed surgically without loosening any capability or mutation gate (`roxiproxy-network-helper.service.in`, `serve_connection`, `Owner::authenticate`, `dispatch`, `privileged_service.rs`, and `DisabledProductionScopeGuard` all remain unchanged):
+
+1. **Capability-free root startup check (`host_attestation.rs` / `host_recovery.rs`):** Linux `ptrace_may_access` denies `/proc/1/ns/*` to `User=root, Group=1000, CapabilityBoundingSet=`. Added `require_host_status_controller()` validating `euid == 0`, full identity `uid_map`/`gid_map` (`0 0 4294967295`), `PROC_USER_INIT_INO` (`0xEFFF_FFFD`), and optional PID 1 cross-check when readable; strict `require_host_controller()` remains on same-boot `HostScope::capture_at`. Real rollback worked cleanly on `0.1.0` failure.
+2. **Readiness IPC probe as configured desktop peer (`systemd_controller.rs` / `helper_install.rs`):** `roxiproxy-helper-install` runs as root (UID `0`), which `serve_connection` intentionally rejects. `HostSystemdController::probe_service_ready` now drops to `(allowed_uid, socket_gid)` via `/usr/bin/setpriv --reuid <uid> --regid <gid> --clear-groups --no-new-privs` invoking hidden `probe-peer`.
+
+Observed live workstation result (`0.1.1`, `sha256: 4e9b835bcd7625d735d004ca173b5c52cd590c7beb3099a30d458d5b901746bb`, `main_pid: 190384`):
+
+- `roxiproxy-network-helper.service`: `loaded` / `active`
+- `var-lib-roxiproxy-network\x2dhelper.mount`: `active`, `rw,nosuid,nodev,noexec,noatime,compress=zstd:1,ssd private` (`state_mount_valid: true`)
+- `/run/roxiproxy/network-helper.sock`: `srw-rw---- 1 root jamasb`
+- Unprivileged `probe-peer` as UID `1000`: `{"ok":true,"data":{"routing_enabled":false,"mutation_supported":false,"mutation_disabled_confirmed":true}}`
+- `roxiproxy-helper-install inspect`: `installed: true`, `pending_transaction: null`, `active_version: "0.1.1"`
+- User `roxiproxy.service`: restarted, `active`, `roxiproxy status --json` `ok: true`
+
+Still gated: narrowly scoped capability/route-mutation enablement and `RP-06D.02` live ChatGPT Desktop/Codex routed traffic acceptance.

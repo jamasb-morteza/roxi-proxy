@@ -92,6 +92,7 @@ pub trait HelperSystemController: Send + Sync {
         expected_service_uid: u32,
         expected_binary_sha256: &'a str,
         prior_pid: Option<u32>,
+        probe_peer: Option<(u32, u32)>,
     ) -> ControllerFuture<'a, HelperReadinessProbe>;
 
     /// Test-only hook after switching `live_binary` and checkpointing `Switched`.

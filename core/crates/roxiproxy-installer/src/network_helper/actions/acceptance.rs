@@ -353,6 +353,7 @@ impl HelperSystemController for MockController {
         _expected_service_uid: u32,
         expected_binary_sha256: &'a str,
         prior_pid: Option<u32>,
+        _probe_peer: Option<(u32, u32)>,
     ) -> ControllerFuture<'a, HelperReadinessProbe> {
         Box::pin(async move {
             let st = self.state.lock().unwrap();
@@ -1071,7 +1072,14 @@ async fn actual_systemd_helper_packaging_lifecycle_and_sigkill() {
     // Real SIGKILL -> systemd automatic restart -> stale socket replaced -> live IPC healthy!
     kill_process(Pid::from_raw(pid1 as i32).unwrap(), Signal::KILL).unwrap();
     let recovered_probe = controller
-        .probe_service_ready(&paths, &paths.service_unit_name, uid, &sha010, Some(pid1))
+        .probe_service_ready(
+            &paths,
+            &paths.service_unit_name,
+            uid,
+            &sha010,
+            Some(pid1),
+            None,
+        )
         .await
         .unwrap();
     assert_ne!(recovered_probe.main_pid, pid1);
@@ -1084,7 +1092,14 @@ async fn actual_systemd_helper_packaging_lifecycle_and_sigkill() {
         .await
         .unwrap();
     let restart_probe = controller
-        .probe_service_ready(&paths, &paths.service_unit_name, uid, &sha010, Some(pid2))
+        .probe_service_ready(
+            &paths,
+            &paths.service_unit_name,
+            uid,
+            &sha010,
+            Some(pid2),
+            None,
+        )
         .await
         .unwrap();
     assert_ne!(restart_probe.main_pid, pid2);
@@ -1122,7 +1137,7 @@ async fn actual_systemd_helper_packaging_lifecycle_and_sigkill() {
     .await;
     assert!(matches!(fail_up, Err(InstallError::ActivationRolledBack)));
     let after_rollback_probe = controller
-        .probe_service_ready(&paths, &paths.service_unit_name, uid, &sha011, None)
+        .probe_service_ready(&paths, &paths.service_unit_name, uid, &sha011, None, None)
         .await
         .unwrap();
     assert_eq!(after_rollback_probe.binary_sha256, sha011);

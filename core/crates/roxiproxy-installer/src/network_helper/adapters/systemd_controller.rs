@@ -143,6 +143,58 @@ fn verify_live_process_exe(
     Ok(())
 }
 
+async fn probe_helper_ipc_via_setpriv(
+    socket_path: &Path,
+    expected_service_uid: u32,
+    expected_pid: u32,
+    peer_uid: u32,
+    peer_gid: u32,
+) -> bool {
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    let out = timeout(
+        Duration::from_secs(4),
+        Command::new("/usr/bin/setpriv")
+            .args([
+                "--reuid",
+                &peer_uid.to_string(),
+                "--regid",
+                &peer_gid.to_string(),
+                "--clear-groups",
+                "--no-new-privs",
+            ])
+            .arg(exe)
+            .arg("probe-peer")
+            .arg("--socket")
+            .arg(socket_path)
+            .args([
+                "--expected-service-uid",
+                &expected_service_uid.to_string(),
+                "--expected-pid",
+                &expected_pid.to_string(),
+            ])
+            .env("LC_ALL", "C")
+            .stdin(Stdio::null())
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await;
+    let Ok(Ok(output)) = out else {
+        return false;
+    };
+    if !output.status.success() || output.stdout.len() > 8_192 {
+        return false;
+    }
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(&output.stdout) else {
+        return false;
+    };
+    value["ok"] == true
+        && value["data"]["routing_enabled"] == false
+        && value["data"]["mutation_supported"] == false
+        && value["data"]["mutation_disabled_confirmed"] == true
+}
+
 async fn poll_service_ready_common(
     user: bool,
     paths: &NetworkHelperInstallPaths,
@@ -150,6 +202,7 @@ async fn poll_service_ready_common(
     expected_service_uid: u32,
     expected_binary_sha256: &str,
     prior_pid: Option<u32>,
+    probe_peer: Option<(u32, u32)>,
 ) -> Result<HelperReadinessProbe, InstallError> {
     let expected_unit_path = paths.service_unit_path();
     let deadline = Instant::now() + READINESS_TIMEOUT;
@@ -175,37 +228,59 @@ async fn poll_service_ready_common(
                 )
                 .is_ok()
             {
-                let status = network_helper_status_for_peer(
-                    &paths.socket_path,
-                    expected_service_uid,
-                    Some(state.pid),
-                    Duration::from_secs(2),
-                )
-                .await;
-                let mut_disabled = network_helper_confirm_mutation_disabled_for_peer(
-                    &paths.socket_path,
-                    expected_service_uid,
-                    Some(state.pid),
-                    Duration::from_secs(2),
-                )
-                .await;
-                if let (
-                    Ok(NetworkHelperReply::Status {
-                        routing_enabled,
-                        mutation_supported,
-                    }),
-                    Ok(()),
-                ) = (status, mut_disabled)
-                    && !routing_enabled
-                    && !mutation_supported
+                if let Some((peer_uid, peer_gid)) = probe_peer
+                    && rustix::process::geteuid().as_raw() != peer_uid
                 {
-                    return Ok(HelperReadinessProbe {
-                        main_pid: state.pid,
-                        binary_sha256: expected_binary_sha256.to_owned(),
-                        routing_enabled,
-                        mutation_supported,
-                        mutation_disabled_confirmed: true,
-                    });
+                    if probe_helper_ipc_via_setpriv(
+                        &paths.socket_path,
+                        expected_service_uid,
+                        state.pid,
+                        peer_uid,
+                        peer_gid,
+                    )
+                    .await
+                    {
+                        return Ok(HelperReadinessProbe {
+                            main_pid: state.pid,
+                            binary_sha256: expected_binary_sha256.to_owned(),
+                            routing_enabled: false,
+                            mutation_supported: false,
+                            mutation_disabled_confirmed: true,
+                        });
+                    }
+                } else {
+                    let status = network_helper_status_for_peer(
+                        &paths.socket_path,
+                        expected_service_uid,
+                        Some(state.pid),
+                        Duration::from_secs(2),
+                    )
+                    .await;
+                    let mut_disabled = network_helper_confirm_mutation_disabled_for_peer(
+                        &paths.socket_path,
+                        expected_service_uid,
+                        Some(state.pid),
+                        Duration::from_secs(2),
+                    )
+                    .await;
+                    if let (
+                        Ok(NetworkHelperReply::Status {
+                            routing_enabled,
+                            mutation_supported,
+                        }),
+                        Ok(()),
+                    ) = (status, mut_disabled)
+                        && !routing_enabled
+                        && !mutation_supported
+                    {
+                        return Ok(HelperReadinessProbe {
+                            main_pid: state.pid,
+                            binary_sha256: expected_binary_sha256.to_owned(),
+                            routing_enabled,
+                            mutation_supported,
+                            mutation_disabled_confirmed: true,
+                        });
+                    }
                 }
             }
         }
@@ -306,6 +381,7 @@ impl HelperSystemController for HostSystemdController {
         expected_service_uid: u32,
         expected_binary_sha256: &'a str,
         prior_pid: Option<u32>,
+        probe_peer: Option<(u32, u32)>,
     ) -> ControllerFuture<'a, HelperReadinessProbe> {
         Box::pin(async move {
             poll_service_ready_common(
@@ -315,6 +391,7 @@ impl HelperSystemController for HostSystemdController {
                 expected_service_uid,
                 expected_binary_sha256,
                 prior_pid,
+                probe_peer,
             )
             .await
         })
@@ -520,6 +597,7 @@ pub(crate) mod test_user_controller {
             expected_service_uid: u32,
             expected_binary_sha256: &'a str,
             prior_pid: Option<u32>,
+            probe_peer: Option<(u32, u32)>,
         ) -> ControllerFuture<'a, HelperReadinessProbe> {
             Box::pin(async move {
                 poll_service_ready_common(
@@ -529,6 +607,7 @@ pub(crate) mod test_user_controller {
                     expected_service_uid,
                     expected_binary_sha256,
                     prior_pid,
+                    probe_peer,
                 )
                 .await
             })

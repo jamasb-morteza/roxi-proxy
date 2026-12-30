@@ -120,6 +120,11 @@ pub async fn recover_network_helper_with_controller(
                         owner_uid,
                         &prev_sha,
                         None,
+                        if paths.fixture {
+                            None
+                        } else {
+                            Some((intent.allowed_uid, intent.socket_gid))
+                        },
                     )
                     .await
             }

@@ -138,6 +138,11 @@ pub async fn rollback_network_helper_with_controller(
                 owner_uid,
                 &verified_target.sha256,
                 prior_pid,
+                if paths.fixture {
+                    None
+                } else {
+                    Some((request.allowed_uid, request.socket_gid))
+                },
             )
             .await
     }
@@ -188,6 +193,11 @@ pub async fn rollback_network_helper_with_controller(
                         owner_uid,
                         &record.active_sha256,
                         None,
+                        if paths.fixture {
+                            None
+                        } else {
+                            Some((record.allowed_uid, record.socket_gid))
+                        },
                     )
                     .await?;
                 Ok(())
