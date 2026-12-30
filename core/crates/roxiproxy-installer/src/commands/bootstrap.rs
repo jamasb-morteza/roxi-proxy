@@ -4,6 +4,21 @@ use std::path::PathBuf;
 #[derive(Parser)]
 #[command(about = "RoxiProxy Core bootstrap; trust policy is pinned at build time")]
 pub struct BootstrapArgs {
+    /// Render branded human-readable output instead of JSON envelopes.
+    #[arg(long, global = true)]
+    pub human: bool,
+    /// Show sanitized timestamped diagnostic logs in --human mode.
+    #[arg(long, visible_alias = "verbose", global = true)]
+    pub logs: bool,
+    /// Disable ANSI color sequences in --human mode.
+    #[arg(long, global = true)]
+    pub no_color: bool,
+    /// Use ASCII symbols and rules instead of Unicode in --human mode.
+    #[arg(long, global = true)]
+    pub ascii: bool,
+    /// Override detected terminal width (clamped to 40..=200) in --human mode.
+    #[arg(long, global = true)]
+    pub width: Option<u16>,
     #[command(subcommand)]
     pub command: BootstrapCommand,
 }

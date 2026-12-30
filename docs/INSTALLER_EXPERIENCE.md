@@ -43,3 +43,5 @@ RP-03.UX01B implements measured per-file download telemetry and private bounded 
 RP-04B.01 reuses the graphical installer card and sanitized Log Viewer for actual signed local engine package publication; Engine Tiles show indeterminate phase progress, not simulated download metrics. See ENGINE_INSTALLATION.md.
 
 RP-04B.03 adds optional independently pinned HTTPS acquisition, observed transfer events, verified version selection/unselect, local repair quarantine, exact verified removal, durable runtime fences, explicit version probe and scoped history/Manage UI. See ENGINE_MAINTENANCE.md for evidence and outstanding acceptance gates.
+
+RP-08.UX01 adds the pure-Rust (zero new dependencies) branded terminal renderer (`roxiproxy_installer::terminal`) and opt-in `--human`, `--logs`/`--verbose`, `--no-color`, `--ascii`, and `--width` flags on `roxiproxy-bootstrap` and `roxiproxy-install` while keeping default JSON stdout/stderr byte-compatible. See TERMINAL_INSTALLER.md for contract, evidence and remaining live PTY/release gates.

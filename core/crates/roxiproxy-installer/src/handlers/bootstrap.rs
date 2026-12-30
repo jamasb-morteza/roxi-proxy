@@ -1,4 +1,4 @@
-use crate::commands::bootstrap::{BootstrapArgs, BootstrapCommand, ServiceAction};
+use crate::commands::bootstrap::{BootstrapArgs, BootstrapCommand, EngineChoice, ServiceAction};
 use clap::Parser;
 use roxiproxy_core::paths::AppPaths;
 use roxiproxy_installer::{
@@ -8,74 +8,498 @@ use roxiproxy_installer::{
         plan_maintenance, recover_activation, uninstall_core,
     },
     adapters::{OperationHistory, read_operation_history},
-    dto::{OperationKind, OperationPhase, ServiceOperation},
+    dto::{BootstrapState, OperationKind, OperationPhase, ServiceOperation, TransferProgress},
     errors::InstallError,
     models::{BootstrapPolicy, InstallPaths},
+    terminal::{
+        actions::recovery_hint_for_code,
+        adapters::TerminalRenderer,
+        dto::{TerminalLogSeverity, TerminalOperationHeader, TerminalOutcomeSummary},
+        models::{TerminalCapabilities, TerminalRenderOptions},
+    },
 };
-use std::{io::Write, process::ExitCode};
+use std::{
+    io::{IsTerminal, Write},
+    process::ExitCode,
+};
+
+enum OutputSink {
+    Json,
+    Human {
+        renderer: Box<TerminalRenderer<std::io::Stdout>>,
+        reused: bool,
+    },
+}
+
+impl OutputSink {
+    fn emit_diagnostic(&mut self, value: serde_json::Value) {
+        if matches!(self, Self::Json) {
+            let _ = writeln!(std::io::stderr().lock(), "{value}");
+        }
+    }
+
+    fn emit_history_warning(&mut self) {
+        match self {
+            Self::Json => {
+                self.emit_diagnostic(serde_json::json!({"history_warning":"HISTORY_UNAVAILABLE"}))
+            }
+            Self::Human { renderer, .. } => {
+                renderer.record_log(
+                    TerminalLogSeverity::Warning,
+                    "HISTORY_UNAVAILABLE",
+                    "Durable operation history is unavailable; continuing with verified state.",
+                );
+            }
+        }
+    }
+
+    fn emit_stage(&mut self, history: &mut Option<OperationHistory>, stage: &'static str) {
+        if let Some(writer) = history
+            && let Some(phase) = OperationPhase::from_stage(stage)
+        {
+            writer.stage(phase);
+        }
+        match self {
+            Self::Json => self.emit_diagnostic(serde_json::json!({"stage":stage})),
+            Self::Human { renderer, .. } => renderer.on_stage(stage),
+        }
+    }
+
+    fn emit_engine_stage(&mut self, history: &mut Option<OperationHistory>, stage: &'static str) {
+        if let Some(writer) = history
+            && let Some(phase) = OperationPhase::from_stage(stage)
+        {
+            writer.stage(phase);
+        }
+        match self {
+            Self::Json => self.emit_diagnostic(serde_json::json!({"engine_stage":stage})),
+            Self::Human { renderer, .. } => renderer.on_stage(stage),
+        }
+    }
+
+    fn emit_transfer(&mut self, event: TransferProgress, json_key: &'static str) {
+        match self {
+            Self::Json => self.emit_diagnostic(serde_json::json!({ json_key: &event })),
+            Self::Human { renderer, .. } => renderer.on_transfer(&event),
+        }
+    }
+
+    fn mark_reused(&mut self, stage: &str, reason: &str) {
+        if let Self::Human { renderer, reused } = self {
+            *reused = true;
+            renderer.on_stage_skipped(stage, reason);
+        }
+    }
+}
+
+fn engine_name(choice: EngineChoice) -> &'static str {
+    match choice {
+        EngineChoice::SingBox => "sing-box",
+        EngineChoice::Xray => "xray",
+    }
+}
+
+fn command_header(
+    command: &BootstrapCommand,
+) -> (TerminalOperationHeader, Vec<(&'static str, &'static str)>) {
+    let policy_badge = if BootstrapPolicy::compiled().is_ok() {
+        "Pinned build policy"
+    } else {
+        "Trust unconfigured"
+    };
+    let make = |component: String,
+                operation: &str,
+                version: Option<String>,
+                source: Option<String>,
+                trust_badge: &str| TerminalOperationHeader {
+        component,
+        operation: operation.to_string(),
+        version,
+        target: "linux-x86_64".to_string(),
+        source,
+        trust_badge: trust_badge.to_string(),
+    };
+    match command {
+        BootstrapCommand::Install {
+            bundle, offline, ..
+        } => (
+            make(
+                "Core".to_string(),
+                if *offline {
+                    "Install signed offline Core"
+                } else {
+                    "Install signed Core"
+                },
+                BootstrapPolicy::compiled()
+                    .ok()
+                    .map(|p| p.trust.expected_version.to_string()),
+                Some(bundle.display().to_string()),
+                policy_badge,
+            ),
+            vec![
+                ("discovering", "Checking existing Core"),
+                ("verifying", "Verifying signature and checksums"),
+                ("installing", "Publishing verified files"),
+                ("starting_service", "Starting service and checking IPC"),
+                ("enabling_service", "Enabling startup at login"),
+                ("service_ready", "Service readiness confirmed"),
+            ],
+        ),
+        BootstrapCommand::Status { bundle } => (
+            make(
+                "Core".to_string(),
+                "Inspect Core status",
+                None,
+                bundle.as_ref().map(|p| p.display().to_string()),
+                "Read-only inspection",
+            ),
+            vec![("status", "Checking Core status")],
+        ),
+        BootstrapCommand::Update { bundle, .. } => (
+            make(
+                "Core".to_string(),
+                "Update Core",
+                BootstrapPolicy::compiled()
+                    .ok()
+                    .map(|p| p.trust.expected_version.to_string()),
+                Some(bundle.display().to_string()),
+                policy_badge,
+            ),
+            vec![("applying_maintenance", "Applying verified maintenance")],
+        ),
+        BootstrapCommand::Repair { bundle, .. } => (
+            make(
+                "Core".to_string(),
+                "Repair Core",
+                BootstrapPolicy::compiled()
+                    .ok()
+                    .map(|p| p.trust.expected_version.to_string()),
+                Some(bundle.display().to_string()),
+                policy_badge,
+            ),
+            vec![("applying_maintenance", "Applying verified maintenance")],
+        ),
+        BootstrapCommand::Rollback { version, .. } => (
+            make(
+                "Core".to_string(),
+                "Rollback Core",
+                Some(version.clone()),
+                Some("local-version-store".to_string()),
+                policy_badge,
+            ),
+            vec![("applying_maintenance", "Applying verified maintenance")],
+        ),
+        BootstrapCommand::Recover { .. } => (
+            make(
+                "Core".to_string(),
+                "Recover activation",
+                None,
+                Some("activation-journal".to_string()),
+                policy_badge,
+            ),
+            vec![("recover", "Recovering interrupted activation")],
+        ),
+        BootstrapCommand::Uninstall { .. } => (
+            make(
+                "Core".to_string(),
+                "Uninstall managed Core",
+                None,
+                None,
+                policy_badge,
+            ),
+            vec![("uninstall", "Removing managed Core files")],
+        ),
+        BootstrapCommand::Service { .. } => (
+            make(
+                "Core".to_string(),
+                "Manage Core service",
+                None,
+                Some("systemd --user".to_string()),
+                policy_badge,
+            ),
+            vec![("starting_service", "Updating service state")],
+        ),
+        BootstrapCommand::EngineCatalog { bundle } => (
+            make(
+                "Engines".to_string(),
+                "Inspect engine catalog",
+                None,
+                Some(bundle.display().to_string()),
+                "Read-only inspection",
+            ),
+            vec![("engine_catalog", "Inspecting engine catalog")],
+        ),
+        BootstrapCommand::EnginePlan {
+            engine,
+            version,
+            bundle,
+        } => (
+            make(
+                format!("Engine ({})", engine_name(*engine)),
+                "Plan engine install",
+                Some(version.clone()),
+                Some(bundle.display().to_string()),
+                "Signed engine policy",
+            ),
+            vec![("engine_plan", "Checking engine release plan")],
+        ),
+        BootstrapCommand::EngineStatus { engine, version } => (
+            make(
+                format!("Engine ({})", engine_name(*engine)),
+                "Inspect engine status",
+                Some(version.clone()),
+                None,
+                "Read-only inspection",
+            ),
+            vec![("engine_status", "Checking engine status")],
+        ),
+        BootstrapCommand::EngineVersions { engine } => (
+            make(
+                format!("Engine ({})", engine_name(*engine)),
+                "List engine versions",
+                None,
+                None,
+                "Read-only inspection",
+            ),
+            vec![("engine_versions", "Listing managed engine versions")],
+        ),
+        BootstrapCommand::EngineProbeVersion {
+            engine, version, ..
+        } => (
+            make(
+                format!("Engine ({})", engine_name(*engine)),
+                "Probe engine version",
+                Some(version.clone()),
+                None,
+                "Signed engine policy",
+            ),
+            vec![("engine_probe", "Probing engine version")],
+        ),
+        BootstrapCommand::EngineDownload {
+            engine, version, ..
+        } => (
+            make(
+                format!("Engine ({})", engine_name(*engine)),
+                "Download and install engine",
+                Some(version.clone()),
+                Some("pinned-https".to_string()),
+                "Signed engine policy",
+            ),
+            vec![
+                ("downloading", "Downloading signed release"),
+                ("verifying", "Verifying signature and checksums"),
+                ("installing", "Publishing verified files"),
+                ("installed", "Verified files installed"),
+            ],
+        ),
+        BootstrapCommand::EngineInstall {
+            engine,
+            version,
+            bundle,
+            ..
+        } => (
+            make(
+                format!("Engine ({})", engine_name(*engine)),
+                "Install signed local engine",
+                Some(version.clone()),
+                Some(bundle.display().to_string()),
+                "Signed engine policy",
+            ),
+            vec![
+                ("verifying", "Verifying signature and checksums"),
+                ("installing", "Publishing verified files"),
+                ("installed", "Verified files installed"),
+            ],
+        ),
+        BootstrapCommand::EngineRepair {
+            engine,
+            version,
+            bundle,
+            ..
+        } => (
+            make(
+                format!("Engine ({})", engine_name(*engine)),
+                "Repair engine version",
+                Some(version.clone()),
+                Some(bundle.display().to_string()),
+                "Signed engine policy",
+            ),
+            vec![("applying_maintenance", "Applying verified maintenance")],
+        ),
+        BootstrapCommand::EngineSelect {
+            engine, version, ..
+        } => (
+            make(
+                format!("Engine ({})", engine_name(*engine)),
+                "Select engine version",
+                Some(version.clone()),
+                None,
+                "Signed engine policy",
+            ),
+            vec![("applying_maintenance", "Applying verified maintenance")],
+        ),
+        BootstrapCommand::EngineUnselect {
+            engine, version, ..
+        } => (
+            make(
+                format!("Engine ({})", engine_name(*engine)),
+                "Unselect engine version",
+                Some(version.clone()),
+                None,
+                "Signed engine policy",
+            ),
+            vec![("applying_maintenance", "Applying verified maintenance")],
+        ),
+        BootstrapCommand::EngineUninstall {
+            engine, version, ..
+        } => (
+            make(
+                format!("Engine ({})", engine_name(*engine)),
+                "Remove engine version",
+                Some(version.clone()),
+                None,
+                "Signed engine policy",
+            ),
+            vec![("applying_maintenance", "Applying verified maintenance")],
+        ),
+    }
+}
 
 pub async fn run() -> ExitCode {
     let args = BootstrapArgs::parse();
+    let mut sink = if args.human {
+        let opts = TerminalRenderOptions {
+            human: true,
+            show_logs: args.logs,
+            no_color: args.no_color,
+            ascii_only: args.ascii,
+            width_override: args.width,
+        };
+        let caps = TerminalCapabilities::detect_from_env(std::io::stdout().is_terminal(), &opts);
+        let mut renderer = Box::new(TerminalRenderer::new(
+            std::io::stdout(),
+            caps,
+            opts.show_logs,
+        ));
+        let (header, stages) = command_header(&args.command);
+        renderer.render_header(&header);
+        renderer.init_stages(&stages);
+        OutputSink::Human {
+            renderer,
+            reused: false,
+        }
+    } else {
+        OutputSink::Json
+    };
+
     let mut history = None;
-    let result = execute(args, &mut history).await;
+    let result = execute(args.command, &mut history, &mut sink).await;
     if let Some(history) = history {
         history.finish(result.as_ref().err().map(InstallError::code));
     }
-    match result {
-        Ok(report) => {
+
+    match (result, sink) {
+        (Ok(report), OutputSink::Json) => {
             println!("{}", serde_json::json!({"ok":true,"data":report}));
             ExitCode::SUCCESS
         }
-        Err(error) => {
+        (Err(error), OutputSink::Json) => {
             println!(
                 "{}",
                 serde_json::json!({"ok":false,"error":{"code":error.code(),"message":error.to_string()}})
             );
             ExitCode::FAILURE
         }
+        (
+            Ok(report),
+            OutputSink::Human {
+                mut renderer,
+                reused,
+            },
+        ) => {
+            let version = report
+                .get("core_version")
+                .or_else(|| report.get("version"))
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned);
+            let detail = report
+                .get("detail")
+                .or_else(|| report.get("state"))
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned);
+            let headline = if reused {
+                "Compatible Core already installed and ready".to_string()
+            } else if let Some(state) = report.get("state").and_then(|v| v.as_str()) {
+                format!("Operation completed ({state})")
+            } else {
+                "Operation completed".to_string()
+            };
+            renderer.render_summary(&TerminalOutcomeSummary {
+                succeeded: true,
+                reused,
+                headline,
+                version,
+                detail,
+                error_code: None,
+                recovery_hint: None,
+                next_step: Some(
+                    "Run `roxiproxy-bootstrap --human status` to inspect current Core state."
+                        .to_string(),
+                ),
+            });
+            ExitCode::SUCCESS
+        }
+        (Err(error), OutputSink::Human { mut renderer, .. }) => {
+            let code = error.code();
+            renderer.record_log(TerminalLogSeverity::Error, code, &error.to_string());
+            renderer.render_summary(&TerminalOutcomeSummary {
+                succeeded: false,
+                reused: false,
+                headline: error.to_string(),
+                version: None,
+                detail: None,
+                error_code: Some(code.to_string()),
+                recovery_hint: Some(recovery_hint_for_code(code).to_string()),
+                next_step: None,
+            });
+            ExitCode::FAILURE
+        }
     }
 }
-// A closed diagnostic consumer must not panic the installer. The activation
-// transaction and durable history, not stderr delivery, govern mutation safety.
-fn emit_diagnostic(value: serde_json::Value) {
-    let _ = writeln!(std::io::stderr().lock(), "{}", value);
-}
+
 fn begin_history(
     paths: &AppPaths,
     history: &mut Option<OperationHistory>,
+    sink: &mut OutputSink,
     kind: OperationKind,
     version: Option<String>,
 ) -> Result<(), InstallError> {
     match OperationHistory::begin(paths.state_dir(), kind, version) {
         Ok(writer) => *history = Some(writer),
         Err(InstallError::Busy) => return Err(InstallError::Busy),
-        Err(_) => emit_diagnostic(serde_json::json!({"history_warning":"HISTORY_UNAVAILABLE"})),
+        Err(_) => sink.emit_history_warning(),
     }
     Ok(())
 }
-fn emit_stage(history: &mut Option<OperationHistory>, stage: &'static str) {
-    if let Some(writer) = history
-        && let Some(phase) = OperationPhase::from_stage(stage)
-    {
-        writer.stage(phase);
-    }
-    emit_diagnostic(serde_json::json!({"stage":stage}));
-}
+
 fn begin_maintenance(
     paths: &AppPaths,
     history: &mut Option<OperationHistory>,
+    sink: &mut OutputSink,
     kind: OperationKind,
     version: Option<String>,
 ) -> Result<(), InstallError> {
-    begin_history(paths, history, kind, version)?;
+    begin_history(paths, history, sink, kind, version)?;
     if let Some(writer) = history {
         writer.stage(OperationPhase::ApplyingMaintenance);
     }
     Ok(())
 }
+
 fn begin_engine_history(
     paths: &AppPaths,
     history: &mut Option<OperationHistory>,
+    sink: &mut OutputSink,
     trust: &roxiproxy_release::models::EngineTrust,
     kind: OperationKind,
 ) -> Result<(), InstallError> {
@@ -86,21 +510,15 @@ fn begin_engine_history(
     match OperationHistory::begin(&state, kind, Some(trust.version.to_string())) {
         Ok(writer) => *history = Some(writer),
         Err(InstallError::Busy) => return Err(InstallError::Busy),
-        Err(_) => emit_diagnostic(serde_json::json!({"history_warning":"HISTORY_UNAVAILABLE"})),
+        Err(_) => sink.emit_history_warning(),
     }
     Ok(())
 }
-fn engine_stage(history: &mut Option<OperationHistory>, stage: &'static str) {
-    if let Some(writer) = history
-        && let Some(phase) = OperationPhase::from_stage(stage)
-    {
-        writer.stage(phase);
-    }
-    emit_diagnostic(serde_json::json!({"engine_stage":stage}));
-}
+
 async fn execute(
-    args: BootstrapArgs,
+    command: BootstrapCommand,
     history: &mut Option<OperationHistory>,
+    sink: &mut OutputSink,
 ) -> Result<serde_json::Value, InstallError> {
     if !cfg!(target_arch = "x86_64") {
         return Err(InstallError::InvalidPolicy);
@@ -114,7 +532,7 @@ async fn execute(
         },
         models::{compiled_engine_url, engine_policy},
     };
-    match args.command {
+    match command {
         BootstrapCommand::EngineProbeVersion {
             engine,
             version,
@@ -160,8 +578,8 @@ async fn execute(
                 return Err(InstallError::ConsentRequired);
             }
             let trust = engine_policy(engine.into(), &version)?;
-            begin_engine_history(&paths, history, &trust, OperationKind::Select)?;
-            engine_stage(history, "applying_maintenance");
+            begin_engine_history(&paths, history, sink, &trust, OperationKind::Select)?;
+            sink.emit_engine_stage(history, "applying_maintenance");
             Ok(serde_json::json!(manage_version(
                 &paths.providers_dir(),
                 &trust,
@@ -178,8 +596,8 @@ async fn execute(
                 return Err(InstallError::ConsentRequired);
             }
             let trust = engine_policy(engine.into(), &version)?;
-            begin_engine_history(&paths, history, &trust, OperationKind::Unselect)?;
-            engine_stage(history, "applying_maintenance");
+            begin_engine_history(&paths, history, sink, &trust, OperationKind::Unselect)?;
+            sink.emit_engine_stage(history, "applying_maintenance");
             Ok(serde_json::json!(manage_version(
                 &paths.providers_dir(),
                 &trust,
@@ -196,8 +614,8 @@ async fn execute(
                 return Err(InstallError::ConsentRequired);
             }
             let trust = engine_policy(engine.into(), &version)?;
-            begin_engine_history(&paths, history, &trust, OperationKind::Uninstall)?;
-            engine_stage(history, "applying_maintenance");
+            begin_engine_history(&paths, history, sink, &trust, OperationKind::Uninstall)?;
+            sink.emit_engine_stage(history, "applying_maintenance");
             Ok(serde_json::json!(manage_version(
                 &paths.providers_dir(),
                 &trust,
@@ -215,8 +633,8 @@ async fn execute(
                 return Err(InstallError::ConsentRequired);
             }
             let trust = engine_policy(engine.into(), &version)?;
-            begin_engine_history(&paths, history, &trust, OperationKind::Repair)?;
-            engine_stage(history, "applying_maintenance");
+            begin_engine_history(&paths, history, sink, &trust, OperationKind::Repair)?;
+            sink.emit_engine_stage(history, "applying_maintenance");
             Ok(serde_json::json!(repair_engine(
                 &paths.providers_dir(),
                 &bundle,
@@ -234,16 +652,16 @@ async fn execute(
             }
             let trust = engine_policy(engine.into(), &version)?;
             let base = compiled_engine_url(&trust)?;
-            begin_engine_history(&paths, history, &trust, OperationKind::Install)?;
+            begin_engine_history(&paths, history, sink, &trust, OperationKind::Install)?;
             Ok(serde_json::json!(install_engine_online(
                 &paths.providers_dir(),
                 &base,
                 &trust,
                 consent,
                 |event| match event {
-                    EngineInstallEvent::Stage(stage) => engine_stage(history, stage),
+                    EngineInstallEvent::Stage(stage) => sink.emit_engine_stage(history, stage),
                     EngineInstallEvent::Transfer(event) => {
-                        emit_diagnostic(serde_json::json!({"engine_transfer":&event}));
+                        sink.emit_transfer(event.clone(), "engine_transfer");
                         if let Some(writer) = history {
                             writer.transfer(event);
                         }
@@ -283,14 +701,14 @@ async fn execute(
                 return Err(InstallError::ConsentRequired);
             }
             let trust = engine_policy(engine.into(), &version)?;
-            begin_engine_history(&paths, history, &trust, OperationKind::Install)?;
+            begin_engine_history(&paths, history, sink, &trust, OperationKind::Install)?;
             Ok(serde_json::json!(
                 roxiproxy_installer::engines::actions::install_engine(
                     &paths.providers_dir(),
                     &bundle,
                     &trust,
                     consent,
-                    |stage| engine_stage(history, stage)
+                    |stage| sink.emit_engine_stage(history, stage)
                 )?
             ))
         }
@@ -331,12 +749,13 @@ async fn execute(
                 return Err(InstallError::ConsentRequired);
             }
             let policy = BootstrapPolicy::compiled()?;
-            begin_maintenance(&paths, history, OperationKind::Recover, None)?;
+            begin_maintenance(&paths, history, sink, OperationKind::Recover, None)?;
             Ok(serde_json::json!(
                 recover_activation(&paths, &install, &policy.trust).await?
             ))
         }
         BootstrapCommand::Status { bundle } => {
+            sink.emit_stage(history, "status");
             let mut report = discover_bootstrap(&paths, &install).await?;
             let mut plan = None;
             let include_service = bundle.is_some();
@@ -361,9 +780,9 @@ async fn execute(
             let service = if include_service
                 && matches!(
                     report.state,
-                    roxiproxy_installer::dto::BootstrapState::Ready
-                        | roxiproxy_installer::dto::BootstrapState::InstalledUnverified
-                        | roxiproxy_installer::dto::BootstrapState::Unresponsive
+                    BootstrapState::Ready
+                        | BootstrapState::InstalledUnverified
+                        | BootstrapState::Unresponsive
                 ) {
                 let policy = BootstrapPolicy::compiled().ok();
                 Some(inspect_managed_service(&paths, &install, report.state, policy.as_ref()).await)
@@ -394,8 +813,11 @@ async fn execute(
             if !consent {
                 return Err(InstallError::ConsentRequired);
             }
+            sink.emit_stage(history, "discovering");
             let report = discover_bootstrap(&paths, &install).await?;
-            if report.state == roxiproxy_installer::dto::BootstrapState::Ready {
+            if report.state == BootstrapState::Ready {
+                sink.mark_reused("installing", "Compatible Core already installed");
+                sink.mark_reused("starting_service", "Service already running and verified");
                 return Ok(serde_json::json!(report));
             }
             if !report.can_install {
@@ -405,6 +827,7 @@ async fn execute(
             begin_history(
                 &paths,
                 history,
+                sink,
                 OperationKind::Install,
                 Some(policy.trust.expected_version.to_string()),
             )?;
@@ -416,9 +839,9 @@ async fn execute(
                 consent,
                 offline,
                 |event| match event {
-                    InstallEvent::Stage(stage) => emit_stage(history, stage),
+                    InstallEvent::Stage(stage) => sink.emit_stage(history, stage),
                     InstallEvent::Transfer(event) => {
-                        emit_diagnostic(serde_json::json!({"transfer":&event}));
+                        sink.emit_transfer(event.clone(), "transfer");
                         if let Some(writer) = history {
                             writer.transfer(event);
                         }
@@ -426,16 +849,16 @@ async fn execute(
                 },
             )
             .await?;
-            if report.state == roxiproxy_installer::dto::BootstrapState::Installed {
-                emit_stage(history, "starting_service");
+            if report.state == BootstrapState::Installed {
+                sink.emit_stage(history, "starting_service");
                 let service =
                     manage_service(&paths, &install, &policy, ServiceOperation::Start, consent)
                         .await?;
-                emit_stage(history, "enabling_service");
+                sink.emit_stage(history, "enabling_service");
                 manage_service(&paths, &install, &policy, ServiceOperation::Enable, consent)
                     .await?;
-                emit_stage(history, "service_ready");
-                report.state = roxiproxy_installer::dto::BootstrapState::Ready;
+                sink.emit_stage(history, "service_ready");
+                report.state = BootstrapState::Ready;
                 report.detail = Some("IPC_VERIFIED");
                 report.core_version = service.version;
             }
@@ -449,6 +872,7 @@ async fn execute(
             begin_maintenance(
                 &paths,
                 history,
+                sink,
                 OperationKind::Update,
                 Some(policy.trust.expected_version.to_string()),
             )?;
@@ -470,6 +894,7 @@ async fn execute(
             begin_maintenance(
                 &paths,
                 history,
+                sink,
                 OperationKind::Repair,
                 Some(policy.trust.expected_version.to_string()),
             )?;
@@ -493,6 +918,7 @@ async fn execute(
             begin_maintenance(
                 &paths,
                 history,
+                sink,
                 OperationKind::Rollback,
                 Some(version.to_string()),
             )?;
