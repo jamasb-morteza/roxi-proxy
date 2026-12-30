@@ -34,3 +34,6 @@ pub mod multi_scope_ledger;
 pub mod multi_scope_router;
 pub(crate) mod namespace_anchor;
 pub mod route_rules_router;
+pub mod v2_admission;
+mod v2_status_controller;
+pub use v2_status_controller::MutationDisabledV2Controller;

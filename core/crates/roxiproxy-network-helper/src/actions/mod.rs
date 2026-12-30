@@ -11,6 +11,8 @@ pub use confined_launch::{
 };
 mod dispatch;
 pub use dispatch::dispatch;
+mod dispatch_v2;
+pub use dispatch_v2::dispatch_v2;
 mod ownership_journal;
 pub use ownership_journal::{JournalError, OwnershipJournal};
 mod route_lifecycle;

@@ -115,3 +115,49 @@ pub async fn network_helper_confirm_mutation_disabled_for_peer(
     .await
     .map_err(|_| IpcError::Timeout)?
 }
+
+/// Send an IPC v2 request after verifying the kernel peer UID and optional PID.
+pub async fn network_helper_send_v2_for_peer(
+    path: &Path,
+    expected_uid: u32,
+    expected_pid: Option<u32>,
+    request: &crate::dto::NetworkHelperRequestV2,
+    deadline: Duration,
+) -> Result<crate::dto::NetworkHelperResponseV2, IpcError> {
+    if request.version != crate::dto::NETWORK_HELPER_VERSION_V2 || request.id == 0 {
+        return Err(IpcError::UnexpectedResponse);
+    }
+    timeout(deadline, async {
+        let mut stream = connect_verified_helper_peer(path, expected_uid, expected_pid).await?;
+        write_frame(&mut stream, request, deadline).await?;
+        let response: crate::dto::NetworkHelperResponseV2 =
+            read_frame(&mut stream, deadline).await?;
+        if response.id != request.id || response.version != crate::dto::NETWORK_HELPER_VERSION_V2 {
+            return Err(IpcError::UnexpectedResponse);
+        }
+        Ok(response)
+    })
+    .await
+    .map_err(|_| IpcError::Timeout)?
+}
+
+/// Read-only IPC v2 status query bound to expected peer UID and optional PID.
+pub async fn network_helper_status_v2_for_peer(
+    path: &Path,
+    expected_uid: u32,
+    expected_pid: Option<u32>,
+    deadline: Duration,
+) -> Result<crate::dto::NetworkHelperReplyV2, IpcError> {
+    let request = crate::dto::NetworkHelperRequestV2 {
+        version: crate::dto::NETWORK_HELPER_VERSION_V2,
+        id: 1,
+        body: crate::dto::NetworkHelperMethodV2::Status {},
+    };
+    let response =
+        network_helper_send_v2_for_peer(path, expected_uid, expected_pid, &request, deadline)
+            .await?;
+    match response.reply {
+        reply @ crate::dto::NetworkHelperReplyV2::Status { .. } => Ok(reply),
+        _ => Err(IpcError::UnexpectedResponse),
+    }
+}

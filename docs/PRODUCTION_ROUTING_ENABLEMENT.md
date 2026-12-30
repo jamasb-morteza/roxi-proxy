@@ -1,6 +1,6 @@
 # Production Routing Enablement & IPC v2 ADR (`RP-06B.07`)
 
-Status: `[DESIGNED / GATED]` — design specification only; live host route mutation remains **disabled**.
+Status: `[PARTIAL: IPC v2 FOUNDATION & DROP-IN TEMPLATE IMPLEMENTED / LIVE HOST MUTATION GATED]` — `NETWORK_HELPER_VERSION_V2 = 2` DTOs, HMAC admission verifier wiring, fail-closed dispatcher, version-routed connection handler, and opt-in drop-in template are implemented and tested; live host route mutation remains **disabled**.
 Date: 2026-12-30.
 
 ## Context & Current Safety Baseline
@@ -109,4 +109,13 @@ Executed on `morteza-omarchi` as ordinary unprivileged user (no host root mutati
   - Part A (`network_helper::actions::acceptance::actual_private_state_mount_on_shared_parent ... ok`, `0.04s`): real `bind,private,nosuid,nodev,noexec` mount on shared parent, `STATX_MNT_ID_UNIQUE` verification, `nsfs` anchor unmount refusal, and non-lazy `umount`.
   - Part B (`network_helper::actions::acceptance::actual_systemd_helper_packaging_lifecycle_and_sigkill ... ok`, `9.65s`): `systemd-analyze verify --man=no` + live user `systemd` `SIGKILL`/restart, upgrade, failed-upgrade auto-rollback, explicit rollback, crash recovery, unresolved-state refusal, and clean uninstall.
 
-All production gates remain closed until an explicitly approved future `RP-06B.07` implementation milestone completes Sections 1–4.
+All production gates remain closed until an explicitly approved future `RP-06B.07` activation milestone completes Sections 3–4 on the live host.
+
+## 6. Implemented `RP-06B.07` Foundation & Evidence (2026-12-30)
+
+- **Official `v0.1.0` baseline published:** Tagged `v0.1.0` at `135d949e723ee175a0553e2532f2c96dfd3c147e` after all 3 GitHub Actions jobs passed (`https://github.com/jamasb-morteza/roxi-proxy/actions/runs/52801677691`) and published https://github.com/jamasb-morteza/roxi-proxy/releases/tag/v0.1.0 with 8 checksummed assets and only `.pub` keys.
+- **IPC v2 protocol (`NETWORK_HELPER_VERSION_V2 = 2`):** [network_helper_v2.rs](../core/crates/roxiproxy-ipc/src/dto/network_helper_v2.rs) and client helpers in [network_helper_client.rs](../core/crates/roxiproxy-ipc/src/adapters/network_helper_client.rs) with `#[serde(deny_unknown_fields)]`, bounded hex/identifier/ifname/lease checks, and redacted `Debug` output for HMAC tags.
+- **Dispatcher, contract & admission adapter:** [v2_controller.rs](../core/crates/roxiproxy-network-helper/src/contracts/v2_controller.rs), [dispatch_v2.rs](../core/crates/roxiproxy-network-helper/src/actions/dispatch_v2.rs), [v2_status_controller.rs](../core/crates/roxiproxy-network-helper/src/adapters/v2_status_controller.rs), [v2_admission.rs](../core/crates/roxiproxy-network-helper/src/adapters/v2_admission.rs), and version-routed `serve_connection` / `serve_connection_with_v2` in [connection.rs](../core/crates/roxiproxy-network-helper/src/handlers/connection.rs). Default capability-free status mode binds `MutationDisabledV2Controller`; `actions/dispatch.rs`, `handlers/privileged_service.rs`, `handlers/entrypoint.rs`, `HostRecoveryBackend`, and `DisabledProductionScopeGuard` remain unchanged and fail-closed.
+- **Opt-in drop-in template:** [roxiproxy-network-helper-mutation.conf.in](../core/systemd/roxiproxy-network-helper-mutation.conf.in) + `render_network_helper_mutation_dropin()` in [systemd.rs](../core/crates/roxiproxy-installer/src/adapters/systemd.rs) (never installed or enabled automatically).
+- **Verification:** `systemd-analyze verify --man=no` PASSED on base unit + rendered `10-mutation.conf` drop-in; `cargo fmt --all`, strict `cargo clippy --workspace --all-targets --offline --locked -- -D warnings`, and `cargo test --workspace --offline --locked` PASSED (`453 passed; 0 failed; 28 ignored across 60 suites`, including [v2_protocol_contract.rs](../core/crates/roxiproxy-network-helper/tests/v2_protocol_contract.rs) covering v1/v2 socket routing, missing consent, status-mode mutation refusal, real `DaemonIncarnationHandle`/`DaemonIncarnationVerifier` admission, nonce replay, executable stamp mismatch, occupied slot, revision drift, unlocked `daemon.lock` degradation, and zero secret leakage). `core/Cargo.lock` unchanged.
+- **Remaining gates before live mutation:** opt-in operator host drop-in activation, host-root restart/`SIGKILL` recovery & rollback drill to capability-free v1, and full `RP-06D.02` live ChatGPT Desktop/Codex acceptance.

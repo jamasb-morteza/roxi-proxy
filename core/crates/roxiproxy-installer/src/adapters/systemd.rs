@@ -145,6 +145,20 @@ pub fn render_network_helper_slice_unit() -> &'static str {
     include_str!("../../../../systemd/roxiproxy.slice")
 }
 
+/// Render the opt-in drop-in template for future `RP-06B.07` route-mutation
+/// enablement. Never written or enabled automatically by the installer.
+pub fn render_network_helper_mutation_dropin(
+    state_dir: &Path,
+    runtime_dir: &Path,
+) -> Result<String, InstallError> {
+    let state = safe_unit_path_str(state_dir)?;
+    let runtime = safe_unit_path_str(runtime_dir)?;
+    let template = include_str!("../../../../systemd/roxiproxy-network-helper-mutation.conf.in");
+    Ok(template
+        .replace("@ROXIPROXY_STATE_DIR@", state)
+        .replace("@ROXIPROXY_RUNTIME_DIR@", runtime))
+}
+
 pub fn unit_matches(path: &Path, expected: &str) -> Result<bool, InstallError> {
     match fs::symlink_metadata(path) {
         Ok(meta)
@@ -418,6 +432,37 @@ mod tests {
         let slice = render_network_helper_slice_unit();
         assert!(slice.contains("[Slice]"));
         assert!(slice.contains("Before=slices.target"));
+
+        let dropin = render_network_helper_mutation_dropin(
+            Path::new("/var/lib/roxiproxy/network-helper"),
+            Path::new("/run/roxiproxy"),
+        )
+        .unwrap();
+        assert!(dropin.contains("CapabilityBoundingSet=CAP_NET_ADMIN CAP_SYS_ADMIN\n"));
+        assert!(dropin.contains("AmbientCapabilities=\n"));
+        assert!(dropin.contains("RestrictNamespaces=no\n"));
+        assert!(dropin.contains("RestrictAddressFamilies=AF_UNIX AF_NETLINK\n"));
+        assert!(dropin.contains("NoNewPrivileges=yes\n"));
+        assert!(dropin.contains("ProtectSystem=strict\n"));
+        assert!(dropin.contains("ProtectHome=yes\n"));
+        assert!(dropin.contains("ProtectControlGroups=no\n"));
+        assert!(dropin.contains(
+            "ReadWritePaths=/var/lib/roxiproxy/network-helper /run/roxiproxy /sys/fs/cgroup/roxiproxy.slice\n"
+        ));
+        assert!(
+            render_network_helper_mutation_dropin(
+                Path::new("relative/state"),
+                Path::new("/run/roxiproxy")
+            )
+            .is_err()
+        );
+        assert!(
+            render_network_helper_mutation_dropin(
+                Path::new("/var/lib/roxiproxy/network-helper"),
+                Path::new("/run/../etc")
+            )
+            .is_err()
+        );
     }
 
     #[test]

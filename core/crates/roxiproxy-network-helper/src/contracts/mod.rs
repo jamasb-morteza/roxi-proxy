@@ -4,3 +4,5 @@ pub use launch_admission::{
 };
 mod route_backend;
 pub use route_backend::{BackendError, RecoveryOutcome, RouteBackend};
+mod v2_controller;
+pub use v2_controller::{ActivateRouteParams, NetworkHelperV2Controller, ProvisionScopeParams};

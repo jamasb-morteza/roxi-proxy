@@ -27,3 +27,10 @@ pub use network_helper::{
     NETWORK_HELPER_VERSION, NetworkHelperMethod, NetworkHelperReply, NetworkHelperRequest,
     NetworkHelperResponse,
 };
+mod network_helper_v2;
+pub use network_helper_v2::{
+    DaemonAdmissionProofDto, DnsStrategyV2, NETWORK_HELPER_VERSION_V2, NetworkHelperMethodV2,
+    NetworkHelperRefusalCode, NetworkHelperReplyV2, NetworkHelperRequestV2,
+    NetworkHelperResponseV2, ProviderBridgeBindingV2Dto, RevokeReasonV2, is_boot_id_hex,
+    is_sha256_hex, is_valid_identifier, is_valid_ifname, is_valid_lease_id,
+};

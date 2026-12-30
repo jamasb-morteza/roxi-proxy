@@ -1,0 +1,21 @@
+# Opt-in drop-in template ONLY for RP-06B.07 production mutation enablement.
+# DO NOT install automatically. Operator must explicitly consent after
+# RP-06B.07 and RP-06D.02 gates are approved.
+# Rollback: remove this drop-in, run daemon-reload, and restart
+# roxiproxy-network-helper.service to restore capability-free v1 status mode.
+[Service]
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_SYS_ADMIN
+AmbientCapabilities=
+RestrictNamespaces=no
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=no
+ReadWritePaths=@ROXIPROXY_STATE_DIR@ @ROXIPROXY_RUNTIME_DIR@ /sys/fs/cgroup/roxiproxy.slice
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
