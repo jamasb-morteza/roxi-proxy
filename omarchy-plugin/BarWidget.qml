@@ -20,6 +20,7 @@ import "native/actions/ManageCoreApplications.js" as ManageCoreAppsAction
 import "native/dto/CoreApplications.js" as CoreAppsDto
 import "native/actions/ImportLinks.js" as ImportLinksAction
 import "native/dto/LinkImport.js" as LinkImportDto
+import "native/dto/Connections.js" as ConnectionsDto
 import "whole-device" as Device
 import "whole-device/Policy.js" as DevicePolicy
 
@@ -198,21 +199,37 @@ BarWidget {
     repeat: true
     running: root.opened && (root.activeTab === 1 || root.activeTab === 3)
     triggeredOnStart: true
-    onTriggered: if (!enginePoll.running) enginePoll.running = true
+    onTriggered: {
+      if (enginePoll.running) return
+      const home = Quickshell.env("HOME") ?? ""
+      if (!home.startsWith("/")) return
+      enginePoll.command = [home.replace(/\/$/, "") + "/.local/bin/roxiproxy", "connections", "--json"]
+      enginePoll.running = true
+    }
   }
   Process {
     id: enginePoll
-    command: [decodeURIComponent(Qt.resolvedUrl("proxyctl").toString().replace(/^file:\/\//, "")), "engine-status"]
-    stdout: StdioCollector { id: engineOutput }
-    onExited: {
-      try {
-        const response = JSON.parse(engineOutput.text)
-        if (response.ok) {
-          root.engineRuntime = response.engineRuntime
-          root.lastProbes = response.lastProbes || ({})
-          root.lastAppProbes = response.lastAppProbes || root.lastAppProbes
-        } else root.engineRuntime = ({known: false, connections: {}, engines: {}})
-      } catch (_) { root.engineRuntime = ({known: false, connections: {}, engines: {}}) }
+    stdout: StdioCollector { id: engineOutput; waitForEnd: true }
+    onExited: function(code, status) {
+      const decoded = ConnectionsDto.decode(engineOutput.text, code, status, null)
+      if (decoded.error) {
+        root.engineRuntime = ({known: false, connections: {}, engines: {}})
+        return
+      }
+      const connections = {}
+      const engines = {}
+      for (const c of decoded.connections) {
+        const running = c.phase === "endpoint_verified" || c.phase === "starting"
+        connections[c.identity.profile_id] = {
+          running: running,
+          phase: c.phase,
+          engine: c.engine,
+          protocol: c.protocol,
+          listener_observed: c.listener_observed
+        }
+        if (running) engines[c.engine] = (engines[c.engine] || 0) + 1
+      }
+      root.engineRuntime = ({known: true, connections: connections, engines: engines})
     }
   }
   property var tunStatus: ({active: false, installed: false, rulesUpdated: 0})
@@ -2569,6 +2586,14 @@ BarWidget {
                     : Commons.Color.popups.text
                   opacity: root.selectedCoreProfile && root.lastProbes[root.selectedCoreProfile.id] ? 1 : 0.72
                   wrapMode: Text.Wrap
+                }
+                Label {
+                  Layout.fillWidth: true
+                  text: root.selectedCoreProfile && root.engineRuntime.connections[root.selectedCoreProfile.id]?.running
+                    ? "Active in Rust Core."
+                    : "Starts automatically when needed."
+                  font.pixelSize: Style.font.caption
+                  opacity: root.selectedCoreProfile && root.engineRuntime.connections[root.selectedCoreProfile.id]?.running ? 0.95 : 0.65
                 }
                 Action {
                   text: root.coreProfileDetailsExpanded ? "▾ Technical details" : "▸ Technical details"
