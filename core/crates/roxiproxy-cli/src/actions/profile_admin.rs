@@ -6,13 +6,13 @@ use roxiproxy_core::{
     paths::AppPaths,
     providers::{
         actions::{
-            apply_metadata_reimport, apply_profile_metadata, create_manual_connection,
-            create_profile, delete_profile, initialize_probe_history,
-            initialize_session_probe_history, preview_manual_connection, preview_metadata_reimport,
-            preview_profile_metadata, probe_history, rename_profile, session_probe_history,
-            show_profile, update_profile,
+            apply_link_file, apply_link_import, apply_metadata_reimport, apply_profile_metadata,
+            create_manual_connection, create_profile, delete_profile, initialize_probe_history,
+            initialize_session_probe_history, preview_link_file, preview_link_import,
+            preview_manual_connection, preview_metadata_reimport, preview_profile_metadata,
+            probe_history, rename_profile, session_probe_history, show_profile, update_profile,
         },
-        dto::{MAX_MANUAL_CONNECTION_BYTES, MAX_PREVIEW_BYTES},
+        dto::{MAX_MANUAL_CONNECTION_BYTES, MAX_PREVIEW_BYTES, MAX_SUBSCRIPTION_IMPORT_BYTES},
         errors::ProviderError,
         models::{Destination, ProfileId, ProfileSpec, SessionProbeScope},
     },
@@ -54,6 +54,18 @@ fn read_batch() -> Result<Vec<u8>, ProviderError> {
         .take(MAX_PREVIEW_BYTES as u64 + 1)
         .read_to_end(&mut raw)
         .map_err(|_| ProviderError::InvalidField("preview"))?;
+    Ok(raw)
+}
+fn read_links_stdin() -> Result<Zeroizing<Vec<u8>>, ProviderError> {
+    let mut raw = Zeroizing::new(Vec::new());
+    io::stdin()
+        .lock()
+        .take(MAX_SUBSCRIPTION_IMPORT_BYTES as u64 + 1)
+        .read_to_end(&mut raw)
+        .map_err(|_| ProviderError::InvalidField("link"))?;
+    if raw.len() > MAX_SUBSCRIPTION_IMPORT_BYTES {
+        return Err(ProviderError::InvalidField("link_size"));
+    }
     Ok(raw)
 }
 fn consent_check(consent: bool) -> Result<(), ProviderError> {
@@ -173,6 +185,30 @@ pub fn run(
                 &review_token,
                 consent,
             )?))
+        }
+        PreviewLinks { file, label } => ProfileAdminResponse::LinkPreview(match file {
+            Some(path) => preview_link_file(data, &path, label.as_deref())?,
+            None => preview_link_import(data, &read_links_stdin()?, label.as_deref())?,
+        }),
+        ApplyLinks {
+            file,
+            label,
+            review_token,
+            consent,
+        } => {
+            consent_check(consent)?;
+            ProfileAdminResponse::LinkImported(match file {
+                Some(path) => {
+                    apply_link_file(data, &path, label.as_deref(), &review_token, consent)?
+                }
+                None => apply_link_import(
+                    data,
+                    &read_links_stdin()?,
+                    label.as_deref(),
+                    &review_token,
+                    consent,
+                )?,
+            })
         }
         Update {
             id,

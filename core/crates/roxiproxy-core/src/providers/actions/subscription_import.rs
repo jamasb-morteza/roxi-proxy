@@ -27,12 +27,12 @@ use zeroize::{Zeroize, Zeroizing};
 
 const MAX_IMPORT_ROWS: usize = 250;
 
-struct ImportedShare {
-    index: usize,
-    spec: ProfileSpec,
-    credential: Credential,
-    fingerprint: [u8; 32],
-    vless_encryption: bool,
+pub(crate) struct ImportedShare {
+    pub(crate) index: usize,
+    pub(crate) spec: ProfileSpec,
+    pub(crate) credential: Credential,
+    pub(crate) fingerprint: [u8; 32],
+    pub(crate) vless_encryption: bool,
 }
 struct ParsedPayload {
     raw: Zeroizing<Vec<u8>>,
@@ -51,7 +51,7 @@ impl Drop for QueryValues {
     }
 }
 
-fn decode_payload(raw: &[u8]) -> Result<Zeroizing<String>, ProviderError> {
+pub(crate) fn decode_payload(raw: &[u8]) -> Result<Zeroizing<String>, ProviderError> {
     if raw.is_empty() || raw.len() > MAX_SUBSCRIPTION_IMPORT_BYTES {
         return Err(ProviderError::InvalidField("subscription_size"));
     }
@@ -96,7 +96,7 @@ fn parse_source(source: &str) -> Result<ParsedPayload, ProviderError> {
     Ok(ParsedPayload { raw, items })
 }
 
-fn parse_vless_share(index: usize, line: &str) -> Result<ImportedShare, ProviderError> {
+pub(crate) fn parse_vless_share(index: usize, line: &str) -> Result<ImportedShare, ProviderError> {
     let uri = Url::parse(line).map_err(|_| ProviderError::InvalidField("subscription_link"))?;
     if uri.scheme() != "vless"
         || uri.host().is_none()
@@ -392,7 +392,7 @@ fn repeated_row_indexes(items: &[ImportedShare]) -> HashSet<usize> {
         .collect()
 }
 
-fn current_profiles(data: &Path) -> Result<Vec<Profile>, ProviderError> {
+pub(crate) fn current_profiles(data: &Path) -> Result<Vec<Profile>, ProviderError> {
     let directory = data.join("profiles");
     match std::fs::symlink_metadata(&directory) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),

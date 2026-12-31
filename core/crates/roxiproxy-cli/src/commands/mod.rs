@@ -436,6 +436,24 @@ pub enum ProfileAdminCommand {
         #[arg(long)]
         consent: bool,
     },
+    /// Preview inline share links (stdin, base64, or --file) without writing or fetching URLs.
+    PreviewLinks {
+        #[arg(long)]
+        file: Option<std::path::PathBuf>,
+        #[arg(long)]
+        label: Option<String>,
+    },
+    /// Atomically import reviewed share links with encrypted credentials.
+    ApplyLinks {
+        #[arg(long)]
+        file: Option<std::path::PathBuf>,
+        #[arg(long)]
+        label: Option<String>,
+        #[arg(long)]
+        review_token: String,
+        #[arg(long)]
+        consent: bool,
+    },
     /// Replace metadata with exact revision; retain credential only for same endpoint.
     Update {
         id: String,

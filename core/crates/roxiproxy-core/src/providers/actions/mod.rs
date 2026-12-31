@@ -114,6 +114,10 @@ mod subscription_import;
 #[cfg(target_os = "linux")]
 pub use subscription_import::{apply_subscription_import, preview_subscription_import};
 #[cfg(target_os = "linux")]
+mod link_import;
+#[cfg(target_os = "linux")]
+pub use link_import::{apply_link_file, apply_link_import, preview_link_file, preview_link_import};
+#[cfg(target_os = "linux")]
 mod assess_refresh_schedule;
 #[cfg(target_os = "linux")]
 pub use assess_refresh_schedule::{assess_refresh_history, assess_refresh_schedule};

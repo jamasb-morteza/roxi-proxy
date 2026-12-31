@@ -18,6 +18,8 @@ import "native/actions/ReadCorePolicyStatus.js" as ReadCorePolicyStatusAction
 import "native/dto/CorePolicyStatus.js" as CorePolicyStatusDto
 import "native/actions/ManageCoreApplications.js" as ManageCoreAppsAction
 import "native/dto/CoreApplications.js" as CoreAppsDto
+import "native/actions/ImportLinks.js" as ImportLinksAction
+import "native/dto/LinkImport.js" as LinkImportDto
 import "whole-device" as Device
 import "whole-device/Policy.js" as DevicePolicy
 
@@ -38,6 +40,81 @@ BarWidget {
   property var coreAppGroupMeta: ({})
   property bool coreAppsInitialized: false
   property string coreAppsError: ""
+  property var linkImportPreview: null
+  property string linkImportSource: ""
+  property string linkImportFile: ""
+  property string linkImportLabel: ""
+  property string linkImportError: ""
+  function clearLinkImport() {
+    linkImportPreview = null
+    linkImportSource = ""
+    linkImportFile = ""
+    linkImportLabel = ""
+    linkImportError = ""
+  }
+  function previewCoreLinks(source, filePath, label) {
+    if (coreLinkImportProc.running) return
+    const home = Quickshell.env("HOME") ?? ""
+    const cleanFile = String(filePath || "").trim()
+    const cleanLabel = String(label || "").trim()
+    if (!cleanFile && !LinkImportDto.sourceWithinLimit(source)) {
+      linkImportError = "No valid connection link found."
+      return
+    }
+    const argv = ImportLinksAction.command(home, "preview", {
+      file: cleanFile || undefined,
+      label: cleanLabel || undefined
+    })
+    if (!argv.length) {
+      linkImportError = "Invalid link import request."
+      return
+    }
+    linkImportPreview = null
+    linkImportError = ""
+    linkImportSource = cleanFile ? "" : String(source)
+    linkImportFile = cleanFile
+    linkImportLabel = cleanLabel
+    coreLinkImportProc.op = "preview"
+    coreLinkImportProc.stdinPayload = cleanFile ? "" : String(source)
+    coreLinkImportProc.stdinEnabled = !cleanFile
+    coreLinkImportProc.command = argv
+    coreLinkImportProc.running = true
+  }
+  function applyCoreLinks() {
+    if (coreLinkImportProc.running || !linkImportPreview) return
+    const home = Quickshell.env("HOME") ?? ""
+    const argv = ImportLinksAction.command(home, "apply", {
+      file: linkImportFile || undefined,
+      label: linkImportLabel || undefined,
+      reviewToken: linkImportPreview.review_token,
+      consent: true
+    })
+    if (!argv.length) {
+      linkImportError = "Invalid review confirmation."
+      return
+    }
+    coreLinkImportProc.op = "apply"
+    coreLinkImportProc.stdinPayload = linkImportFile ? "" : linkImportSource
+    coreLinkImportProc.stdinEnabled = !linkImportFile
+    coreLinkImportProc.command = argv
+    coreLinkImportProc.running = true
+  }
+  function importLinksFromClipboard() {
+    clipboardReader.clear()
+    clipboardReader.paste()
+    const text = String(clipboardReader.text || "")
+    clipboardReader.clear()
+    if (!text.trim()) {
+      linkImportError = "Clipboard is empty. Copy a connection link first."
+      return
+    }
+    previewCoreLinks(text, "", "")
+  }
+  TextInput {
+    id: clipboardReader
+    visible: false
+    echoMode: TextInput.Password
+  }
   readonly property var effectiveApps: coreAppsInitialized ? coreSavedApps.map(item => ({
     id: item.id,
     label: item.label,
@@ -708,7 +785,7 @@ BarWidget {
       invoke(request.collection === "apps" ? "remove-app" : "remove-proxy", [request.id])
     }
   }
-  onProxyPageChanged: deletionPopover.close()
+  onProxyPageChanged: { deletionPopover.close(); if (proxyPage !== 2) clearLinkImport() }
   onSelectedProxyGroupChanged: deletionPopover.close()
   onActiveTabChanged: {
     deletionPopover.close(); addAppPopover.close()
@@ -833,7 +910,7 @@ BarWidget {
     if (selectedApp) profile.currentValue = selectedApp.effectiveProfile || selectedApp.profile || root.profiles[0]?.id || ""
   }
 
-  function close() { deletionPopover.close(); addAppPopover.close(); panel.open = false; configText = ""; pendingListDeletion = null }
+  function close() { deletionPopover.close(); addAppPopover.close(); clearLinkImport(); panel.open = false; configText = ""; pendingListDeletion = null }
   function open() {
     tunLoaded = false
     panel.open = true
@@ -1109,6 +1186,50 @@ BarWidget {
   }
 
   Process {
+    id: coreLinkImportProc
+    property string op: ""
+    property string stdinPayload: ""
+    stdout: StdioCollector { id: coreLinkImportOut; waitForEnd: true }
+    onStarted: {
+      if (stdinPayload) {
+        write(stdinPayload)
+        stdinPayload = ""
+      }
+      stdinEnabled = false
+    }
+    onExited: function(code, status) {
+      const doneOp = op
+      op = ""
+      stdinPayload = ""
+      if (doneOp === "preview") {
+        const decoded = LinkImportDto.decodePreview(coreLinkImportOut.text, code, status)
+        if (decoded.error) {
+          root.linkImportPreview = null
+          root.linkImportSource = ""
+          root.linkImportError = "Could not read link (" + decoded.error + ")."
+        } else {
+          root.linkImportPreview = decoded.data
+          root.linkImportError = ""
+        }
+      } else {
+        const decoded = LinkImportDto.decodeReceipt(coreLinkImportOut.text, code, status, root.linkImportPreview)
+        if (decoded.error) {
+          root.linkImportError = "Could not save connections (" + decoded.error + ")."
+        } else {
+          const count = decoded.data.imported.length
+          const skipped = decoded.data.skipped_repeated
+          root.clearLinkImport()
+          root.refreshCoreProfiles()
+          root.refreshCoreGroups()
+          root.proxyPage = 0
+          root.status = "Saved " + count + (count === 1 ? " connection" : " connections") + " to Rust Core"
+            + (skipped > 0 ? " (" + skipped + " duplicate skipped)." : ".")
+        }
+      }
+    }
+  }
+
+  Process {
     id: coreRenameProc
     property string targetId: ""
     property string newLabel: ""
@@ -1313,7 +1434,13 @@ BarWidget {
         return
       }
       if (purpose === "core") root.invoke("core-choose", [engine, selectedPath])
-      else root.invoke("import", [selectedPath])
+      else {
+        importPath.text = selectedPath
+        root.proxyPage = 2
+        root.importMethod = "file"
+        if (root.restorePanelAfterPicker) { root.restorePanelAfterPicker = false; panel.open = true }
+        root.previewCoreLinks("", selectedPath, "")
+      }
     }
   }
 
@@ -2779,7 +2906,7 @@ BarWidget {
                         {value: "link", label: "Connection link"}, {value: "subscription", label: "Subscription link"},
                         {value: "clipboard", label: "Clipboard"}, {value: "file", label: "File"},
                         {value: "existing", label: "Another app (Throne / v2rayN)"}]
-              onChanged: function(selected) { root.importMethod = selected }
+              onChanged: function(selected) { root.importMethod = selected; root.clearLinkImport() }
             }
             ColumnLayout {
               Layout.fillWidth: true
@@ -2799,9 +2926,14 @@ BarWidget {
               Field { id: uri; password: true; placeholderText: "Paste connection link" }
               Action {
                 selected: true
-                text: "Add connection"
-                enabled: uri.length > 0
-                onClicked: { root.invoke("add-proxy", [profileName.text], uri.text); uri.clear() }
+                text: coreLinkImportProc.running ? "Checking link…" : "Review link"
+                enabled: uri.length > 0 && !coreLinkImportProc.running
+                onClicked: {
+                  const raw = uri.text
+                  const name = profileName.text
+                  uri.clear()
+                  root.previewCoreLinks(raw, "", name)
+                }
               }
             }
             ColumnLayout {
@@ -2839,7 +2971,13 @@ BarWidget {
                 }
               }
             }
-            Action { visible: root.importMethod === "clipboard"; selected: true; text: "Import from clipboard"; onClicked: root.invoke("clipboard", []) }
+            Action {
+              visible: root.importMethod === "clipboard"
+              selected: true
+              text: coreLinkImportProc.running ? "Checking clipboard…" : "Import from clipboard"
+              enabled: !coreLinkImportProc.running
+              onClicked: root.importLinksFromClipboard()
+            }
             ColumnLayout {
               Layout.fillWidth: true
               visible: root.importMethod === "existing"
@@ -2855,7 +2993,82 @@ BarWidget {
                 Field { id: importPath; placeholderText: "File path" }
                 Action { Layout.fillWidth: false; text: "Browse…"; onClicked: root.openFilePicker("proxy-import") }
               }
-              Action { selected: true; text: "Import file"; enabled: importPath.length > 0; onClicked: root.invoke("import", [importPath.text]) }
+              Action {
+                selected: true
+                text: coreLinkImportProc.running ? "Reading file…" : "Review file"
+                enabled: importPath.text.trim().length > 0 && !coreLinkImportProc.running
+                onClicked: root.previewCoreLinks("", importPath.text.trim(), "")
+              }
+            }
+            Label {
+              Layout.fillWidth: true
+              visible: root.linkImportError !== ""
+              text: root.linkImportError
+              color: "#ff7777"
+              font.pixelSize: Style.font.caption
+              wrapMode: Text.Wrap
+            }
+            Rectangle {
+              Layout.fillWidth: true
+              visible: !!root.linkImportPreview
+              implicitHeight: linkReviewCol.implicitHeight + Style.space(16)
+              radius: Style.cornerRadius
+              color: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.05)
+              border.color: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.16)
+              ColumnLayout {
+                id: linkReviewCol
+                anchors.fill: parent
+                anchors.margins: Style.space(8)
+                spacing: Style.space(6)
+                Label {
+                  Layout.fillWidth: true
+                  font.bold: true
+                  text: {
+                    if (!root.linkImportPreview) return ""
+                    const added = root.linkImportPreview.rows.filter(r => r.state === "added").length
+                    const dup = root.linkImportPreview.rows.length - added
+                    return added + (added === 1 ? " connection ready to save" : " connections ready to save")
+                      + (dup > 0 ? " (" + dup + " duplicate skipped)" : "")
+                  }
+                  wrapMode: Text.Wrap
+                }
+                Repeater {
+                  model: root.linkImportPreview ? root.linkImportPreview.rows.slice(0, 6) : []
+                  delegate: Label {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    font.pixelSize: Style.font.caption
+                    opacity: modelData.state === "added" ? 0.9 : 0.5
+                    text: root.isolateBidi(modelData.label) + " · " + String(modelData.protocol).toUpperCase()
+                      + " (" + modelData.host + ":" + modelData.port + ")"
+                      + (modelData.state === "repeated" ? " · duplicate" : "")
+                    elide: Text.ElideRight
+                  }
+                }
+                Label {
+                  Layout.fillWidth: true
+                  visible: !!root.linkImportPreview && root.linkImportPreview.rows.length > 6
+                  font.pixelSize: Style.font.caption
+                  opacity: 0.65
+                  text: root.linkImportPreview ? ("… and " + (root.linkImportPreview.rows.length - 6) + " more") : ""
+                }
+                RowLayout {
+                  Layout.fillWidth: true
+                  spacing: Style.space(6)
+                  Action {
+                    selected: true
+                    text: coreLinkImportProc.running ? "Saving…" : "Save to Core"
+                    enabled: !coreLinkImportProc.running && !!root.linkImportPreview
+                      && root.linkImportPreview.rows.some(r => r.state === "added")
+                    onClicked: root.applyCoreLinks()
+                  }
+                  Action {
+                    text: "Cancel"
+                    enabled: !coreLinkImportProc.running
+                    onClicked: root.clearLinkImport()
+                  }
+                }
+              }
             }
           }
           }
