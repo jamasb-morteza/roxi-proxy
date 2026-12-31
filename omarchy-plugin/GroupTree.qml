@@ -161,6 +161,7 @@ Controls.ScrollView {
               text: ""
               leftAlign: true
               bordered: false
+              radius: Style.space(8)
               selected: tree.selectedGroup === section.modelData.id || drop.containsDrag
               foreground: Commons.Color.popups.text
               focusable: true
@@ -185,6 +186,7 @@ Controls.ScrollView {
                 color: Commons.Color.popups.text
                 font.family: Style.font.family
                 font.pixelSize: Style.font.body
+                font.bold: true
                 elide: Text.ElideRight
               }
             }
@@ -239,6 +241,7 @@ Controls.ScrollView {
                   selected: tree.selectedItem === modelData.id
                   leftAlign: true
                   bordered: false
+                  radius: Style.space(8)
                   foreground: Commons.Color.popups.text
                   focusable: true
                   verticalPadding: Style.space(9)

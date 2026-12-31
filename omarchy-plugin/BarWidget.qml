@@ -510,7 +510,6 @@ BarWidget {
   }
 
   property string selectedProxyId: ""
-  property bool coreProfileDetailsExpanded: false
   property var coreProfiles: []
   property var coreProfilesAccum: []
   property var coreProfilesAfter: null
@@ -867,7 +866,6 @@ BarWidget {
     deletionPopover.close()
     monitoring = false
     connectionAdvanced = false
-    coreProfileDetailsExpanded = false
     configText = ""
     if (proxyPage === 1) proxyPage = 0
   }
@@ -1596,20 +1594,29 @@ BarWidget {
           onClicked: root.close()
         }
       }
-      RowLayout {
+      Rectangle {
         Layout.fillWidth: true
-        spacing: Style.space(4)
-        Repeater {
-          model: ["Apps", "Connections", "Whole device", "Advanced"]
-          Action {
-            required property int index
-            required property string modelData
-            text: modelData
-            iconText: ["󰀻", "󰌘", "󰖟", "󰒓"][index]
-            selected: root.activeTab === index
-            bordered: false
-            background: "transparent"
-            onClicked: root.activeTab = index
+        implicitHeight: tabRow.implicitHeight + Style.space(10)
+        radius: Style.space(12)
+        color: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.045)
+        RowLayout {
+          id: tabRow
+          anchors.fill: parent
+          anchors.margins: Style.space(5)
+          spacing: Style.space(4)
+          Repeater {
+            model: ["Apps", "Connections", "Whole device", "Advanced"]
+            Action {
+              required property int index
+              required property string modelData
+              text: modelData
+              iconText: ["󰀻", "󰌘", "󰖟", "󰒓"][index]
+              selected: root.activeTab === index
+              radius: Style.space(9)
+              verticalPadding: Style.space(7)
+              background: "transparent"
+              onClicked: root.activeTab = index
+            }
           }
         }
       }
@@ -1664,6 +1671,9 @@ BarWidget {
             }
             Action {
               Layout.fillWidth: false
+              foreground: "#ff7777"
+              accent: "#ff7777"
+              background: Qt.rgba(1.0, 0.467, 0.467, 0.12)
               text: "Delete"
               enabled: !!root.pendingListDeletion && !coreDeleteProc.running && !coreRenameProc.running && !coreAppMutProc.running
               onClicked: root.confirmListDeletion()
@@ -1787,11 +1797,16 @@ BarWidget {
         spacing: Style.space(20)
         visible: root.activeTab === 0
 
-        ColumnLayout {
-          Layout.preferredWidth: Style.space(265)
-          Layout.maximumWidth: Style.space(265)
-          Layout.minimumWidth: Style.space(265)
+        Rectangle {
+          Layout.preferredWidth: Style.space(285)
+          Layout.maximumWidth: Style.space(285)
+          Layout.minimumWidth: Style.space(285)
           Layout.fillHeight: true
+          radius: Style.space(12)
+          color: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.03)
+        ColumnLayout {
+          anchors.fill: parent
+          anchors.margins: Style.space(10)
           spacing: Style.space(10)
           Ui.PanelSectionHeader { text: "Your apps"; foreground: Commons.Color.popups.text }
           RowLayout {
@@ -1903,11 +1918,6 @@ BarWidget {
           }
         }
 
-        Rectangle {
-          Layout.fillHeight: true
-          implicitWidth: 1
-          color: Commons.Color.popups.text
-          opacity: 0.12
         }
 
         ColumnLayout {
@@ -2329,11 +2339,16 @@ BarWidget {
         spacing: Style.space(20)
         visible: root.activeTab === 1
 
-        ColumnLayout {
-          Layout.preferredWidth: Style.space(265)
-          Layout.maximumWidth: Style.space(265)
-          Layout.minimumWidth: Style.space(265)
+        Rectangle {
+          Layout.preferredWidth: Style.space(285)
+          Layout.maximumWidth: Style.space(285)
+          Layout.minimumWidth: Style.space(285)
           Layout.fillHeight: true
+          radius: Style.space(12)
+          color: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.03)
+        ColumnLayout {
+          anchors.fill: parent
+          anchors.margins: Style.space(10)
           spacing: Style.space(10)
           Ui.PanelSectionHeader { text: "Your connections"; foreground: Commons.Color.popups.text }
           RowLayout {
@@ -2445,11 +2460,6 @@ BarWidget {
             }
           }
         }
-        Rectangle {
-          Layout.fillHeight: true
-          implicitWidth: 1
-          color: Commons.Color.popups.text
-          opacity: 0.12
         }
         ColumnLayout {
           Layout.fillWidth: true
@@ -2503,76 +2513,6 @@ BarWidget {
             visible: root.proxyPage !== 2 && !root.selectedProxyGroup && !root.selectedProxy && !!root.selectedCoreProfile
             Layout.fillWidth: true
             spacing: Style.space(10)
-            Rectangle {
-              Layout.fillWidth: true
-              implicitHeight: coreProfileBody.implicitHeight + Style.space(24)
-              radius: Style.space(10)
-              color: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.05)
-              ColumnLayout {
-                id: coreProfileBody
-                anchors.fill: parent
-                anchors.margins: Style.space(12)
-                spacing: Style.space(7)
-                Label {
-                  Layout.fillWidth: true
-                  text: root.selectedCoreProfile
-                    ? String(root.selectedCoreProfile.protocol || "").toUpperCase() + " · Saved in Rust Core"
-                    : ""
-                  font.bold: true
-                }
-                Label {
-                  Layout.fillWidth: true
-                  text: root.selectedCoreProfile?.has_credential
-                    ? "Encrypted login stored securely."
-                    : "No login saved."
-                  font.pixelSize: Style.font.caption
-                  color: Commons.Color.accent
-                }
-                Label {
-                  Layout.fillWidth: true
-                  text: coreProbeProc.running && coreProbeProc.targetId === root.selectedCoreProfile?.id
-                    ? "Checking connection…"
-                    : root.selectedCoreProfile && root.lastProbes[root.selectedCoreProfile.id]
-                      ? (root.lastProbes[root.selectedCoreProfile.id].success
-                        ? "Connection works · " + root.lastProbes[root.selectedCoreProfile.id].latency_ms + " ms"
-                        : "Connection failed · " + (root.lastProbes[root.selectedCoreProfile.id].message || "error"))
-                      : "Not tested yet. Click Test connection to check if it works."
-                  font.pixelSize: Style.font.caption
-                  color: root.selectedCoreProfile && root.lastProbes[root.selectedCoreProfile.id]
-                    ? (root.lastProbes[root.selectedCoreProfile.id].success ? "#8acb88" : "#ff7777")
-                    : Commons.Color.popups.text
-                  opacity: root.selectedCoreProfile && root.lastProbes[root.selectedCoreProfile.id] ? 1 : 0.72
-                  wrapMode: Text.Wrap
-                }
-                Label {
-                  Layout.fillWidth: true
-                  text: root.selectedCoreProfile && root.engineRuntime.connections[root.selectedCoreProfile.id]?.running
-                    ? "Active in Rust Core."
-                    : "Starts automatically when needed."
-                  font.pixelSize: Style.font.caption
-                  opacity: root.selectedCoreProfile && root.engineRuntime.connections[root.selectedCoreProfile.id]?.running ? 0.95 : 0.65
-                }
-                Action {
-                  text: root.coreProfileDetailsExpanded ? "▾ Technical details" : "▸ Technical details"
-                  bordered: false
-                  background: "transparent"
-                  leftAlign: true
-                  onClicked: root.coreProfileDetailsExpanded = !root.coreProfileDetailsExpanded
-                }
-                Label {
-                  Layout.fillWidth: true
-                  visible: root.coreProfileDetailsExpanded
-                  text: root.selectedCoreProfile
-                    ? "Engine: " + root.selectedCoreProfile.engine + " · Transport: " + root.selectedCoreProfile.transport
-                      + " · Security: " + root.selectedCoreProfile.security + " · ID: " + root.selectedCoreProfile.id.slice(0, 8)
-                      + " (rev " + root.selectedCoreProfile.revision + ")"
-                    : ""
-                  font.pixelSize: Style.font.caption
-                  opacity: 0.7
-                  wrapMode: Text.Wrap
-                }
-              }
-            }
             RowLayout {
               Layout.fillWidth: true
               spacing: Style.space(6)
@@ -2610,8 +2550,9 @@ BarWidget {
               Layout.fillWidth: true
               spacing: Style.space(8)
               Action {
-                Layout.fillWidth: false
-                selected: true
+                iconText: "󰓅"
+                foreground: Commons.Color.accent
+                background: Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.16)
                 text: coreProbeProc.running && coreProbeProc.targetId === root.selectedCoreProfile?.id
                   ? "Checking…" : "Test connection"
                 enabled: !coreProbeProc.running && !coreDeleteProc.running && !coreGroupMutProc.running && !!root.selectedCoreProfile
@@ -2619,8 +2560,11 @@ BarWidget {
               }
               Action {
                 id: coreDeleteBtn
-                Layout.fillWidth: false
-                text: "Delete from Core"
+                iconText: "󰆴"
+                foreground: "#ff7777"
+                accent: "#ff7777"
+                background: Qt.rgba(1.0, 0.467, 0.467, 0.10)
+                text: "Delete"
                 enabled: !coreDeleteProc.running && !coreProbeProc.running && !coreGroupMutProc.running && !!root.selectedCoreProfile
                 onClicked: if (root.selectedCoreProfile)
                   root.requestListDeletion("profiles", "item", root.selectedCoreProfile.id, coreDeleteBtn)
@@ -3167,10 +3111,24 @@ BarWidget {
         }
       }
       }
-      Label {
+      Rectangle {
         Layout.fillWidth: true
         visible: root.status !== ""
-        text: root.status
+        implicitHeight: statusLabel.implicitHeight + Style.space(18)
+        radius: Style.space(10)
+        color: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.045)
+        Label {
+          id: statusLabel
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          anchors.leftMargin: Style.space(14)
+          anchors.rightMargin: Style.space(14)
+          text: root.status
+          font.pixelSize: Style.font.caption
+          horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
+          opacity: 0.85
+        }
       }
     }
   }
