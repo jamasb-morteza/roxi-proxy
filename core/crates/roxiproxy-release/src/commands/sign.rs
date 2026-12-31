@@ -43,4 +43,17 @@ pub enum SignCommand {
         #[arg(long, default_value_t = 1)]
         helper_ipc_version: u16,
     },
+    /// Build, sign, checksum, and self-verify an Engine release bundle (sing-box or xray).
+    Engine {
+        #[arg(long)]
+        engine: String,
+        #[arg(long)]
+        engine_bin: PathBuf,
+        #[arg(long)]
+        output_dir: PathBuf,
+        #[arg(long)]
+        private_key: PathBuf,
+        #[arg(long)]
+        version: String,
+    },
 }

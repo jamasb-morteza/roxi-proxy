@@ -1,14 +1,16 @@
 use crate::{
     MAX_ARTIFACT_BYTES,
     actions::{
-        NETWORK_HELPER_BINARY_NAME, NETWORK_HELPER_PRODUCT, verify_network_helper, verify_release,
+        MAX_ENGINE_BYTES, NETWORK_HELPER_BINARY_NAME, NETWORK_HELPER_PRODUCT, verify_engine,
+        verify_network_helper, verify_release,
     },
     adapters::{is_linux_x86_64_executable, read_bounded},
     dto::{
-        ArtifactEntry, KeygenReport, NetworkHelperManifest, ReleaseManifest, SignedBundleReport,
+        ArtifactEntry, EngineManifest, KeygenReport, NetworkHelperManifest, ReleaseManifest,
+        SignedBundleReport,
     },
     errors::ReleaseError,
-    models::{NetworkHelperTrustPolicy, TrustPolicy},
+    models::{EngineKind, EngineTrust, NetworkHelperTrustPolicy, TrustPolicy},
 };
 use ring::{
     digest,
@@ -297,6 +299,79 @@ pub fn sign_network_helper_release(
         target: manifest.target,
         manifest_file: "network-helper.json".into(),
         signature_file: "network-helper.sig".into(),
+        checksums_file: "SHA256SUMS".into(),
+        artifact_count: 1,
+        verified: true,
+    })
+}
+
+pub fn sign_engine_release(
+    engine: EngineKind,
+    engine_bin: &Path,
+    output_dir: &Path,
+    private_key_path: &Path,
+    version: &semver::Version,
+) -> Result<SignedBundleReport, ReleaseError> {
+    let (pair, public_key) = load_private_key(private_key_path)?;
+    let name = engine.name();
+    let bytes = read_bounded(engine_bin, MAX_ENGINE_BYTES)?;
+    if bytes.is_empty() {
+        return Err(ReleaseError::ArtifactSize(name.to_string()));
+    }
+    if !is_linux_x86_64_executable(&bytes) {
+        return Err(ReleaseError::ArtifactFormat(name.to_string()));
+    }
+    ensure_output_dir(output_dir)?;
+
+    let trust = EngineTrust {
+        engine,
+        version: version.clone(),
+        public_key,
+    };
+    let key_id = trust.key_id();
+    let artifact = ArtifactEntry {
+        name: name.into(),
+        size: bytes.len() as u64,
+        sha256: sha256_hex(&bytes),
+    };
+    let manifest = EngineManifest {
+        schema_version: 1,
+        product: "RoxiProxy Engine".into(),
+        engine,
+        version: version.to_string(),
+        target: "linux-x86_64".into(),
+        key_id: key_id.clone(),
+        artifact: artifact.clone(),
+    };
+    let manifest_bytes =
+        serde_json::to_vec_pretty(&manifest).map_err(|_| ReleaseError::InvalidManifest)?;
+    let sig_hex = hex::encode(pair.sign(&manifest_bytes).as_ref());
+
+    write_new_file(&output_dir.join(name), &bytes, 0o755)?;
+    write_new_file(&output_dir.join("engine.json"), &manifest_bytes, 0o644)?;
+    write_new_file(&output_dir.join("engine.sig"), sig_hex.as_bytes(), 0o644)?;
+
+    let mut sum_entries = vec![
+        (sha256_hex(&manifest_bytes), "engine.json"),
+        (sha256_hex(sig_hex.as_bytes()), "engine.sig"),
+        (artifact.sha256, name),
+    ];
+    sum_entries.sort_by(|a, b| a.1.cmp(b.1));
+    let mut sums = String::new();
+    for (digest_hex, entry_name) in sum_entries {
+        sums.push_str(&format!("{digest_hex}  {entry_name}\n"));
+    }
+    write_new_file(&output_dir.join("SHA256SUMS"), sums.as_bytes(), 0o644)?;
+
+    verify_engine(output_dir, &trust)?;
+
+    Ok(SignedBundleReport {
+        product: manifest.product,
+        version: manifest.version,
+        key_id,
+        target: manifest.target,
+        manifest_file: "engine.json".into(),
+        signature_file: "engine.sig".into(),
         checksums_file: "SHA256SUMS".into(),
         artifact_count: 1,
         verified: true,

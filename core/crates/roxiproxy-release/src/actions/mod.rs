@@ -7,4 +7,6 @@ pub use verify_network_helper::{
     NETWORK_HELPER_BINARY_NAME, NETWORK_HELPER_PRODUCT, verify_network_helper,
 };
 mod sign_release;
-pub use sign_release::{generate_signing_keypair, sign_core_release, sign_network_helper_release};
+pub use sign_release::{
+    generate_signing_keypair, sign_core_release, sign_engine_release, sign_network_helper_release,
+};

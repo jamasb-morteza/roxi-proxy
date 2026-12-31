@@ -1,8 +1,12 @@
 use crate::commands::sign::{SignArgs, SignCommand};
 use clap::Parser;
 use roxiproxy_release::{
-    actions::{generate_signing_keypair, sign_core_release, sign_network_helper_release},
+    actions::{
+        generate_signing_keypair, sign_core_release, sign_engine_release,
+        sign_network_helper_release,
+    },
     errors::ReleaseError,
+    models::EngineKind,
 };
 use std::process::ExitCode;
 
@@ -42,6 +46,37 @@ pub fn run() -> ExitCode {
                 )
             })
             .map(|report| serde_json::json!(report)),
+        SignCommand::Engine {
+            engine,
+            engine_bin,
+            output_dir,
+            private_key,
+            version,
+        } => {
+            let kind = match engine.as_str() {
+                "sing-box" => EngineKind::SingBox,
+                "xray" => EngineKind::Xray,
+                _ => {
+                    return {
+                        println!(
+                            "{}",
+                            serde_json::json!({
+                                "ok": false,
+                                "error": {
+                                    "code": "INVALID_ARTIFACT",
+                                    "message": "engine must be sing-box or xray",
+                                }
+                            })
+                        );
+                        ExitCode::FAILURE
+                    };
+                }
+            };
+            semver::Version::parse(&version)
+                .map_err(|_| ReleaseError::VersionMismatch)
+                .and_then(|v| sign_engine_release(kind, &engine_bin, &output_dir, &private_key, &v))
+                .map(|report| serde_json::json!(report))
+        }
     };
 
     match result {
