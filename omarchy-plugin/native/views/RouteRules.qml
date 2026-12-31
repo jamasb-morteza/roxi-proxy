@@ -97,6 +97,8 @@ ColumnLayout {
         spacing: Commons.Style.space(6)
 
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth: true
             text: strings.t("routeRules.subtitle")
             textFormat: Text.PlainText
@@ -130,6 +132,8 @@ ColumnLayout {
         }
 
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth: true
             visible: !!root.bridge.error
             text: strings.t("routeRules.error").arg(root.bridge.error)
@@ -139,6 +143,8 @@ ColumnLayout {
         }
 
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth: true
             visible: !!root.bridge.notice
             text: root.bridge.notice === "initialized" ? strings.t("routeRules.noticeInitialized")
@@ -213,6 +219,8 @@ ColumnLayout {
                 implicitHeight: conflictText.implicitHeight + 16
                 Text {
                     id: conflictText
+                    font.family: Commons.Style.font.family
+                    font.pixelSize: Commons.Style.font.body
                     anchors.fill: parent
                     anchors.margins: 8
                     text: strings.t("routeRules.conflicts").arg(root.conflicts.length) + "\n" +
@@ -238,6 +246,8 @@ ColumnLayout {
                     onActivated: root.draftAction = ["include", "exclude", "block"][currentIndex]
                 }
                 Controls.TextField {
+                    font.family: Commons.Style.font.family
+                    font.pixelSize: Commons.Style.font.body
                     Layout.fillWidth: true
                     text: root.draftMatcher
                     onTextEdited: root.draftMatcher = text
@@ -248,6 +258,8 @@ ColumnLayout {
                     background: Rectangle { radius: 8; color: root.fieldFill; border.width: parent.activeFocus ? 1.5 : 0; border.color: root.accent }
                 }
                 Controls.TextField {
+                    font.family: Commons.Style.font.family
+                    font.pixelSize: Commons.Style.font.body
                     Layout.preferredWidth: 64
                     text: root.draftPriority
                     onTextEdited: root.draftPriority = text
@@ -272,6 +284,8 @@ ColumnLayout {
 
             // Saved rules bounded scroll list.
             Text {
+                font.family: Commons.Style.font.family
+                font.pixelSize: Commons.Style.font.body
                 Layout.fillWidth: true
                 visible: root.rules.length === 0
                 text: strings.t("routeRules.empty")
@@ -298,6 +312,8 @@ ColumnLayout {
                         required property var modelData
                         width: rulesList.width
                         Text {
+                            font.family: Commons.Style.font.family
+                            font.pixelSize: Commons.Style.font.body
                             Layout.fillWidth: true
                             text: root.actionLabel(modelData.action) + " · " + root.isolateBidi(modelData.matcher) + " (#" + modelData.priority + ")"
                             horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
@@ -324,6 +340,8 @@ ColumnLayout {
             // Destination simulator.
             Item { Layout.fillWidth: true; implicitHeight: 4 }
             Text {
+                font.family: Commons.Style.font.family
+                font.pixelSize: Commons.Style.font.body
                 Layout.fillWidth: true
                 text: strings.t("routeRules.simulatorTitle")
                 textFormat: Text.PlainText
@@ -333,6 +351,8 @@ ColumnLayout {
             RowLayout {
                 Layout.fillWidth: true
                 Controls.TextField {
+                    font.family: Commons.Style.font.family
+                    font.pixelSize: Commons.Style.font.body
                     Layout.fillWidth: true
                     text: root.queryText
                     onTextEdited: root.queryText = text
@@ -358,6 +378,8 @@ ColumnLayout {
                 }
             }
             Text {
+                font.family: Commons.Style.font.family
+                font.pixelSize: Commons.Style.font.body
                 Layout.fillWidth: true
                 visible: !!root.bridge.decision
                 text: root.bridge.decision
@@ -385,6 +407,8 @@ ColumnLayout {
                 anchors.margins: 12
                 spacing: 8
                 Text {
+                    font.family: Commons.Style.font.family
+                    font.pixelSize: Commons.Style.font.body
                     Layout.fillWidth: true
                     text: root.pendingConfirm === "init" ? strings.t("routeRules.confirmInit")
                         : root.pendingConfirm === "settings" ? strings.t("routeRules.confirmSettings")

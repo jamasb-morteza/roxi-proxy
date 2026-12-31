@@ -31,10 +31,11 @@ Controls.ComboBox {
     indicator: Text {
         x: control.LayoutMirroring.enabled ? 10 : control.width - width - 10
         y: (control.height - height) / 2
-        text: "▾"
+        text: control.popup.visible ? "󰅃" : "󰅀"
         textFormat: Text.PlainText
         color: control.foreground
         opacity: 0.75
+        font.family: Commons.Style.font.family
         font.pixelSize: Commons.Style.font.body
     }
 

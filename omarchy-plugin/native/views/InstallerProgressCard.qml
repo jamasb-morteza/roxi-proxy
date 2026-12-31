@@ -47,18 +47,20 @@ Rectangle {
                 Layout.preferredHeight: 40
                 radius: 10
                 color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.15)
-                Text { anchors.centerIn: parent; text: "R"; color: root.accent; font.bold: true; font.pixelSize: 22 }
+                Text {font.family: Commons.Style.font.family; anchors.centerIn: parent; text: "R"; color: root.accent; font.bold: true; font.pixelSize: 22 }
             }
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 3
-                Text { Layout.fillWidth: true; text: root.heading; color: root.foreground; font.bold: true; font.pixelSize: 15; textFormat: Text.PlainText; wrapMode: Text.Wrap }
-                Text { Layout.fillWidth: true; text: root.subtitle; color: root.foreground; opacity: 0.78; textFormat: Text.PlainText; wrapMode: Text.Wrap }
+                Text {font.family: Commons.Style.font.family; Layout.fillWidth: true; text: root.heading; color: root.foreground; font.bold: true; font.pixelSize: Commons.Style.font.title; textFormat: Text.PlainText; wrapMode: Text.Wrap }
+                Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; Layout.fillWidth: true; text: root.subtitle; color: root.foreground; opacity: 0.78; textFormat: Text.PlainText; wrapMode: Text.Wrap }
             }
         }
         RowLayout {
             Layout.fillWidth: true
             Text {
+                font.family: Commons.Style.font.family
+                font.pixelSize: Commons.Style.font.body
                 Layout.fillWidth: true
                 text: root.succeeded ? qsTr("Verified at completion")
                     : root.operationActive ? (root.activeStage?.label ?? qsTr("Working…")) : qsTr("Review required")
@@ -68,6 +70,8 @@ Rectangle {
                 wrapMode: Text.Wrap
             }
             Text {
+                font.family: Commons.Style.font.family
+                font.pixelSize: Commons.Style.font.body
                 text: qsTr("%1 / %2 stages").arg(root.completed).arg(root.stages.length)
                 color: root.foreground
                 opacity: 0.8
@@ -123,6 +127,8 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             Text {
+                font.family: Commons.Style.font.family
+                font.pixelSize: Commons.Style.font.body
                 Layout.fillWidth: true
                 text: root.operationActive && root.determinate ? qsTr("%1% of measured transfer").arg(Math.floor(root.transferFraction * 100))
                     : root.elapsedSeconds >= 0 ? qsTr("Elapsed %1 s").arg(Math.floor(root.elapsedSeconds)) : ""
@@ -131,7 +137,9 @@ Rectangle {
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
             }
-            Controls.CheckBox {
+            ThemedCheckBox {
+                font.family: Commons.Style.font.family
+                font.pixelSize: Commons.Style.font.body
                 visible: root.operationActive
                 text: qsTr("Reduce motion")
                 checked: !root.motionEnabled
@@ -140,6 +148,8 @@ Rectangle {
             }
         }
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth: true
             visible: root.transferLabel.length > 0
             text: root.transferLabel
@@ -149,6 +159,8 @@ Rectangle {
             wrapMode: Text.Wrap
         }
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth: true
             visible: root.transferSummary.length > 0
             text: root.transferSummary
@@ -182,6 +194,8 @@ Rectangle {
             warningColor: root.warningColor
         }
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth: true
             text: root.summary
             color: root.foreground

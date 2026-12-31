@@ -1517,12 +1517,58 @@ BarWidget {
     background: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.065)
     focusable: true
     foreground: Commons.Color.popups.text
-    opacity: enabled ? 1 : 0.4
+    opacity: enabled ? 1 : 0.48
   }
 
   component Field: Ui.TextField {
     Layout.fillWidth: true
     foreground: Commons.Color.popups.text
+    leftPadding: Style.space(10)
+    rightPadding: Style.space(10)
+    topPadding: Style.space(7)
+    bottomPadding: Style.space(7)
+    background: Rectangle {
+      color: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, parent.activeFocus ? 0.08 : 0.05)
+      border.width: parent.activeFocus ? 1.5 : 0
+      border.color: Commons.Color.accent
+      radius: Style.space(8)
+    }
+  }
+
+  component Choice: ColumnLayout {
+    id: pick
+    property string label: ""
+    property string value: ""
+    property var options: []
+    signal changed(string value)
+    Layout.fillWidth: true
+    spacing: Style.space(4)
+    Label {
+      visible: pick.label.length > 0
+      text: pick.label
+      font.pixelSize: Style.font.caption
+      font.bold: true
+      opacity: 0.65
+      Layout.fillWidth: true
+      horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
+    }
+    NativeViews.ThemedComboBox {
+      Layout.fillWidth: true
+      model: pick.options
+      textRole: "label"
+      valueRole: "value"
+      enabled: pick.enabled
+      currentIndex: {
+        const idx = pick.options.findIndex(o => String(o && typeof o === "object" ? o.value : o) === String(pick.value))
+        return idx >= 0 ? idx : (pick.options.length ? 0 : -1)
+      }
+      onActivated: function(index) {
+        if (index < 0 || index >= pick.options.length) return
+        const opt = pick.options[index]
+        const next = String(opt && typeof opt === "object" ? opt.value : opt)
+        pick.changed(next)
+      }
+    }
   }
 
   component Editor: Controls.TextArea {
@@ -1609,6 +1655,7 @@ BarWidget {
             Action {
               required property int index
               required property string modelData
+              Layout.preferredWidth: 1
               text: modelData
               iconText: ["󰀻", "󰌘", "󰖟", "󰒓"][index]
               selected: root.activeTab === index
@@ -1989,56 +2036,71 @@ BarWidget {
                 width: appDetailsScroll.width
                 spacing: Style.space(14)
                 enabled: !coreAppMutProc.running && !!root.selectedApp
-                Ui.PanelSectionHeader { text: "Routing policy"; foreground: Commons.Color.popups.text }
-                Label {
+                Ui.PanelSectionHeader { text: "Routing"; foreground: Commons.Color.popups.text }
+                Rectangle {
+                  id: routingCard
                   Layout.fillWidth: true
-                  text: "Configured: " + (root.selectedApp?.routing?.configuredMode || "legacy") +
-                    " · Effective: " + (root.selectedApp?.routing?.effectiveMode || "unknown") +
-                    " · Source: " + (root.selectedApp?.routing?.policySource || "unknown")
-                  wrapMode: Text.Wrap
-                }
-                Label {
-                  Layout.fillWidth: true
-                  text: root.selectedApp?.routing?.profile
-                    ? "Effective app proxy: " + root.isolateBidi(root.connectionListItems.find(p => p.id === root.selectedApp.routing.profile)?.label || "Missing profile")
-                    : root.selectedApp?.routing?.systemProfileCandidate
-                      ? "Configured TUN candidate (not verified): " + root.isolateBidi(root.connectionListItems.find(p => p.id === root.selectedApp.routing.systemProfileCandidate)?.label || "Unknown")
-                      : "No app-level proxy selected"
-                  horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
-                  wrapMode: Text.Wrap
-                }
-                Label {
-                  Layout.fillWidth: true
-                  text: root.selectedApp?.routing?.routingReason || ""
-                  wrapMode: Text.Wrap
-                  opacity: 0.75
-                }
-                RowLayout {
-                  Layout.fillWidth: true
-                  Action {
-                    text: "Automatic (inherit group)"
-                    selected: root.selectedApp?.routing?.configuredMode === "automatic" || root.selectedApp?.routing?.configuredMode === "legacy"
-                    onClicked: {
-                      const ca = root.coreAppsInitialized ? root.coreAppForId(app.currentValue) : null
-                      if (ca && ca.individualPolicy) {
-                        root.runCoreAppMutation("clear-rule", {id: ca.id, revision: ca.revision}, "App now inherits its group policy.", "Could not update app policy.")
-                      } else {
-                        root.status = "App already inherits its group policy."
+                  implicitHeight: routingSummary.implicitHeight + Style.space(24)
+                  radius: Style.space(10)
+                  color: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.045)
+                  readonly property string profileLabel: root.selectedApp?.routing?.profile
+                    ? root.isolateBidi(root.connectionListItems.find(p => p.id === root.selectedApp.routing.profile)?.label || "Missing connection")
+                    : ""
+                  readonly property bool individual: !!(root.coreAppsInitialized && root.coreAppForId(app.currentValue)?.individualPolicy)
+                  ColumnLayout {
+                    id: routingSummary
+                    anchors.fill: parent
+                    anchors.margins: Style.space(12)
+                    spacing: Style.space(6)
+                    RowLayout {
+                      Layout.fillWidth: true
+                      spacing: Style.space(8)
+                      Rectangle {
+                        Layout.preferredWidth: Style.space(8)
+                        Layout.preferredHeight: Style.space(8)
+                        Layout.alignment: Qt.AlignVCenter
+                        radius: width / 2
+                        color: routingCard.profileLabel ? "#8acb88" : Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.35)
+                      }
+                      Label {
+                        Layout.fillWidth: true
+                        text: routingCard.profileLabel
+                          ? "Uses " + routingCard.profileLabel
+                          : root.selectedApp?.routing?.systemProfileCandidate
+                            ? "Whole-device candidate (not verified): " + root.isolateBidi(root.connectionListItems.find(p => p.id === root.selectedApp.routing.systemProfileCandidate)?.label || "Unknown")
+                            : "No connection selected"
+                        horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
+                        font.bold: true
+                        elide: Text.ElideRight
+                      }
+                    }
+                    Label {
+                      Layout.fillWidth: true
+                      text: root.selectedApp?.routing?.policySource === "group" ? "Inherited from its group"
+                        : routingCard.individual || ["application", "individual", "app"].includes(root.selectedApp?.routing?.policySource) ? "Set for this app only"
+                        : root.selectedApp?.routing?.routingReason || "No routing rule yet"
+                      horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
+                      wrapMode: Text.Wrap
+                      font.pixelSize: Style.font.caption
+                      opacity: 0.65
+                    }
+                    Action {
+                      Layout.topMargin: Style.space(4)
+                      visible: routingCard.individual
+                      text: "Use group setting instead"
+                      onClicked: {
+                        const ca = root.coreAppsInitialized ? root.coreAppForId(app.currentValue) : null
+                        if (ca && ca.individualPolicy)
+                          root.runCoreAppMutation("clear-rule", {id: ca.id, revision: ca.revision}, "App now inherits its group policy.", "Could not update app policy.")
                       }
                     }
                   }
-                  Action {
-                    text: "Follow System"
-                    enabled: false
-                    selected: false
-                    onClicked: {}
-                  }
                 }
-                Label { Layout.fillWidth: true; text: "Follow System, direct bypass, and Network Proxy are not available in Rust Core yet."; wrapMode: Text.Wrap; opacity: 0.65 }
                 Item { Layout.fillWidth: true; implicitHeight: Style.space(6) }
                 Ui.PanelSectionHeader { text: "Application connectivity"; foreground: Commons.Color.popups.text }
                 RowLayout {
                   Layout.fillWidth: true
+                  spacing: Style.space(8)
                   Action {
                     text: appProbeWorker.running && appProbeWorker.appId === root.selectedApp?.id
                       ? "Checking application route…" : "Check application route"
@@ -2046,17 +2108,30 @@ BarWidget {
                     selected: false
                     onClicked: root.probeSelectedApplication()
                   }
-                  Label {
-                    Layout.fillWidth: true
-                    text: root.selectedAppProbe
-                      ? (root.selectedAppProbe.supported === false ? "Not supported" :
-                         root.selectedAppProbe.success ? "Reachable" : "Failed")
-                      : "Not checked"
-                    color: root.selectedAppProbe?.supported === false ? Commons.Color.popups.text :
-                      root.selectedAppProbe?.success ? "#8acb88" : root.selectedAppProbe ? "#ff7777" : Commons.Color.popups.text
-                    opacity: root.selectedAppProbe ? 1 : 0.6
-                    font.pixelSize: Style.font.caption
-                    elide: Text.ElideRight
+                  Rectangle {
+                    Layout.fillWidth: false
+                    implicitWidth: probePillLabel.implicitWidth + Style.space(16)
+                    implicitHeight: Style.space(30)
+                    radius: Style.space(8)
+                    color: root.selectedAppProbe?.supported === false
+                      ? Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.05)
+                      : root.selectedAppProbe?.success
+                        ? Qt.rgba(0.54, 0.80, 0.53, 0.14)
+                        : root.selectedAppProbe
+                          ? Qt.rgba(1.0, 0.467, 0.467, 0.14)
+                          : Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.045)
+                    Label {
+                      id: probePillLabel
+                      anchors.centerIn: parent
+                      text: root.selectedAppProbe
+                        ? (root.selectedAppProbe.supported === false ? "Not supported" :
+                           root.selectedAppProbe.success ? "Reachable" : "Failed")
+                        : "Not checked"
+                      color: root.selectedAppProbe?.supported === false ? Commons.Color.popups.text :
+                        root.selectedAppProbe?.success ? "#8acb88" : root.selectedAppProbe ? "#ff7777" : Commons.Color.popups.text
+                      opacity: root.selectedAppProbe ? 1 : 0.65
+                      font.pixelSize: Style.font.caption
+                    }
                   }
                 }
                 Label {
@@ -2102,7 +2177,7 @@ BarWidget {
                   model: root.connectionListItems
                   groups: root.connectionListGroups
                   probes: root.lastProbes
-                  triggerLabel: currentText || "No connections yet"
+                  triggerLabel: currentText || (root.connectionListItems.length ? "Choose a connection…" : "No connections yet")
                 }
                 Label {
                   Layout.fillWidth: true
@@ -2119,11 +2194,12 @@ BarWidget {
                   Layout.fillWidth: true
                   spacing: Style.space(8)
                   enabled: root.hasPair
-                  Action { selected: true; text: coreAppLaunchProc.running ? "Launching…" : "Launch once"; enabled: !coreAppLaunchProc.running; onClicked: root.pair("once") }
+                  Action { Layout.preferredWidth: 1; selected: true; text: coreAppLaunchProc.running ? "Launching…" : "Launch once"; enabled: !coreAppLaunchProc.running; onClicked: root.pair("once") }
                   Action {
+                    Layout.preferredWidth: 1
                     text: root.savedCoreLauncherChoice ? "✓ Always use · Core" : (root.savedAppChoice ? "✓ Always use · Saved" : "Always use · App Proxy")
                     enabled: !coreLauncherProc.running
-                    background: root.savedAppChoice ? Qt.rgba(0.54, 0.80, 0.53, 0.10) : "transparent"
+                    background: root.savedAppChoice ? Qt.rgba(0.54, 0.80, 0.53, 0.14) : Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.065)
                     foreground: root.savedAppChoice ? "#8acb88" : Commons.Color.popups.text
                     accent: root.savedAppChoice ? "#8acb88" : Commons.Color.accent
                     onClicked: if (!root.savedAppChoice) root.pair("default")
@@ -2167,7 +2243,7 @@ BarWidget {
                   Layout.fillWidth: true
                   visible: root.appAdvanced
                   spacing: Style.space(6)
-                Ui.Dropdown {
+                Choice {
                   Layout.fillWidth: true
                   label: "Application group"
                   options: {
@@ -2204,7 +2280,7 @@ BarWidget {
                     onClicked: root.refreshCoreApps()
                   }
                 }
-                Ui.Dropdown {
+                Choice {
                   id: electron
                   Layout.fillWidth: true
                   label: "Compatibility"
@@ -2264,7 +2340,7 @@ BarWidget {
           }
           Action {
             selected: false
-            background: root.savedGroupChoice ? Qt.rgba(0.54, 0.80, 0.53, 0.10) : "transparent"
+            background: root.savedGroupChoice ? Qt.rgba(0.54, 0.80, 0.53, 0.14) : Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.065)
             foreground: root.savedGroupChoice ? "#8acb88" : Commons.Color.popups.text
             accent: root.savedGroupChoice ? "#8acb88" : Commons.Color.accent
             text: root.savedGroupChoice ? "✓ Always use · Saved" : "Always use for this group"
@@ -2320,7 +2396,7 @@ BarWidget {
             background: "transparent"
             onClicked: root.groupAdvanced = !root.groupAdvanced
           }
-          Ui.Dropdown {
+          Choice {
             id: groupElectron
             Layout.fillWidth: true
             visible: root.groupAdvanced
@@ -2480,6 +2556,22 @@ BarWidget {
               elide: Text.ElideRight
               wrapMode: Text.NoWrap
             }
+            Rectangle {
+              Layout.fillWidth: false
+              visible: root.proxyPage !== 2 && !root.selectedProxyGroup && !root.selectedProxy && !!root.selectedCoreProfile && coreProtoBadgeText.text.length > 0
+              implicitWidth: coreProtoBadgeText.implicitWidth + Style.space(14)
+              implicitHeight: Style.space(22)
+              radius: Style.space(6)
+              color: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.07)
+              Label {
+                id: coreProtoBadgeText
+                anchors.centerIn: parent
+                text: String(root.selectedCoreProfile?.protocol || "").toUpperCase()
+                font.pixelSize: Style.font.caption
+                font.bold: true
+                opacity: 0.78
+              }
+            }
             Action {
               Layout.fillWidth: false
               visible: root.proxyPage === 2
@@ -2518,7 +2610,7 @@ BarWidget {
               spacing: Style.space(6)
               Field {
                 id: coreRenameField
-                placeholderText: root.selectedCoreProfile?.label || "Connection name"
+                placeholderText: "New name"
                 enabled: !coreRenameProc.running && !coreDeleteProc.running && !!root.selectedCoreProfile
               }
               Action {
@@ -2534,7 +2626,7 @@ BarWidget {
                 }
               }
             }
-            Ui.Dropdown {
+            Choice {
               Layout.fillWidth: true
               label: "Group"
               options: root.coreProfileGroupOptions
@@ -2771,7 +2863,7 @@ BarWidget {
               text: "Choose how you received your connection."
               opacity: 0.7
             }
-            Ui.Dropdown {
+            Choice {
               Layout.fillWidth: true
               label: "Add from"
               value: root.importMethod
@@ -2816,6 +2908,7 @@ BarWidget {
                 Layout.fillWidth:true
                 bridge:nativeSubscriptionImport
                 profileBridge:nativeImportProfiles
+                collapsible:false
                 expanded:true
               }
             }
@@ -2974,12 +3067,21 @@ BarWidget {
                 anchors.margins:16
                 spacing:12
                   Label {text:"Connection";font.bold:true;font.pixelSize:Style.font.subtitle}
-                  RowLayout {
+                  Rectangle {
                     Layout.fillWidth:true
-                    Action {text:"Manual";selected:!root.deviceAuto;enabled:!root.deviceBusy;onClicked:root.deviceAuto=false}
-                    Action {text:"Auto · fastest";selected:root.deviceAuto;enabled:!root.deviceBusy;onClicked:root.deviceAuto=true}
+                    implicitHeight:deviceModeRow.implicitHeight+Style.space(8)
+                    radius:Style.space(10)
+                    color:Qt.rgba(Commons.Color.popups.text.r,Commons.Color.popups.text.g,Commons.Color.popups.text.b,0.045)
+                    RowLayout {
+                      id:deviceModeRow
+                      anchors.fill:parent
+                      anchors.margins:Style.space(4)
+                      spacing:Style.space(4)
+                      Action {Layout.preferredWidth:1;text:"Manual";selected:!root.deviceAuto;radius:Style.space(8);background:"transparent";enabled:!root.deviceBusy;onClicked:root.deviceAuto=false}
+                      Action {Layout.preferredWidth:1;text:"Auto · fastest";selected:root.deviceAuto;radius:Style.space(8);background:"transparent";enabled:!root.deviceBusy;onClicked:root.deviceAuto=true}
+                    }
                   }
-                  Ui.Dropdown {
+                  Choice {
                     Layout.fillWidth:true
                     label:"Group"
                     value:root.deviceGroup
@@ -2992,7 +3094,7 @@ BarWidget {
                     model: root.deviceCandidates
                     groups: root.connectionListGroups
                     probes: root.lastProbes
-                    triggerLabel: currentText || "No connections"
+                    triggerLabel: currentText || (root.deviceCandidates.length ? "Choose a connection…" : "No connections")
                     enabled: !root.deviceBusy
                   }
                   Label {
@@ -3016,7 +3118,7 @@ BarWidget {
                   }
                   Label {Layout.fillWidth:true;visible:root.deviceAuto;text:"Auto uses successful probes from the last 5 minutes.";font.pixelSize:Style.font.caption;opacity:0.7}
                   Item { Layout.fillWidth: true; implicitHeight: Style.space(6) }
-                  Ui.Dropdown {
+                  Choice {
                     id:routingMode
                     Layout.fillWidth:true
                     visible:root.deviceMode==="tun"

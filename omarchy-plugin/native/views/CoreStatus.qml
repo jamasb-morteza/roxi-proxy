@@ -150,6 +150,8 @@ ColumnLayout {
                 }
 
                 Text {
+                    font.family: Commons.Style.font.family
+                    font.pixelSize: Commons.Style.font.body
                     Layout.fillWidth: true
                     text: strings.t("coreStatus.title")
                     textFormat: Text.PlainText
@@ -158,6 +160,8 @@ ColumnLayout {
                 }
 
                 Text {
+                    font.family: Commons.Style.font.family
+                    font.pixelSize: Commons.Style.font.body
                     visible: root.bridge.report.state === "ready" && !!root.bridge.report.core_version
                     text: strings.t("coreStatus.versionBadge").arg(root.bridge.report.core_version || "")
                     textFormat: Text.PlainText
@@ -166,6 +170,8 @@ ColumnLayout {
             }
 
             Text {
+                font.family: Commons.Style.font.family
+                font.pixelSize: Commons.Style.font.body
                 Layout.fillWidth: true
                 text: root.description(root.bridge.report.state)
                 color: root.muted
@@ -174,6 +180,8 @@ ColumnLayout {
             }
 
             Text {
+                font.family: Commons.Style.font.family
+                font.pixelSize: Commons.Style.font.body
                 Layout.fillWidth: true
                 visible: root.bridge.report.state === "missing" && !!root.bridge.report.installation && !root.bridge.report.can_install
                 text: strings.t("coreStatus.releaseUnavailable").arg(root.bridge.report.installation?.version || "")
@@ -183,6 +191,8 @@ ColumnLayout {
             }
 
             Text {
+                font.family: Commons.Style.font.family
+                font.pixelSize: Commons.Style.font.body
                 Layout.fillWidth: true
                 visible: text.length > 0 && root.bridge.report.state !== "ready"
                 text: root.guidance(root.bridge.installError || root.bridge.report.detail)
@@ -192,6 +202,8 @@ ColumnLayout {
             }
 
             Text {
+                font.family: Commons.Style.font.family
+                font.pixelSize: Commons.Style.font.body
                 Layout.fillWidth: true
                 visible: !!root.bridge.installError
                 text: strings.t("coreStatus.installFailed").arg(root.bridge.installError)
@@ -201,6 +213,8 @@ ColumnLayout {
             }
 
             Text {
+                font.family: Commons.Style.font.family
+                font.pixelSize: Commons.Style.font.body
                 Layout.fillWidth: true
                 visible: root.bridge.takingLonger
                 text: strings.t("coreStatus.takingLonger")
@@ -277,6 +291,8 @@ ColumnLayout {
             text: strings.t("coreStatus.sectionService")
         }
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth: true
             visible: !!root.bridge.report.ipc_protocol
             text: strings.t("coreStatus.ipcProtocol").arg(root.bridge.report.ipc_protocol || "")
@@ -363,6 +379,8 @@ ColumnLayout {
         }
 
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth: true
             text: strings.t("coreStatus.footnote")
             color: root.muted

@@ -19,6 +19,8 @@ ColumnLayout {
     }
 
     Text {
+        font.family: Commons.Style.font.family
+        font.pixelSize: Commons.Style.font.body
         Layout.fillWidth: true
         textFormat: Text.PlainText
         color: Commons.Color.popups.text
@@ -26,6 +28,8 @@ ColumnLayout {
         text: root.plan ? qsTr("Release %1 · %2").arg(root.plan.version).arg(root.plan.target) : ""
     }
     Text {
+        font.family: Commons.Style.font.family
+        font.pixelSize: Commons.Style.font.body
         Layout.fillWidth: true
         textFormat: Text.PlainText
         color: Commons.Color.popups.text
@@ -46,6 +50,8 @@ ColumnLayout {
         onClicked: root.confirming = true
     }
     Text {
+        font.family: Commons.Style.font.family
+        font.pixelSize: Commons.Style.font.body
         Layout.fillWidth: true
         visible: root.confirming
         text: qsTr("Install the signed Core in your user directory, start its service and enable startup at login? Existing settings are preserved. No root access is required.")

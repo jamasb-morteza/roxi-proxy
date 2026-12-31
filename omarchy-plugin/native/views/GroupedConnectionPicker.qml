@@ -248,7 +248,7 @@ Item {
 
   Controls.Popup {
     id: popup
-    x: LayoutMirroring.enabled ? Math.min(0, trigger.width - width) : 0
+    x: root.LayoutMirroring.enabled ? Math.min(0, trigger.width - width) : 0
     y: trigger.height + 4
     width: Math.max(trigger.width, Style.space(320))
     height: Math.min(Style.space(340), popupColumn.implicitHeight + 16)
@@ -366,6 +366,7 @@ Item {
               spacing: 6
 
               Text {
+                font.family: Commons.Style.font.family
                 visible: modelData.kind === "header"
                 text: modelData.collapsed ? "▸" : "▾"
                 color: Commons.Color.popups.text
@@ -417,6 +418,7 @@ Item {
               }
 
               Text {
+                font.family: Commons.Style.font.family
                 visible: modelData.kind === "item" && modelData.itemId === root.value
                 text: "✓"
                 color: Commons.Color.accent

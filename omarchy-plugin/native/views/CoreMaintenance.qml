@@ -34,6 +34,8 @@ ColumnLayout {
         }
     }
     Text {
+        font.family: Commons.Style.font.family
+        font.pixelSize: Commons.Style.font.body
         Layout.fillWidth: true
         text: qsTr("Core maintenance")
         color: Commons.Color.popups.text
@@ -54,6 +56,8 @@ ColumnLayout {
         }
     }
     Text {
+        font.family: Commons.Style.font.family
+        font.pixelSize: Commons.Style.font.body
         Layout.fillWidth: true
         visible: root.bridge.report.state === "recovery_required" && !root.plan?.recovery_version
         text: qsTr("Recovery could not be verified. Obtain a trusted release and review the installation.")
@@ -62,6 +66,8 @@ ColumnLayout {
         wrapMode: Text.Wrap
     }
     Text {
+        font.family: Commons.Style.font.family
+        font.pixelSize: Commons.Style.font.body
         Layout.fillWidth: true
         visible: !!root.action
         text: qsTr("Confirm %1 to version %2? The Core service may stop and restart. Existing settings are preserved.").arg(root.label(root.action)).arg(root.target)

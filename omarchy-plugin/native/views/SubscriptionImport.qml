@@ -10,6 +10,7 @@ ColumnLayout {
     required property var bridge
     required property var profileBridge
     property bool expanded:false
+    property bool collapsible:true
     property bool confirmed:false
     property bool resettingInput:false
     property bool waitingForProfileRefresh:false
@@ -56,6 +57,7 @@ ColumnLayout {
 
     Ui.Button {
         Layout.fillWidth:true
+        visible:root.collapsible
         foreground:root.ink
         bordered:false
         background:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.065)
@@ -71,6 +73,8 @@ ColumnLayout {
         visible:root.expanded
         spacing:6
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth:true
             textFormat:Text.PlainText
             color:root.ink
@@ -83,6 +87,11 @@ ColumnLayout {
             clip:true
             Controls.TextArea {
                 id:sourceInput
+                font.family: Commons.Style.font.family
+                font.pixelSize: Commons.Style.font.body
+                selectionColor:Qt.rgba(root.accent.r,root.accent.g,root.accent.b,0.35)
+                padding:Commons.Style.space(10)
+                background:Rectangle {radius:Commons.Style.space(8);color:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,parent.activeFocus?0.08:0.05);border.width:parent.activeFocus?1.5:0;border.color:root.accent}
                 color:root.ink
                 placeholderText:strings.t("subscriptionImport.placeholder")
                 placeholderTextColor:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.55)
@@ -98,6 +107,8 @@ ColumnLayout {
             }
         }
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth:true
             visible:sourceInput.text.length>0&&!DTO.sourceWithinLimit(sourceInput.text)
             textFormat:Text.PlainText
@@ -115,6 +126,8 @@ ColumnLayout {
             onClicked:root.previewImport()
         }
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth:true
             visible:!!root.bridge.error
             textFormat:Text.PlainText
@@ -123,6 +136,8 @@ ColumnLayout {
             text:root.errorText(root.bridge.error)
         }
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth:true
             visible:root.bridge.notice==="unconfirmed"
             textFormat:Text.PlainText
@@ -143,6 +158,8 @@ ColumnLayout {
             }
         }
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth:true
             visible:!!root.bridge.preview
             textFormat:Text.PlainText
@@ -167,6 +184,8 @@ ColumnLayout {
                     anchors.margins:12
                     spacing:6
                     Text {
+                        font.family: Commons.Style.font.family
+                        font.pixelSize: Commons.Style.font.body
                         Layout.fillWidth:true
                         textFormat:Text.PlainText
                         color:root.ink
@@ -175,6 +194,8 @@ ColumnLayout {
                         text:rowCard.modelData.label
                     }
                     Text {
+                        font.family: Commons.Style.font.family
+                        font.pixelSize: Commons.Style.font.body
                         Layout.fillWidth:true
                         textFormat:Text.PlainText
                         color:root.ink
@@ -185,6 +206,8 @@ ColumnLayout {
                             .arg(Commons.I18n.formatNumber(rowCard.modelData.port))
                     }
                     Text {
+                        font.family: Commons.Style.font.family
+                        font.pixelSize: Commons.Style.font.body
                         Layout.fillWidth:true
                         textFormat:Text.PlainText
                         color:rowCard.modelData.state==="added"?root.accent:root.danger
@@ -194,6 +217,8 @@ ColumnLayout {
                             :strings.t("subscriptionImport.repeated")
                     }
                     Text {
+                        font.family: Commons.Style.font.family
+                        font.pixelSize: Commons.Style.font.body
                         Layout.fillWidth:true
                         visible:rowCard.modelData.vless_encryption
                         textFormat:Text.PlainText
@@ -205,6 +230,8 @@ ColumnLayout {
             }
         }
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth:true
             visible:!!root.bridge.preview&&!DTO.canApply(root.bridge.preview)
             textFormat:Text.PlainText
@@ -212,7 +239,9 @@ ColumnLayout {
             wrapMode:Text.Wrap
             text:strings.t("subscriptionImport.nothingToAdd")
         }
-        Controls.CheckBox {
+        ThemedCheckBox {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth:true
             visible:root.bridge.canApply
             text:strings.t("subscriptionImport.consent")
@@ -230,6 +259,8 @@ ColumnLayout {
             onClicked:root.applyImport()
         }
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth:true
             visible:!!root.bridge.receipt
             textFormat:Text.PlainText

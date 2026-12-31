@@ -34,15 +34,19 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth:true
-        Text {Layout.fillWidth:true;text:qsTr("Engine Manager");color:Commons.Color.popups.text;font.bold:true;font.pixelSize:17;textFormat:Text.PlainText}
+        Text {font.family: Commons.Style.font.family; Layout.fillWidth:true;text:qsTr("Engine Manager");color:Commons.Color.popups.text;font.bold:true;font.pixelSize:Commons.Style.font.heading;textFormat:Text.PlainText}
         Ui.Button {text:qsTr("Refresh");foreground:Commons.Color.popups.text;bordered:false;background:Qt.rgba(Commons.Color.popups.text.r,Commons.Color.popups.text.g,Commons.Color.popups.text.b,0.065);enabled:!root.bridge.busy&&!root.bridge.blocked;opacity:enabled?1.0:0.45;onClicked:root.bridge.refresh()}
     }
     Text {
+        font.family: Commons.Style.font.family
+        font.pixelSize: Commons.Style.font.body
         Layout.fillWidth:true
         text:qsTr("Optional engines · no automatic downloads. File discovery is not connection readiness.")
         color:Commons.Color.popups.text;opacity:0.75;wrapMode:Text.Wrap;textFormat:Text.PlainText
     }
     Controls.TextField {
+        font.family: Commons.Style.font.family
+        font.pixelSize: Commons.Style.font.body
         Layout.fillWidth:true
         placeholderText:qsTr("Find an engine or protocol")
         text:root.filter;onTextEdited:root.filter=text
@@ -57,6 +61,8 @@ ColumnLayout {
         onActivated:root.statusFilter=["all","managed","system","available"][currentIndex]
     }
     Text {
+        font.family: Commons.Style.font.family
+        font.pixelSize: Commons.Style.font.body
         Layout.fillWidth:true;visible:!!root.bridge.catalogError||root.bridge.engines.length===0
         text:root.bridge.catalogError?qsTr("Catalog unavailable: %1").arg(root.bridge.catalogError):root.bridge.busy?qsTr("Inspecting engines…"):qsTr("Refresh to inspect engine candidates.")
         color:Commons.Color.popups.text;wrapMode:Text.Wrap;textFormat:Text.PlainText
@@ -65,21 +71,27 @@ ColumnLayout {
         Layout.fillWidth:true;visible:!!root.selected
         RowLayout {
             Layout.fillWidth:true
-            Text {Layout.fillWidth:true;text:root.selected?.name??"";color:Commons.Color.popups.text;font.bold:true;textFormat:Text.PlainText;wrapMode:Text.Wrap}
+            Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; Layout.fillWidth:true;text:root.selected?.name??"";color:Commons.Color.popups.text;font.bold:true;textFormat:Text.PlainText;wrapMode:Text.Wrap}
             Ui.Button {text:qsTr("Close details");foreground:Commons.Color.popups.text;bordered:false;background:Qt.rgba(Commons.Color.popups.text.r,Commons.Color.popups.text.g,Commons.Color.popups.text.b,0.065);onClicked:{root.selectedId="";root.confirming=false}}
         }
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth:true
             text:qsTr("Detected candidates: %1 · Package: %2").arg(root.selected?.candidate_count??0).arg(root.selected?.package??qsTr("Unknown"))
             color:Commons.Color.popups.text;textFormat:Text.PlainText;wrapMode:Text.Wrap
         }
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth:true
             text:root.selected?.plan?.state==="available_online"?qsTr("Pinned online release %1 · Size verified before download").arg(root.selected.plan.version):root.selected?.plan?qsTr("Signed local release %1 · %2").arg(root.selected.plan.version).arg(TransferProgress.formatBytes(root.selected.plan.verified_size??0)):
                 qsTr("Managed release unavailable (%1)").arg(root.selected?.detail??"UNKNOWN")
             color:Commons.Color.popups.text;textFormat:Text.PlainText;wrapMode:Text.Wrap
         }
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth:true
             text:qsTr("Installing files does not activate the engine. Existing system packages remain unchanged.")
             color:Commons.Color.popups.text;opacity:0.8;textFormat:Text.PlainText;wrapMode:Text.Wrap
@@ -94,6 +106,8 @@ ColumnLayout {
             onClicked:root.confirming=true
         }
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth:true;visible:root.confirming
             text:qsTr("Confirm installation of %1 %2 into RoxiProxy's private version store?").arg(root.selected?.name??"").arg(root.selected?.plan?.version??"")
             color:Commons.Color.popups.text;textFormat:Text.PlainText;wrapMode:Text.Wrap

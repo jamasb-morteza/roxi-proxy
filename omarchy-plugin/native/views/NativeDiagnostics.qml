@@ -24,15 +24,17 @@ ColumnLayout {
     }
     Connections {target:root.profileBridge;function onProfilesChanged(){root.confirmation=null}}
     Connections {target:root.bridge;function onSessionsChanged(){root.confirmation=null}}
-    Text {Layout.fillWidth:true;text:qsTr("Native route diagnostics");font.bold:true;color:root.foreground}
-    Text {Layout.fillWidth:true;text:qsTr("Prepare a diagnostic for one destination. Results are observations, not permission to route apps.");color:root.foreground;wrapMode:Text.Wrap;opacity:0.7}
+    Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; Layout.fillWidth:true;text:qsTr("Native route diagnostics");font.bold:true;color:root.foreground}
+    Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; Layout.fillWidth:true;text:qsTr("Prepare a diagnostic for one destination. Results are observations, not permission to route apps.");color:root.foreground;wrapMode:Text.Wrap;opacity:0.7}
     Ui.Button {
         Layout.fillWidth:true;text:root.bridge.busy?qsTr("Reading diagnostics…"):qsTr("Refresh diagnostics")
         bordered:false;background:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.065);foreground:root.foreground;enabled:root.bridge.allowed&&!root.bridge.busy
         onClicked:root.bridge.refresh()
     }
-    Text {Layout.fillWidth:true;visible:root.bridge.checked&&!!root.bridge.error;text:root.bridge.error;color:root.danger;wrapMode:Text.Wrap;textFormat:Text.PlainText}
+    Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; Layout.fillWidth:true;visible:root.bridge.checked&&!!root.bridge.error;text:root.bridge.error;color:root.danger;wrapMode:Text.Wrap;textFormat:Text.PlainText}
     Text {
+        font.family: Commons.Style.font.family
+        font.pixelSize: Commons.Style.font.body
         Layout.fillWidth:true;visible:!!root.bridge.notice
         text:root.bridge.notice==="start_accepted"?qsTr("Preparation accepted; no automatic probe."):
             root.bridge.notice==="probe_accepted"?qsTr("Probe accepted. Refresh to read the result."):
@@ -40,8 +42,8 @@ ColumnLayout {
             root.bridge.notice==="unconfirmed"?qsTr("Request outcome unconfirmed. Refresh and review."):qsTr("Submitting request…")
         color:root.foreground;wrapMode:Text.Wrap
     }
-    Text {Layout.fillWidth:true;visible:!!root.bridge.mutationError;text:root.bridge.mutationError;color:root.danger;wrapMode:Text.Wrap;textFormat:Text.PlainText}
-    Text {Layout.fillWidth:true;visible:root.bridge.checked&&!root.bridge.error&&!root.bridge.sessions.length;text:qsTr("No native diagnostic sessions listed.");color:root.foreground;wrapMode:Text.Wrap}
+    Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; Layout.fillWidth:true;visible:!!root.bridge.mutationError;text:root.bridge.mutationError;color:root.danger;wrapMode:Text.Wrap;textFormat:Text.PlainText}
+    Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; Layout.fillWidth:true;visible:root.bridge.checked&&!root.bridge.error&&!root.bridge.sessions.length;text:qsTr("No native diagnostic sessions listed.");color:root.foreground;wrapMode:Text.Wrap}
     Repeater {
         model:root.bridge.sessions
         delegate:Rectangle {
@@ -54,9 +56,11 @@ ColumnLayout {
             ColumnLayout {
                 id:body
                 anchors.fill:parent;anchors.margins:12;spacing:6
-                Text {Layout.fillWidth:true;text:tile.modelData.protocol.toUpperCase()+" · "+(tile.modelData.target?tile.modelData.target.host+":"+tile.modelData.target.port:qsTr("Listener absent"));font.bold:true;color:root.foreground;textFormat:Text.PlainText;wrapMode:Text.Wrap}
-                Text {Layout.fillWidth:true;text:qsTr("Profile %1 · revision %2").arg(tile.modelData.identity.profile_id).arg(tile.modelData.identity.revision);color:root.foreground;textFormat:Text.PlainText;wrapMode:Text.Wrap}
+                Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; Layout.fillWidth:true;text:tile.modelData.protocol.toUpperCase()+" · "+(tile.modelData.target?tile.modelData.target.host+":"+tile.modelData.target.port:qsTr("Listener absent"));font.bold:true;color:root.foreground;textFormat:Text.PlainText;wrapMode:Text.Wrap}
+                Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; Layout.fillWidth:true;text:qsTr("Profile %1 · revision %2").arg(tile.modelData.identity.profile_id).arg(tile.modelData.identity.revision);color:root.foreground;textFormat:Text.PlainText;wrapMode:Text.Wrap}
                 Text {
+                    font.family: Commons.Style.font.family
+                    font.pixelSize: Commons.Style.font.body
                     Layout.fillWidth:true
                     text:tile.modelData.draining?qsTr("Draining"):
                         tile.modelData.health==="passed"?qsTr("Passed at last refresh · HTTP %1").arg(tile.modelData.status):
@@ -66,8 +70,8 @@ ColumnLayout {
                     color:tile.modelData.health==="passed"?root.accent:tile.modelData.health==="failed"?root.danger:root.warning
                     wrapMode:Text.Wrap;textFormat:Text.PlainText
                 }
-                Text {Layout.fillWidth:true;visible:tile.modelData.age_ms!==null;text:qsTr("Age when read: %1 s · latency: %2").arg((tile.modelData.age_ms/1000).toFixed(1)).arg(tile.modelData.latency_ms===null?"—":tile.modelData.latency_ms+" ms");color:root.foreground;wrapMode:Text.Wrap;opacity:0.7}
-                Text {Layout.fillWidth:true;text:qsTr("App routing not authorized");color:root.foreground;opacity:0.7}
+                Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; Layout.fillWidth:true;visible:tile.modelData.age_ms!==null;text:qsTr("Age when read: %1 s · latency: %2").arg((tile.modelData.age_ms/1000).toFixed(1)).arg(tile.modelData.latency_ms===null?"—":tile.modelData.latency_ms+" ms");color:root.foreground;wrapMode:Text.Wrap;opacity:0.7}
+                Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; Layout.fillWidth:true;text:qsTr("App routing not authorized");color:root.foreground;opacity:0.7}
                 RowLayout {
                     Layout.fillWidth:true;visible:!tile.modelData.draining
                     Ui.Button {Layout.fillWidth:true;text:qsTr("Probe…");bordered:false;background:Qt.rgba(root.accent.r,root.accent.g,root.accent.b,0.12);foreground:root.accent;enabled:root.bridge.allowed&&!root.bridge.busy&&tile.modelData.listener_observed&&tile.modelData.health!=="checking";onClicked:root.confirmation={operation:"probe",request:tile.modelData.identity}}
@@ -76,17 +80,21 @@ ColumnLayout {
             }
         }
     }
-    Text {Layout.fillWidth:true;text:qsTr("Prepare from saved native profile");color:root.foreground;font.bold:true}
-    Text {Layout.fillWidth:true;visible:!root.eligible.length;text:qsTr("Refresh saved profiles below, then select a Native SOCKS5, HTTP or HTTPS profile.");color:root.foreground;wrapMode:Text.Wrap}
+    Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; Layout.fillWidth:true;text:qsTr("Prepare from saved native profile");color:root.foreground;font.bold:true}
+    Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; Layout.fillWidth:true;visible:!root.eligible.length;text:qsTr("Refresh saved profiles below, then select a Native SOCKS5, HTTP or HTTPS profile.");color:root.foreground;wrapMode:Text.Wrap}
     ThemedComboBox {id:profilePicker;Layout.fillWidth:true;model:root.eligible;textRole:"label";onCurrentIndexChanged:root.confirmation=null;enabled:root.bridge.allowed&&!root.bridge.busy&&root.eligible.length>0}
     Controls.TextField {
         id:host;Layout.fillWidth:true;placeholderText:qsTr("Destination hostname or IPv4");maximumLength:253
+        font.family: Commons.Style.font.family
+        font.pixelSize: Commons.Style.font.body
         color:root.foreground;placeholderTextColor:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.55)
         background:Rectangle{radius:8;color:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.055);border.width:parent.activeFocus?1.5:0;border.color:root.accent}
         onTextChanged:root.confirmation=null
     }
     Controls.TextField {
         id:port;Layout.fillWidth:true;text:"443";maximumLength:5;inputMethodHints:Qt.ImhDigitsOnly
+        font.family: Commons.Style.font.family
+        font.pixelSize: Commons.Style.font.body
         color:root.foreground;background:Rectangle{radius:8;color:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.055);border.width:parent.activeFocus?1.5:0;border.color:root.accent}
         onTextChanged:root.confirmation=null
     }
@@ -96,6 +104,8 @@ ColumnLayout {
         onClicked:root.confirmation={operation:"start",request:root.startRequest()}
     }
     Text {
+        font.family: Commons.Style.font.family
+        font.pixelSize: Commons.Style.font.body
         Layout.fillWidth:true;visible:root.confirmation!==null
         text:root.confirmation?.operation==="start"?qsTr("Prepare profile %1 for %2:%3? No automatic probe.").arg(root.confirmation.request.profile_id).arg(root.confirmation.request.target.host).arg(root.confirmation.request.target.port):
             root.confirmation?.operation==="probe"?qsTr("Send an HTTPS diagnostic request through this exact session?"):qsTr("Stop this exact session?")

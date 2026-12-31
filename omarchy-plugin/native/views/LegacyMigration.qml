@@ -284,6 +284,8 @@ ColumnLayout {
         spacing: Commons.Style.space(6)
 
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth: true
             color: root.muted
             textFormat: Text.PlainText
@@ -304,6 +306,8 @@ ColumnLayout {
         }
 
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth: true
             visible: !!root.bridge.error
             textFormat: Text.PlainText
@@ -313,6 +317,8 @@ ColumnLayout {
         }
 
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth: true
             visible: root.bridge.notice === "unconfirmed" || root.bridge.reviewBlocked
             textFormat: Text.PlainText
@@ -354,6 +360,8 @@ ColumnLayout {
                 spacing: 6
 
                 Text {
+                    font.family: Commons.Style.font.family
+                    font.pixelSize: Commons.Style.font.body
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
                     color: root.bridge.preview?.counts?.conflicts > 0
@@ -365,6 +373,8 @@ ColumnLayout {
                 }
 
                 Text {
+                    font.family: Commons.Style.font.family
+                    font.pixelSize: Commons.Style.font.body
                     Layout.fillWidth: true
                     visible: text.length > 0
                     textFormat: Text.PlainText
@@ -379,6 +389,8 @@ ColumnLayout {
                     spacing: Commons.Style.space(3)
 
                     Text {
+                        font.family: Commons.Style.font.family
+                        font.pixelSize: Commons.Style.font.body
                         Layout.fillWidth: true
                         textFormat: Text.PlainText
                         color: root.ink
@@ -431,6 +443,8 @@ ColumnLayout {
                         spacing: Commons.Style.space(4)
 
                         Text {
+                            font.family: Commons.Style.font.family
+                            font.pixelSize: Commons.Style.font.body
                             Layout.fillWidth: true
                             visible: (root.bridge.preview?.profiles?.length ?? 0) > 0
                             textFormat: Text.PlainText
@@ -446,6 +460,8 @@ ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: Commons.Style.space(6)
                                 Text {
+                                    font.family: Commons.Style.font.family
+                                    font.pixelSize: Commons.Style.font.body
                                     Layout.fillWidth: true
                                     textFormat: Text.PlainText
                                     color: root.ink
@@ -454,6 +470,8 @@ ColumnLayout {
                                     text: root.isolateLabel(modelData.label)
                                 }
                                 Text {
+                                    font.family: Commons.Style.font.family
+                                    font.pixelSize: Commons.Style.font.body
                                     Layout.alignment: Qt.AlignVCenter
                                     textFormat: Text.PlainText
                                     color: root.statusColor(modelData.status)
@@ -464,6 +482,8 @@ ColumnLayout {
                             }
                         }
                         Text {
+                            font.family: Commons.Style.font.family
+                            font.pixelSize: Commons.Style.font.body
                             Layout.fillWidth: true
                             visible: root.overflowCount(root.bridge.preview?.profiles) > 0
                             textFormat: Text.PlainText
@@ -473,6 +493,8 @@ ColumnLayout {
                         }
 
                         Text {
+                            font.family: Commons.Style.font.family
+                            font.pixelSize: Commons.Style.font.body
                             Layout.fillWidth: true
                             visible: (root.bridge.preview?.groups?.length ?? 0) > 0
                             textFormat: Text.PlainText
@@ -488,6 +510,8 @@ ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: Commons.Style.space(6)
                                 Text {
+                                    font.family: Commons.Style.font.family
+                                    font.pixelSize: Commons.Style.font.body
                                     Layout.fillWidth: true
                                     textFormat: Text.PlainText
                                     color: root.ink
@@ -496,6 +520,8 @@ ColumnLayout {
                                     text: root.groupKindLabel(modelData.kind) + " · " + root.isolateLabel(modelData.label)
                                 }
                                 Text {
+                                    font.family: Commons.Style.font.family
+                                    font.pixelSize: Commons.Style.font.body
                                     textFormat: Text.PlainText
                                     color: root.statusColor(modelData.status)
                                     text: root.statusLabel(modelData.status)
@@ -503,6 +529,8 @@ ColumnLayout {
                             }
                         }
                         Text {
+                            font.family: Commons.Style.font.family
+                            font.pixelSize: Commons.Style.font.body
                             Layout.fillWidth: true
                             visible: root.overflowCount(root.bridge.preview?.groups) > 0
                             textFormat: Text.PlainText
@@ -512,6 +540,8 @@ ColumnLayout {
                         }
 
                         Text {
+                            font.family: Commons.Style.font.family
+                            font.pixelSize: Commons.Style.font.body
                             Layout.fillWidth: true
                             visible: (root.bridge.preview?.apps?.length ?? 0) > 0
                             textFormat: Text.PlainText
@@ -527,6 +557,8 @@ ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: Commons.Style.space(6)
                                 Text {
+                                    font.family: Commons.Style.font.family
+                                    font.pixelSize: Commons.Style.font.body
                                     Layout.fillWidth: true
                                     textFormat: Text.PlainText
                                     color: root.ink
@@ -535,6 +567,8 @@ ColumnLayout {
                                     text: root.isolateLabel(modelData.label_override || modelData.app_id)
                                 }
                                 Text {
+                                    font.family: Commons.Style.font.family
+                                    font.pixelSize: Commons.Style.font.body
                                     textFormat: Text.PlainText
                                     color: root.statusColor(modelData.status)
                                     text: root.statusLabel(modelData.status)
@@ -542,6 +576,8 @@ ColumnLayout {
                             }
                         }
                         Text {
+                            font.family: Commons.Style.font.family
+                            font.pixelSize: Commons.Style.font.body
                             Layout.fillWidth: true
                             visible: root.overflowCount(root.bridge.preview?.apps) > 0
                             textFormat: Text.PlainText
@@ -551,6 +587,8 @@ ColumnLayout {
                         }
 
                         Text {
+                            font.family: Commons.Style.font.family
+                            font.pixelSize: Commons.Style.font.body
                             Layout.fillWidth: true
                             visible: (root.bridge.preview?.rules?.length ?? 0) > 0
                             textFormat: Text.PlainText
@@ -566,6 +604,8 @@ ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: Commons.Style.space(6)
                                 Text {
+                                    font.family: Commons.Style.font.family
+                                    font.pixelSize: Commons.Style.font.body
                                     Layout.fillWidth: true
                                     textFormat: Text.PlainText
                                     color: root.ink
@@ -575,6 +615,8 @@ ColumnLayout {
                                         (modelData.matcher ? " · " + root.isolateLabel(modelData.matcher) : (modelData.mode ? " · " + modelData.mode : ""))
                                 }
                                 Text {
+                                    font.family: Commons.Style.font.family
+                                    font.pixelSize: Commons.Style.font.body
                                     textFormat: Text.PlainText
                                     color: root.statusColor(modelData.status)
                                     text: root.statusLabel(modelData.status)
@@ -582,6 +624,8 @@ ColumnLayout {
                             }
                         }
                         Text {
+                            font.family: Commons.Style.font.family
+                            font.pixelSize: Commons.Style.font.body
                             Layout.fillWidth: true
                             visible: root.overflowCount(root.bridge.preview?.rules) > 0
                             textFormat: Text.PlainText
@@ -594,7 +638,9 @@ ColumnLayout {
             }
         }
 
-        Controls.CheckBox {
+        ThemedCheckBox {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth: true
             visible: root.bridge.canApply
             text: strings.t("legacyMigration.consent")
@@ -629,6 +675,8 @@ ColumnLayout {
                 spacing: 6
 
                 Text {
+                    font.family: Commons.Style.font.family
+                    font.pixelSize: Commons.Style.font.body
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
                     color: root.accent
@@ -638,6 +686,8 @@ ColumnLayout {
                 }
 
                 Text {
+                    font.family: Commons.Style.font.family
+                    font.pixelSize: Commons.Style.font.body
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
                     color: root.ink
@@ -655,6 +705,8 @@ ColumnLayout {
                 }
 
                 Text {
+                    font.family: Commons.Style.font.family
+                    font.pixelSize: Commons.Style.font.body
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
                     color: root.muted
@@ -667,6 +719,8 @@ ColumnLayout {
                 }
 
                 Text {
+                    font.family: Commons.Style.font.family
+                    font.pixelSize: Commons.Style.font.body
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
                     color: root.muted
@@ -687,6 +741,8 @@ ColumnLayout {
                 }
 
                 Text {
+                    font.family: Commons.Style.font.family
+                    font.pixelSize: Commons.Style.font.body
                     Layout.fillWidth: true
                     visible: root.showBackupPath && !!root.bridge.receipt?.backup_dir
                     textFormat: Text.PlainText

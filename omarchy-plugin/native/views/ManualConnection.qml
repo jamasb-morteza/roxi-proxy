@@ -59,10 +59,63 @@ ColumnLayout {
 
     Commons.Translations { id: strings; directory: Qt.resolvedUrl("../../i18n") }
 
-    component SecretField: Ui.TextField {
+    component Field: Ui.TextField {
         foreground: root.ink
+        leftPadding: Commons.Style.space(10)
+        rightPadding: Commons.Style.space(10)
+        topPadding: Commons.Style.space(7)
+        bottomPadding: Commons.Style.space(7)
+        background: Rectangle {
+            color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, parent.activeFocus ? 0.08 : 0.05)
+            border.width: parent.activeFocus ? 1.5 : 0
+            border.color: root.accent
+            radius: Commons.Style.space(8)
+        }
+    }
+
+    component SecretField: Field {
         password: true
         font.letterSpacing: !revealed && text.length > 0 ? Math.round(Commons.Style.font.body * 0.25) : 0
+    }
+
+    component Choice: ColumnLayout {
+        id: pick
+        property string label: ""
+        property string value: ""
+        property var options: []
+        signal changed(string value)
+        Layout.fillWidth: true
+        spacing: Commons.Style.space(4)
+        Text {
+            visible: pick.label.length > 0
+            text: pick.label
+            textFormat: Text.PlainText
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.caption
+            font.bold: true
+            color: root.ink
+            opacity: 0.65
+            Layout.fillWidth: true
+            horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
+        }
+        ThemedComboBox {
+            Layout.fillWidth: true
+            foreground: root.ink
+            model: pick.options
+            textRole: "label"
+            valueRole: "value"
+            enabled: pick.enabled
+            currentIndex: {
+                const idx = pick.options.findIndex(o => String(o && typeof o === "object" ? o.value : o) === String(pick.value))
+                return idx >= 0 ? idx : (pick.options.length ? 0 : -1)
+            }
+            onActivated: function(index) {
+                if (index < 0 || index >= pick.options.length) return
+                const opt = pick.options[index]
+                const next = String(opt && typeof opt === "object" ? opt.value : opt)
+                pick.changed(next)
+            }
+        }
     }
 
     function invalidateForm() {
@@ -232,6 +285,8 @@ ColumnLayout {
         spacing: 8
 
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth: true
             textFormat: Text.PlainText
             color: root.ink
@@ -240,7 +295,7 @@ ColumnLayout {
             text: strings.t("manualConnection.help")
         }
 
-        Ui.TextField {
+        Field {
             id: labelInput
             Layout.fillWidth: true
             foreground: root.ink
@@ -254,7 +309,7 @@ ColumnLayout {
             }
         }
 
-        Ui.Dropdown {
+        Choice {
             Layout.fillWidth: true
             label: strings.t("manualConnection.protocol")
             value: root.protocol
@@ -272,7 +327,7 @@ ColumnLayout {
             onChanged: function(selected) { root.selectProtocol(selected) }
         }
 
-        Ui.Dropdown {
+        Choice {
             Layout.fillWidth: true
             visible: root.availableEngines.length > 1
             label: strings.t("manualConnection.engine")
@@ -292,7 +347,7 @@ ColumnLayout {
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
-            Ui.TextField {
+            Field {
                 id: hostInput
                 Layout.fillWidth: true
                 foreground: root.ink
@@ -311,7 +366,7 @@ ColumnLayout {
                     root.invalidateForm()
                 }
             }
-            Ui.TextField {
+            Field {
                 id: portInput
                 Layout.preferredWidth: 96
                 foreground: root.ink
@@ -333,7 +388,9 @@ ColumnLayout {
         }
 
         // Native authentication (SOCKS5 / HTTP / HTTPS)
-        Controls.CheckBox {
+        ThemedCheckBox {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth: true
             visible: root.isNative
             enabled: !root.bridge.busy
@@ -344,7 +401,7 @@ ColumnLayout {
                 root.invalidateForm()
             }
         }
-        Ui.TextField {
+        Field {
             Layout.fillWidth: true
             visible: root.isNative && root.useAuth
             foreground: root.ink
@@ -371,7 +428,7 @@ ColumnLayout {
         }
 
         // Shadowsocks cipher
-        Ui.Dropdown {
+        Choice {
             Layout.fillWidth: true
             visible: root.protocol === "shadowsocks"
             label: strings.t("manualConnection.cipher")
@@ -403,7 +460,7 @@ ColumnLayout {
                 root.invalidateForm()
             }
         }
-        Ui.Dropdown {
+        Choice {
             Layout.fillWidth: true
             visible: root.protocol === "vless"
             label: strings.t("manualConnection.vlessFlow")
@@ -433,7 +490,7 @@ ColumnLayout {
         }
 
         // OpenSSH fields (non-technical-first: server key is discovered automatically)
-        Ui.TextField {
+        Field {
             Layout.fillWidth: true
             visible: root.isSsh
             foreground: root.ink
@@ -446,7 +503,7 @@ ColumnLayout {
                 root.invalidateForm()
             }
         }
-        Ui.Dropdown {
+        Choice {
             Layout.fillWidth: true
             visible: root.isSsh
             label: strings.t("manualConnection.sshAuthMode")
@@ -469,7 +526,7 @@ ColumnLayout {
             Layout.fillWidth: true
             visible: root.isSsh && root.sshAuthMode === "private_key"
             spacing: 6
-            Ui.TextField {
+            Field {
                 Layout.fillWidth: true
                 foreground: root.ink
                 placeholderText: strings.t("manualConnection.sshPrivateKeyPathPlaceholder")
@@ -495,6 +552,8 @@ ColumnLayout {
             }
         }
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth: true
             visible: root.isSsh && root.sshAuthMode === "private_key" && root.sshPubKeyAutoHint
             textFormat: Text.PlainText
@@ -503,6 +562,8 @@ ColumnLayout {
             text: strings.t("manualConnection.sshPubKeySwitched")
         }
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth: true
             visible: root.isSsh && root.sshAuthMode === "private_key"
             textFormat: Text.PlainText
@@ -511,7 +572,7 @@ ColumnLayout {
             wrapMode: Text.Wrap
             text: strings.t("manualConnection.sshKeyHint")
         }
-        Ui.TextField {
+        Field {
             Layout.fillWidth: true
             visible: root.isSsh && root.sshAuthMode === "agent"
             foreground: root.ink
@@ -524,7 +585,7 @@ ColumnLayout {
                 root.invalidateForm()
             }
         }
-        Ui.TextField {
+        Field {
             Layout.fillWidth: true
             visible: root.isSsh && root.sshAuthMode === "agent"
             foreground: root.ink
@@ -550,6 +611,8 @@ ColumnLayout {
             }
         }
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth: true
             visible: root.isSsh
             textFormat: Text.PlainText
@@ -582,7 +645,7 @@ ColumnLayout {
             Layout.fillWidth: true
             visible: root.isSsh && root.sshAdvancedOpen
             spacing: 6
-            Ui.TextField {
+            Field {
                 Layout.fillWidth: true
                 foreground: root.ink
                 placeholderText: strings.t("manualConnection.sshHostKeyPlaceholder")
@@ -608,7 +671,7 @@ ColumnLayout {
         }
 
         // Transport (external protocols with multiple transports)
-        Ui.Dropdown {
+        Choice {
             Layout.fillWidth: true
             visible: root.availableTransports.length > 1
             label: strings.t("manualConnection.transport")
@@ -621,7 +684,7 @@ ColumnLayout {
             ]
             onChanged: function(selected) { root.selectTransport(selected) }
         }
-        Ui.TextField {
+        Field {
             Layout.fillWidth: true
             visible: root.transport === "websocket"
             foreground: root.ink
@@ -634,7 +697,7 @@ ColumnLayout {
                 root.invalidateForm()
             }
         }
-        Ui.TextField {
+        Field {
             Layout.fillWidth: true
             visible: root.transport === "websocket"
             foreground: root.ink
@@ -647,7 +710,7 @@ ColumnLayout {
                 root.invalidateForm()
             }
         }
-        Ui.TextField {
+        Field {
             Layout.fillWidth: true
             visible: root.transport === "grpc"
             foreground: root.ink
@@ -662,7 +725,7 @@ ColumnLayout {
         }
 
         // Security (TLS / REALITY / None)
-        Ui.Dropdown {
+        Choice {
             Layout.fillWidth: true
             visible: root.availableSecurities.length > 1
             label: strings.t("manualConnection.security")
@@ -675,7 +738,7 @@ ColumnLayout {
             })
             onChanged: function(selected) { root.selectSecurity(selected) }
         }
-        Ui.TextField {
+        Field {
             Layout.fillWidth: true
             visible: root.isExternal && (root.security === "tls" || root.security === "reality")
             foreground: root.ink
@@ -688,7 +751,7 @@ ColumnLayout {
                 root.invalidateForm()
             }
         }
-        Ui.Dropdown {
+        Choice {
             Layout.fillWidth: true
             visible: root.isExternal && root.security === "tls"
             label: strings.t("manualConnection.alpn")
@@ -707,7 +770,7 @@ ColumnLayout {
                 }
             }
         }
-        Ui.Dropdown {
+        Choice {
             Layout.fillWidth: true
             visible: root.isExternal && (root.security === "tls" || root.security === "reality")
             label: strings.t("manualConnection.fingerprint")
@@ -744,7 +807,7 @@ ColumnLayout {
                 root.invalidateForm()
             }
         }
-        Ui.TextField {
+        Field {
             Layout.fillWidth: true
             visible: root.isExternal && root.security === "reality"
             foreground: root.ink
@@ -770,6 +833,8 @@ ColumnLayout {
         }
 
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth: true
             visible: !!root.bridge.error
             textFormat: Text.PlainText
@@ -779,6 +844,8 @@ ColumnLayout {
         }
 
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth: true
             visible: root.bridge.notice === "unconfirmed"
             textFormat: Text.PlainText
@@ -812,6 +879,8 @@ ColumnLayout {
                 anchors.margins: 12
                 spacing: 6
                 Text {
+                    font.family: Commons.Style.font.family
+                    font.pixelSize: Commons.Style.font.body
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
                     color: root.ink
@@ -820,6 +889,8 @@ ColumnLayout {
                     text: root.bridge.preview?.spec?.label || ""
                 }
                 Text {
+                    font.family: Commons.Style.font.family
+                    font.pixelSize: Commons.Style.font.body
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
                     color: root.ink
@@ -833,6 +904,8 @@ ColumnLayout {
                         : ""
                 }
                 Text {
+                    font.family: Commons.Style.font.family
+                    font.pixelSize: Commons.Style.font.body
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
                     color: root.ink
@@ -848,6 +921,8 @@ ColumnLayout {
                         : ""
                 }
                 Text {
+                    font.family: Commons.Style.font.family
+                    font.pixelSize: Commons.Style.font.body
                     Layout.fillWidth: true
                     visible: !!root.bridge.preview?.vless_encryption
                     textFormat: Text.PlainText
@@ -856,6 +931,8 @@ ColumnLayout {
                     text: strings.t("manualConnection.mlkem")
                 }
                 Text {
+                    font.family: Commons.Style.font.family
+                    font.pixelSize: Commons.Style.font.body
                     Layout.fillWidth: true
                     visible: (root.bridge.preview?.similar_existing ?? 0) > 0
                     textFormat: Text.PlainText
@@ -869,7 +946,9 @@ ColumnLayout {
             }
         }
 
-        Controls.CheckBox {
+        ThemedCheckBox {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth: true
             visible: root.bridge.canCreate
             text: strings.t("manualConnection.consent")
@@ -889,6 +968,8 @@ ColumnLayout {
         }
 
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth: true
             visible: !!root.bridge.receipt
             textFormat: Text.PlainText

@@ -35,11 +35,15 @@ ColumnLayout {
         onClicked:root.bridge.loadVersions(root.engineId)
     }
     Text {
+        font.family: Commons.Style.font.family
+        font.pixelSize: Commons.Style.font.body
         Layout.fillWidth:true;visible:root.bridge.versionEngine===root.engineId&&!!root.bridge.versionsError
         text:qsTr("Version inventory unavailable: %1").arg(root.bridge.versionsError)
         color:root.foreground;wrapMode:Text.Wrap;textFormat:Text.PlainText
     }
     Text {
+        font.family: Commons.Style.font.family
+        font.pixelSize: Commons.Style.font.body
         Layout.fillWidth:true;visible:!!root.snapshot
         text:qsTr("Selected for future use: %1. No process is activated.").arg(root.snapshot?.selected??qsTr("None"))
         color:root.foreground;wrapMode:Text.Wrap;textFormat:Text.PlainText
@@ -56,8 +60,8 @@ ColumnLayout {
             ColumnLayout {
                 id:body
                 anchors.fill:parent;anchors.margins:12;spacing:6
-                Text {Layout.fillWidth:true;color:root.foreground;font.bold:true;text:tile.modelData.version+(root.snapshot?.selected===tile.modelData.version?" · "+qsTr("Selected"):"");wrapMode:Text.Wrap;textFormat:Text.PlainText}
-                Text {Layout.fillWidth:true;color:tile.modelData.verified?(root.dark?"#8bd5b5":"#16694b"):(root.dark?"#f4a6a6":"#ad3030");text:tile.modelData.verified?qsTr("Signature verified · %1").arg(Bytes.formatBytes(tile.modelData.verified_size)):qsTr("Invalid: %1").arg(tile.modelData.detail);wrapMode:Text.Wrap;textFormat:Text.PlainText}
+                Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; Layout.fillWidth:true;color:root.foreground;font.bold:true;text:tile.modelData.version+(root.snapshot?.selected===tile.modelData.version?" · "+qsTr("Selected"):"");wrapMode:Text.Wrap;textFormat:Text.PlainText}
+                Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; Layout.fillWidth:true;color:tile.modelData.verified?(root.dark?"#8bd5b5":"#16694b"):(root.dark?"#f4a6a6":"#ad3030");text:tile.modelData.verified?qsTr("Signature verified · %1").arg(Bytes.formatBytes(tile.modelData.verified_size)):qsTr("Invalid: %1").arg(tile.modelData.detail);wrapMode:Text.Wrap;textFormat:Text.PlainText}
                 RowLayout {
                     Layout.fillWidth:true;spacing:6
                     Ui.Button {Layout.fillWidth:true;visible:tile.modelData.verified&&root.snapshot?.selected!==tile.modelData.version;text:qsTr("Select…");foreground:root.foreground;bordered:false;background:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.07);enabled:!root.bridge.busy&&!root.bridge.blocked;opacity:enabled?1.0:0.45;onClicked:root.request("select",tile.modelData.version)}
@@ -69,6 +73,8 @@ ColumnLayout {
         }
     }
     Text {
+        font.family: Commons.Style.font.family
+        font.pixelSize: Commons.Style.font.body
         Layout.fillWidth:true;visible:root.confirmAction!==""
         text:root.confirmAction==="repair"?qsTr("Repair %1 using the matching signed local bundle? Old files are preserved if replaced.").arg(root.confirmVersion):root.confirmAction==="uninstall"?qsTr("Remove verified version %1? Other versions and system packages remain.").arg(root.confirmVersion) :root.confirmAction==="unselect"?qsTr("Clear selected version %1?").arg(root.confirmVersion):qsTr("Select %1 for future use? This does not start or switch an active engine.").arg(root.confirmVersion)
         color:root.foreground;wrapMode:Text.Wrap;textFormat:Text.PlainText
@@ -90,9 +96,9 @@ ColumnLayout {
             currentIndex:root.records.findIndex(r=>r.id===root.record?.id)
             onActivated:root.historyId=root.records[currentIndex].id
         }
-        Text {Layout.fillWidth:true;text:root.record?new Date(root.record.updated_at_ms).toISOString()+" · "+root.record.outcome:"";color:root.foreground;wrapMode:Text.Wrap;textFormat:Text.PlainText}
-        Text {Layout.fillWidth:true;visible:!!root.record?.transfer;text:Transfer.summary(root.record?.transfer);color:root.foreground;wrapMode:Text.Wrap;textFormat:Text.PlainText}
-        Text {Layout.fillWidth:true;text:qsTr("Saved observations, not live service state.");color:root.foreground;wrapMode:Text.Wrap;textFormat:Text.PlainText}
+        Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; Layout.fillWidth:true;text:root.record?new Date(root.record.updated_at_ms).toISOString()+" · "+root.record.outcome:"";color:root.foreground;wrapMode:Text.Wrap;textFormat:Text.PlainText}
+        Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; Layout.fillWidth:true;visible:!!root.record?.transfer;text:Transfer.summary(root.record?.transfer);color:root.foreground;wrapMode:Text.Wrap;textFormat:Text.PlainText}
+        Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; Layout.fillWidth:true;text:qsTr("Saved observations, not live service state.");color:root.foreground;wrapMode:Text.Wrap;textFormat:Text.PlainText}
         InstallerLogViewer {
             Layout.fillWidth:true
             entries:Versions.entries(root.record)

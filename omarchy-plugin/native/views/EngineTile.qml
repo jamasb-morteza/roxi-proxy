@@ -31,27 +31,30 @@ Rectangle {
             Rectangle {
                 Layout.preferredWidth:32;Layout.preferredHeight:32;radius:8
                 color:Qt.rgba(root.accent.r,root.accent.g,root.accent.b,0.16)
-                Text {anchors.centerIn:parent;color:root.accent;font.bold:true;text:root.entry.id==="sing-box"?"S":root.entry.id==="xray"?"X":root.entry.id==="openssh"?"SSH":root.entry.id==="wireguard"?"W":root.entry.name.slice(0,1)}
+                Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; anchors.centerIn:parent;color:root.accent;font.bold:true;text:root.entry.id==="sing-box"?"S":root.entry.id==="xray"?"X":root.entry.id==="openssh"?"SSH":root.entry.id==="wireguard"?"W":root.entry.name.slice(0,1)}
             }
             Item {Layout.fillWidth:true}
-            Text {color:root.foreground;opacity:0.65;font.pixelSize:10;text:root.entry.priority==="baseline"?qsTr("Baseline"):qsTr("Later")}
+            Text {font.family: Commons.Style.font.family; color:root.foreground;opacity:0.65;font.pixelSize:Commons.Style.font.caption;text:root.entry.priority==="baseline"?qsTr("Baseline"):qsTr("Later")}
         }
-        Text {Layout.fillWidth:true;text:root.entry.name;color:root.foreground;font.bold:true;textFormat:Text.PlainText;wrapMode:Text.Wrap}
+        Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; Layout.fillWidth:true;text:root.entry.name;color:root.foreground;font.bold:true;textFormat:Text.PlainText;wrapMode:Text.Wrap}
         Text {
+            font.family: Commons.Style.font.family
             Layout.fillWidth:true
             text:root.managed?qsTr("Managed files verified"):root.external?qsTr("System candidate"):root.entry.delivery==="native"?qsTr("Native · planned"):["available_verified","available_online"].includes(root.entry.plan?.state)?qsTr("Signed release available"):qsTr("Not detected")
             color:root.managed?root.accent:root.external?root.info:root.foreground
-            font.pixelSize:11;wrapMode:Text.Wrap;textFormat:Text.PlainText
+            font.pixelSize:Commons.Style.font.bodySmall;wrapMode:Text.Wrap;textFormat:Text.PlainText
         }
         Text {
+            font.family: Commons.Style.font.family
             Layout.fillWidth:true
             text:root.managed?root.entry.plan.version:root.entry.package_version?qsTr("Package %1").arg(root.entry.package_version):root.entry.plan?.version?qsTr("Release %1").arg(root.entry.plan.version):qsTr("Version unknown")
-            color:root.foreground;opacity:0.8;font.pixelSize:11;textFormat:Text.PlainText;wrapMode:Text.Wrap
+            color:root.foreground;opacity:0.8;font.pixelSize:Commons.Style.font.bodySmall;textFormat:Text.PlainText;wrapMode:Text.Wrap
         }
         Text {
+            font.family: Commons.Style.font.family
             Layout.fillWidth:true
             text:root.entry.protocols.map(p=>p.toUpperCase()).join(" · ")
-            color:root.foreground;opacity:0.7;font.pixelSize:11;wrapMode:Text.Wrap;textFormat:Text.PlainText
+            color:root.foreground;opacity:0.7;font.pixelSize:Commons.Style.font.bodySmall;wrapMode:Text.Wrap;textFormat:Text.PlainText
         }
         Rectangle {
             Layout.fillWidth:true
@@ -65,7 +68,7 @@ Rectangle {
                 NumberAnimation on x {running:root.operationActive&&root.visible&&root.motionEnabled;from:-highlight.width;to:highlight.parent.width;duration:1100;loops:Animation.Infinite}
             }
         }
-        Text {Layout.fillWidth:true;visible:root.operationActive;text:root.operationStage;color:root.info;font.pixelSize:11;wrapMode:Text.Wrap;textFormat:Text.PlainText}
+        Text {font.family: Commons.Style.font.family; Layout.fillWidth:true;visible:root.operationActive;text:root.operationStage;color:root.info;font.pixelSize:Commons.Style.font.bodySmall;wrapMode:Text.Wrap;textFormat:Text.PlainText}
         Item {Layout.fillHeight:true}
         Ui.Button {
             Layout.fillWidth:true

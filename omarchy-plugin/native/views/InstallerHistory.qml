@@ -51,6 +51,8 @@ ColumnLayout {
             onActivated: root.selectedId = root.records[currentIndex].id
         }
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth: true
             text: root.selected ? new Date(root.selected.updated_at_ms).toISOString() + " · " + root.outcomeLabel(root.selected.outcome) : ""
             color: Commons.Color.popups.text
@@ -58,6 +60,8 @@ ColumnLayout {
             wrapMode: Text.Wrap
         }
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth: true
             visible: !!root.selected?.transfer
             text: {
@@ -70,6 +74,8 @@ ColumnLayout {
             wrapMode: Text.Wrap
         }
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth: true
             text: qsTr("Saved observations, not live service state. An unfinished record may be interrupted. Refresh Core status for the latest snapshot.")
             color: Commons.Color.popups.text

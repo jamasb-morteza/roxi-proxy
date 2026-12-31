@@ -29,6 +29,8 @@ ColumnLayout {
         }
     }
     Text {
+        font.family: Commons.Style.font.family
+        font.pixelSize: Commons.Style.font.body
         Layout.fillWidth: true
         text: qsTr("Core service")
         color: Commons.Color.popups.text
@@ -53,6 +55,8 @@ ColumnLayout {
         }
     }
     Text {
+        font.family: Commons.Style.font.family
+        font.pixelSize: Commons.Style.font.body
         Layout.fillWidth: true
         visible: !!root.service?.detail
         text: root.service?.detail === "TRUST_NOT_CONFIGURED"
@@ -82,6 +86,8 @@ ColumnLayout {
         }
     }
     Text {
+        font.family: Commons.Style.font.family
+        font.pixelSize: Commons.Style.font.body
         Layout.fillWidth: true
         visible: !!root.confirmation
         text: qsTr("Confirm %1? Stop or restart can interrupt connections; autostart changes do not stop the running service.").arg(root.label(root.confirmation))
@@ -117,6 +123,8 @@ ColumnLayout {
         }
     }
     Text {
+        font.family: Commons.Style.font.family
+        font.pixelSize: Commons.Style.font.body
         Layout.fillWidth: true
         visible: root.bridge.serviceOutcome !== ""
         text: root.bridge.serviceOutcome === "running" ? qsTr("Applying service operation…")

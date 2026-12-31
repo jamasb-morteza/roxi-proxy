@@ -41,7 +41,7 @@ Rectangle {
         spacing:12
         RowLayout {
             Layout.fillWidth:true
-            Text {text:root.mode==="desktop"?qsTr("BROWSER & APPS"):qsTr("ENTIRE DEVICE");color:root.foreground;font.bold:true;font.pixelSize:11;opacity:0.65;Layout.fillWidth:true}
+            Text {font.family: Commons.Style.font.family; text:root.mode==="desktop"?qsTr("BROWSER & APPS"):qsTr("ENTIRE DEVICE");color:root.foreground;font.bold:true;font.pixelSize:Commons.Style.font.bodySmall;opacity:0.65;Layout.fillWidth:true}
             Controls.Button {
                 id:refresh
                 Layout.preferredWidth:30;Layout.preferredHeight:30
@@ -108,9 +108,10 @@ Rectangle {
                         visible:running
                     }
                     Text {
+                        font.family: Commons.Style.font.family
                         anchors.horizontalCenter:parent.horizontalCenter
                         text:primary.text
-                        font.pixelSize:12
+                        font.pixelSize:Commons.Style.font.body
                         font.bold:true
                         color:primary.ink
                         opacity:primary.enabled||root.busy?1:0.5
@@ -124,10 +125,13 @@ Rectangle {
             }
         }
         Text {
-            Layout.fillWidth:true;horizontalAlignment:Text.AlignHCenter;font.bold:true;font.pixelSize:20;color:root.tone;wrapMode:Text.Wrap
+            font.family: Commons.Style.font.family
+            Layout.fillWidth:true;horizontalAlignment:Text.AlignHCenter;font.bold:true;font.pixelSize:Commons.Style.font.heading;color:root.tone;wrapMode:Text.Wrap
             text:({"active":root.mode==="desktop"?qsTr("Desktop proxy active"):qsTr("Device routing active"),"inactive":qsTr("Disconnected"),"connecting":qsTr("Connecting…"),"disconnecting":qsTr("Disconnecting…"),"setup":qsTr("Installing support…"),"failed":qsTr("Attention required"),"missing":qsTr("Setup required"),"unknown":qsTr("Status unknown")})[root.phase]
         }
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth:true;horizontalAlignment:Text.AlignHCenter;wrapMode:Text.Wrap;color:root.foreground;opacity:0.8
             text:root.phase==="active"?(root.mode==="desktop"?qsTr("Compatible apps use the proxy. Internet not verified."):qsTr("System routing active. Internet not verified.")):
                  root.phase==="connecting"?(root.mode==="desktop"?qsTr("Applying desktop proxy settings."):qsTr("Requesting administrator approval.")):
@@ -138,10 +142,14 @@ Rectangle {
                  qsTr("Choose a proxy, then connect.")
         }
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth:true;visible:!!root.connectHint&&!root.status.serviceActive&&!root.status.interfaceUp&&root.status.installed
             text:root.connectHint;color:root.amber;wrapMode:Text.Wrap;textFormat:Text.PlainText
         }
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth:true;visible:!!root.error;text:root.error;color:root.red;wrapMode:Text.Wrap;textFormat:Text.PlainText
         }
         Rectangle {
@@ -157,13 +165,13 @@ Rectangle {
                 spacing:6
                 RowLayout {
                     Layout.fillWidth:true
-                    Text {Layout.fillWidth:true;text:qsTr("Connection type");color:root.foreground;opacity:0.68}
-                    Text {text:root.mode==="desktop"?qsTr("Desktop proxy"):qsTr("Device tunnel");color:root.foreground;font.bold:true}
+                    Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; Layout.fillWidth:true;text:qsTr("Connection type");color:root.foreground;opacity:0.68}
+                    Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; text:root.mode==="desktop"?qsTr("Desktop proxy"):qsTr("Device tunnel");color:root.foreground;font.bold:true}
                 }
                 RowLayout {
                     Layout.fillWidth:true
-                    Text {Layout.fillWidth:true;text:root.mode==="desktop"?qsTr("Proxy settings"):qsTr("Device route");color:root.foreground;opacity:0.68}
-                    Text {text:root.status.known!==true?qsTr("Unknown"):root.status.interfaceUp?qsTr("Active"):qsTr("Inactive");color:root.status.interfaceUp?root.green:root.foreground;font.bold:!!root.status.interfaceUp}
+                    Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; Layout.fillWidth:true;text:root.mode==="desktop"?qsTr("Proxy settings"):qsTr("Device route");color:root.foreground;opacity:0.68}
+                    Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; text:root.status.known!==true?qsTr("Unknown"):root.status.interfaceUp?qsTr("Active"):qsTr("Inactive");color:root.status.interfaceUp?root.green:root.foreground;font.bold:!!root.status.interfaceUp}
                 }
             }
         }

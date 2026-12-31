@@ -41,7 +41,8 @@ Controls.ScrollView {
     id: trash
     property string tooltip: "Delete"
     property string glyph: "󰆴"
-    property color ink: "#ff7777"
+    property color ink: Commons.Color.popups.text
+    property color hoverInk: ink
     signal clicked()
     width: Style.space(23)
     height: Style.space(32)
@@ -56,8 +57,8 @@ Controls.ScrollView {
       anchors.centerIn: parent
       text: trash.glyph
       textFormat: Text.PlainText
-      color: pointer.containsMouse || trash.activeFocus ? Qt.lighter(trash.ink, 1.25) : trash.ink
-      opacity: trash.enabled ? 1 : 0.4
+      color: pointer.containsMouse || trash.activeFocus ? trash.hoverInk : trash.ink
+      opacity: !trash.enabled ? 0.35 : (pointer.containsMouse || trash.activeFocus ? 1 : 0.6)
       font.family: Style.font.family
       font.pixelSize: Style.font.icon
     }
@@ -99,12 +100,19 @@ Controls.ScrollView {
     property string targetName: ""
     property string draft: ""
     property bool allowRename: true
+    // Row actions stay out of the way until the row is hovered, selected, edited or reached by keyboard.
+    property bool revealed: false
     readonly property bool editing: tree.isEditing(kind, targetId)
+    readonly property bool shown: revealed || editing || renameIcon.activeFocus || deleteIcon.activeFocus
     spacing: Style.space(2)
+    opacity: shown ? 1 : 0
+    Behavior on opacity { NumberAnimation { duration: 120 } }
     InlineIcon {
+      id: renameIcon
       visible: actions.allowRename
       glyph: actions.editing ? "󰄬" : "󰏫"
       ink: actions.editing ? Commons.Color.accent : Commons.Color.popups.text
+      hoverInk: Commons.Color.accent
       tooltip: actions.editing ? "Save name" : "Rename"
       enabled: tree.deletionEnabled && (!actions.editing || actions.draft.trim().length > 0)
       onClicked: {
@@ -115,7 +123,8 @@ Controls.ScrollView {
     InlineIcon {
       id: deleteIcon
       glyph: actions.editing ? "󰅖" : "󰆴"
-      ink: actions.editing ? Commons.Color.popups.text : "#ff7777"
+      ink: Commons.Color.popups.text
+      hoverInk: actions.editing ? Commons.Color.popups.text : "#ff7777"
       tooltip: actions.editing ? "Cancel" : (actions.kind === "group" ? "Delete group" : tree.collection === "apps" ? "Remove application" : "Delete proxy")
       enabled: tree.deletionEnabled
       onClicked: {
@@ -154,6 +163,7 @@ Controls.ScrollView {
             height: groupButton.implicitHeight
             readonly property bool isVirtualGroup: section.modelData.id === "__rust_core"
             readonly property bool editing: !isVirtualGroup && tree.isEditing("group", section.modelData.id)
+            HoverHandler { id: groupHover }
             Ui.Button {
               id: groupButton
               implicitHeight: Style.space(34)
@@ -211,6 +221,7 @@ Controls.ScrollView {
               anchors.verticalCenter: parent.verticalCenter
               z: 3
               visible: !!section.modelData.id && !groupRow.isVirtualGroup
+              revealed: groupHover.hovered || groupButton.activeFocus || tree.selectedGroup === section.modelData.id
               kind: "group"
               targetId: section.modelData.id
               targetName: section.modelData.label
@@ -230,6 +241,7 @@ Controls.ScrollView {
                 x: Style.space(24)
                 height: row.implicitHeight
                 readonly property bool editing: tree.isEditing("item", modelData.id)
+                HoverHandler { id: itemHover }
                 Ui.Button {
                   id: row
                   readonly property var modelData: itemRow.modelData
@@ -294,14 +306,14 @@ Controls.ScrollView {
                                "Reachable · " + sample.transport) : "Failed") +
                             " · " + Qt.formatDateTime(new Date(sample.checked_at * 1000), "MM-dd HH:mm")
                           : isCoreOnly
-                            ? ("Saved in Core · " + String(row.modelData.protocol || "").toUpperCase())
+                            ? (String(row.modelData.protocol || "").toUpperCase() || "Not checked")
                             : "Not checked"
                         textFormat: Text.PlainText
                         horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
                         color: sample ? (sample.supported === false ? Commons.Color.popups.text :
                             sample.success ? "#8acb88" : "#ff7777")
-                          : isCoreOnly ? Commons.Color.accent : Commons.Color.popups.text
-                        opacity: sample ? 0.95 : (isCoreOnly ? 0.85 : 0.55)
+                          : Commons.Color.popups.text
+                        opacity: sample ? 0.95 : 0.55
                         font.family: Style.font.family
                         font.pixelSize: Style.font.caption
                         elide: Text.ElideRight
@@ -372,6 +384,7 @@ Controls.ScrollView {
                   anchors.verticalCenter: parent.verticalCenter
                   z: 3
                   kind: "item"
+                  revealed: itemHover.hovered || row.activeFocus || tree.selectedItem === itemRow.modelData.id
                   allowRename: itemRow.modelData.coreOnly !== true
                   targetId: itemRow.modelData.id
                   targetName: itemRow.modelData.label

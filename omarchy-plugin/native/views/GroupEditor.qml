@@ -41,22 +41,30 @@ ColumnLayout {
     visible:operation!==""
     enabled:bridge.allowed&&!bridge.busy&&bridge.checked&&!bridge.error
     Text {
+        font.family: Commons.Style.font.family
+        font.pixelSize: Commons.Style.font.body
         Layout.fillWidth:true;font.bold:true;color:root.foreground
         text:root.operation==="create"?qsTr("Create group"):root.operation==="rename"?qsTr("Rename group"):root.operation==="delete"?qsTr("Delete group"):qsTr("Edit group members")
     }
     Controls.TextField {
         id:nameField;Layout.fillWidth:true
+        font.family: Commons.Style.font.family
+        font.pixelSize: Commons.Style.font.body
         visible:["create","rename"].includes(root.operation)
         placeholderText:qsTr("Group name");maximumLength:160
         onTextChanged:root.confirmation=null
     }
     Text {
+        font.family: Commons.Style.font.family
+        font.pixelSize: Commons.Style.font.body
         Layout.fillWidth:true;visible:root.operation==="delete";color:root.danger;wrapMode:Text.Wrap;textFormat:Text.PlainText
         text:qsTr("Delete %1? Saved profiles will be kept.").arg(root.selected?.label||"")
     }
     ColumnLayout {
         Layout.fillWidth:true;visible:root.operation==="replace-members"
         Text {
+            font.family: Commons.Style.font.family
+            font.pixelSize: Commons.Style.font.body
             Layout.fillWidth:true;color:root.foreground;wrapMode:Text.Wrap
             text:qsTr("%1 / 128 members. Existing members outside the loaded profile page are preserved.").arg(root.members.length)
         }
@@ -68,7 +76,7 @@ ColumnLayout {
         }
         Repeater {
             model:root.operation==="replace-members"&&root.profileBridge?root.profileBridge.profiles:[]
-            delegate:Controls.CheckBox {
+            delegate:ThemedCheckBox {
                 required property var modelData
                 Layout.fillWidth:true
                 text:modelData.label
@@ -88,12 +96,14 @@ ColumnLayout {
             delegate:RowLayout {
                 required property string modelData
                 Layout.fillWidth:true
-                Text {Layout.fillWidth:true;color:root.foreground;text:modelData;elide:Text.ElideMiddle;textFormat:Text.PlainText}
+                Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; Layout.fillWidth:true;color:root.foreground;text:modelData;elide:Text.ElideMiddle;textFormat:Text.PlainText}
                 Ui.Button {text:qsTr("Remove");foreground:root.danger;bordered:false;background:Qt.rgba(root.danger.r,root.danger.g,root.danger.b,0.10);onClicked:root.toggle(modelData,false)}
             }
         }
     }
     Text {
+        font.family: Commons.Style.font.family
+        font.pixelSize: Commons.Style.font.body
         Layout.fillWidth:true;visible:root.confirmation!==null;color:root.foreground;wrapMode:Text.Wrap
         text:qsTr("Confirm this change to saved group metadata. No connection will be activated.")
     }

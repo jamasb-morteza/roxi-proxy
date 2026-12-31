@@ -12,7 +12,7 @@ ColumnLayout {
     readonly property bool dark:ink.r+ink.g+ink.b>1.5
     readonly property color accent:dark?"#8bd5b5":"#16694b"
     spacing:8
-    Text {Layout.fillWidth:true;text:qsTr("Choose what to connect");font.bold:true;font.pixelSize:15;color:root.ink}
+    Text {font.family: Commons.Style.font.family; Layout.fillWidth:true;text:qsTr("Choose what to connect");font.bold:true;font.pixelSize:Commons.Style.font.title;color:root.ink}
     GridLayout {
         Layout.fillWidth:true;columns:width>=420?2:1;columnSpacing:8;rowSpacing:8
         Repeater {
@@ -59,20 +59,29 @@ ColumnLayout {
                     ColumnLayout{
                         id:detail
                         Layout.fillWidth:true
-                        Text{Layout.fillWidth:true;text:option.modelData.title;font.bold:true;font.pixelSize:15;color:option.chosen?root.accent:root.ink;wrapMode:Text.Wrap}
-                        Text{Layout.fillWidth:true;text:option.modelData.description;color:root.ink;opacity:0.75;font.pixelSize:12;wrapMode:Text.Wrap}
+                        Text {font.family: Commons.Style.font.family; Layout.fillWidth:true;text:option.modelData.title;font.bold:true;font.pixelSize:Commons.Style.font.title;color:option.chosen?root.accent:root.ink;wrapMode:Text.Wrap}
+                        Text {font.family: Commons.Style.font.family; Layout.fillWidth:true;text:option.modelData.description;color:root.ink;opacity:0.75;font.pixelSize:Commons.Style.font.body;wrapMode:Text.Wrap}
                     }
-                    DeviceIcon {
+                    // One radio indicator for both cards: soft ring when idle, filled accent with a dot when chosen.
+                    Rectangle {
                         Layout.preferredWidth:18;Layout.preferredHeight:18
                         Layout.alignment:Qt.AlignVCenter
-                        name:option.chosen?"check":"circle"
-                        ink:option.chosen?root.accent:root.ink
+                        radius:9
+                        color:option.chosen?root.accent:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,option.hovered?0.16:0.10)
+                        Behavior on color { ColorAnimation { duration:120 } }
+                        Rectangle {
+                            anchors.centerIn:parent
+                            width:6;height:6;radius:3
+                            visible:option.chosen
+                            color:Commons.Color.popups.background
+                        }
                     }
                 }
             }
         }
     }
-    Text {Layout.fillWidth:true;color:root.ink;opacity:0.7;wrapMode:Text.Wrap;font.pixelSize:12
+    Text {Layout.fillWidth:true;color:root.ink;opacity:0.7;wrapMode:Text.Wrap;font.pixelSize:Commons.Style.font.body
+        font.family: Commons.Style.font.family
         text:root.locked?qsTr("Disconnect before switching connection type."):
             root.mode==="desktop"?qsTr("Only apps that respect desktop proxy settings are covered."):
             qsTr("Covers supported system traffic. Local networks and routing exceptions still apply.")
