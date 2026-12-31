@@ -16,3 +16,8 @@ mod kill_switch;
 pub use kill_switch::{CrashRecoveryReportDto, KernelScopeCountersDto, KillSwitchStatusDto};
 mod route_rules;
 pub use route_rules::RouteRulesEnforcementSummaryDto;
+mod v2_handoff;
+pub use v2_handoff::{
+    DAEMON_HANDOFF_SCHEMA_VERSION, DaemonIncarnationRegistration,
+    DaemonIncarnationRegistrationReply,
+};

@@ -37,5 +37,7 @@ pub mod route_rules_router;
 pub mod v2_admission;
 mod v2_anchored_controller;
 pub use v2_anchored_controller::AnchoredV2Controller;
+mod v2_host_resolver;
+pub use v2_host_resolver::HostV2RoutePlanResolver;
 mod v2_status_controller;
 pub use v2_status_controller::MutationDisabledV2Controller;

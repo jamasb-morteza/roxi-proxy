@@ -12,7 +12,11 @@ use tokio::{
 /// The privileged service must never execute a helper image writable by
 /// the desktop user. Verify the executable and every parent up to a trusted
 /// root boundary before opening persistent state or publishing a socket.
-fn trusted_executable_at(executable: &Path, trusted_root: &Path, owner_uid: u32) -> bool {
+pub(crate) fn trusted_executable_at(
+    executable: &Path,
+    trusted_root: &Path,
+    owner_uid: u32,
+) -> bool {
     if !executable.is_absolute()
         || !trusted_root.is_absolute()
         || !executable.starts_with(trusted_root)
