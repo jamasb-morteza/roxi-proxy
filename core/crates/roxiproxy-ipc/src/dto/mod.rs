@@ -29,6 +29,11 @@ pub use network_helper::{
     NETWORK_HELPER_VERSION, NetworkHelperMethod, NetworkHelperReply, NetworkHelperRequest,
     NetworkHelperResponse,
 };
+mod network_helper_handoff;
+pub use network_helper_handoff::{
+    DAEMON_HANDOFF_SCHEMA_VERSION, DaemonIncarnationRegistration,
+    DaemonIncarnationRegistrationReply,
+};
 mod network_helper_v2;
 pub use network_helper_v2::{
     DaemonAdmissionProofDto, DnsStrategyV2, NETWORK_HELPER_VERSION_V2, NetworkHelperMethodV2,

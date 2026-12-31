@@ -14,13 +14,14 @@ pub async fn serve_daemon(
 ) -> Result<(), DaemonError> {
     prepare_runtime(&options.runtime_dir)?;
     let lock = InstanceLock::acquire(&options.runtime_dir)?;
-    let incarnation =
+    let incarnation = Arc::new(
         roxiproxy_core::providers::models::DaemonIncarnationHandle::publish_for_current_process(
             &options.runtime_dir,
             lock.lock_identity()?,
             None,
         )
-        .map_err(|_| DaemonError::UnsafeRuntime)?;
+        .map_err(|_| DaemonError::UnsafeRuntime)?,
+    );
     let socket = BoundSocket::bind(&options.runtime_dir.join("core.sock")).await?;
     let paths = roxiproxy_core::paths::AppPaths::discover()?;
     let supervisor = Supervisor::new(
@@ -35,7 +36,35 @@ pub async fn serve_daemon(
     ));
     let mut monitoring = JoinSet::new();
     let helper_socket = std::path::PathBuf::from(crate::actions::HELPER_SOCKET);
-    monitoring.spawn(crate::actions::monitor_network_helper(helper_socket));
+    monitoring.spawn(crate::actions::monitor_network_helper(
+        helper_socket.clone(),
+    ));
+    // Opt-in authenticated ephemeral handoff to `--service-v2`.
+    // Default daemon startup never sends secrets unless explicitly configured.
+    if let Some(handoff_socket) = std::env::var_os("ROXIPROXY_HELPER_V2_HANDOFF_SOCKET")
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.is_absolute())
+    {
+        let client = crate::adapters::NetworkHelperV2Client::new(
+            crate::dto::HelperV2ClientConfig {
+                service_socket: helper_socket,
+                handoff_socket,
+                expected_uid: 0,
+                expected_pid: None,
+                deadline: Duration::from_secs(2),
+            },
+            incarnation.clone(),
+        );
+        monitoring.spawn(async move {
+            match client.register_incarnation().await {
+                Ok(()) => tracing::info!("registered daemon incarnation with opt-in helper v2"),
+                Err(error) => tracing::warn!(
+                    error = %error,
+                    "opt-in helper v2 incarnation registration failed; mutations remain disabled"
+                ),
+            }
+        });
+    }
     let monitor_control = control.clone();
     monitoring.spawn(async move {
         let mut timer = tokio::time::interval(Duration::from_millis(250));

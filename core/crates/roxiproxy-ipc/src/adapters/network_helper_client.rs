@@ -161,3 +161,27 @@ pub async fn network_helper_status_v2_for_peer(
         _ => Err(IpcError::UnexpectedResponse),
     }
 }
+
+/// Send the authenticated ephemeral daemon incarnation secret in-memory over the
+/// dedicated `--service-v2` handoff socket after verifying kernel peer UID/PID.
+pub async fn network_helper_register_incarnation_for_peer(
+    handoff_socket_path: &Path,
+    expected_uid: u32,
+    expected_pid: Option<u32>,
+    registration: &crate::dto::DaemonIncarnationRegistration,
+    deadline: Duration,
+) -> Result<crate::dto::DaemonIncarnationRegistrationReply, IpcError> {
+    if registration.schema_version != crate::dto::DAEMON_HANDOFF_SCHEMA_VERSION {
+        return Err(IpcError::UnexpectedResponse);
+    }
+    timeout(deadline, async {
+        let mut stream =
+            connect_verified_helper_peer(handoff_socket_path, expected_uid, expected_pid).await?;
+        write_frame(&mut stream, registration, deadline).await?;
+        let reply: crate::dto::DaemonIncarnationRegistrationReply =
+            read_frame(&mut stream, deadline).await?;
+        Ok(reply)
+    })
+    .await
+    .map_err(|_| IpcError::Timeout)?
+}
