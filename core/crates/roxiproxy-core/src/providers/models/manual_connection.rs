@@ -166,7 +166,8 @@ fn build_openssh(
     {
         return Err(ProviderError::InvalidField("ssh_username"));
     }
-    validate_ed25519_public_key(host_key, "ssh_host_key")?;
+    let normalized_host_key = crate::providers::models::normalize_ssh_host_key(host_key);
+    crate::providers::models::validate_ssh_host_key(&normalized_host_key, "ssh_host_key")?;
 
     let auth_json = match authentication {
         ManualSshAuthInput::PrivateKey { path } => {
@@ -193,7 +194,7 @@ fn build_openssh(
 
     let credential = encode_secret_json(json!({
         "username": username,
-        "host_key": host_key,
+        "host_key": normalized_host_key,
         "authentication": auth_json,
     }))?;
 

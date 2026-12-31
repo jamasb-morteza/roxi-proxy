@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as Controls
+import QtQuick.Dialogs as Dialogs
 import qs.Commons as Commons
 import qs.Ui as Ui
 import "../dto/ManualConnection.js" as DTO
@@ -34,6 +35,8 @@ ColumnLayout {
     property string sshPrivateKeyPathText: ""
     property string sshAgentSocketText: ""
     property string sshAgentIdentityText: ""
+    property bool sshAdvancedOpen: false
+    property bool sshPubKeyAutoHint: false
     property string transport: "tcp"
     property string wsPathText: "/"
     property string wsHostText: ""
@@ -185,6 +188,8 @@ ColumnLayout {
         case "INVALID_PORT": return strings.t("manualConnection.invalidPort")
         case "INVALID_CREDENTIALS": return strings.t("manualConnection.invalidCredentials")
         case "INVALID_SSH": return strings.t("manualConnection.invalidSsh")
+        case "SSH_DISCOVER_FAILED":
+        case "PROXY_CONNECT_FAILED": return strings.t("manualConnection.sshDiscoverFailed")
         case "INVALID_GRPC_SERVICE": return strings.t("manualConnection.invalidGrpc")
         case "INVALID_REALITY": return strings.t("manualConnection.invalidReality")
         case "INVALID_VLESS_ENCRYPTION": return strings.t("manualConnection.invalidVlessEncryption")
@@ -295,7 +300,13 @@ ColumnLayout {
                 maximumLength: 253
                 text: root.hostText
                 onTextChanged: {
-                    if (root.hostText !== text) root.hostText = text
+                    if (root.hostText !== text) {
+                        root.hostText = text
+                        if (!root.resettingInput && root.bridge.discoveredHostKey) {
+                            root.sshHostKeyText = ""
+                            root.bridge.discoveredHostKey = null
+                        }
+                    }
                     root.invalidateForm()
                 }
             }
@@ -308,7 +319,13 @@ ColumnLayout {
                 maximumLength: 5
                 text: root.portText
                 onTextChanged: {
-                    if (root.portText !== text) root.portText = text
+                    if (root.portText !== text) {
+                        root.portText = text
+                        if (!root.resettingInput && root.bridge.discoveredHostKey) {
+                            root.sshHostKeyText = ""
+                            root.bridge.discoveredHostKey = null
+                        }
+                    }
                     root.invalidateForm()
                 }
             }
@@ -414,7 +431,7 @@ ColumnLayout {
             }
         }
 
-        // OpenSSH fields
+        // OpenSSH fields (non-technical-first: server key is discovered automatically)
         Ui.TextField {
             Layout.fillWidth: true
             visible: root.isSsh
@@ -428,19 +445,6 @@ ColumnLayout {
                 root.invalidateForm()
             }
         }
-        Ui.TextField {
-            Layout.fillWidth: true
-            visible: root.isSsh
-            foreground: root.ink
-            placeholderText: strings.t("manualConnection.sshHostKeyPlaceholder")
-            readOnly: root.bridge.busy
-            maximumLength: 160
-            text: root.sshHostKeyText
-            onTextChanged: {
-                if (root.sshHostKeyText !== text) root.sshHostKeyText = text
-                root.invalidateForm()
-            }
-        }
         Ui.Dropdown {
             Layout.fillWidth: true
             visible: root.isSsh
@@ -449,28 +453,61 @@ ColumnLayout {
             enabled: !root.bridge.busy
             options: [
                 { value: "private_key", label: strings.t("manualConnection.sshPrivateKey") },
-                { value: "agent", label: strings.t("manualConnection.sshAgent") },
-                { value: "password", label: strings.t("manualConnection.sshPassword") }
+                { value: "password", label: strings.t("manualConnection.sshPassword") },
+                { value: "agent", label: strings.t("manualConnection.sshAgent") }
             ]
             onChanged: function(selected) {
                 if (root.sshAuthMode !== selected) {
                     root.sshAuthMode = selected
+                    root.sshPubKeyAutoHint = false
                     root.invalidateForm()
                 }
             }
         }
-        Ui.TextField {
+        RowLayout {
             Layout.fillWidth: true
             visible: root.isSsh && root.sshAuthMode === "private_key"
-            foreground: root.ink
-            placeholderText: strings.t("manualConnection.sshPrivateKeyPathPlaceholder")
-            readOnly: root.bridge.busy
-            maximumLength: 512
-            text: root.sshPrivateKeyPathText
-            onTextChanged: {
-                if (root.sshPrivateKeyPathText !== text) root.sshPrivateKeyPathText = text
-                root.invalidateForm()
+            spacing: 6
+            Ui.TextField {
+                Layout.fillWidth: true
+                foreground: root.ink
+                placeholderText: strings.t("manualConnection.sshPrivateKeyPathPlaceholder")
+                readOnly: root.bridge.busy
+                maximumLength: 512
+                text: root.sshPrivateKeyPathText
+                onTextChanged: {
+                    if (root.sshPrivateKeyPathText !== text) {
+                        root.sshPrivateKeyPathText = text
+                        root.sshPubKeyAutoHint = false
+                    }
+                    root.invalidateForm()
+                }
             }
+            Ui.Button {
+                Layout.fillWidth: false
+                foreground: root.ink
+                bordered: true
+                text: strings.t("manualConnection.sshBrowseKey")
+                enabled: !root.bridge.busy
+                onClicked: sshKeyPicker.open()
+            }
+        }
+        Text {
+            Layout.fillWidth: true
+            visible: root.isSsh && root.sshAuthMode === "private_key" && root.sshPubKeyAutoHint
+            textFormat: Text.PlainText
+            color: root.accent
+            wrapMode: Text.Wrap
+            text: strings.t("manualConnection.sshPubKeySwitched")
+        }
+        Text {
+            Layout.fillWidth: true
+            visible: root.isSsh && root.sshAuthMode === "private_key"
+            textFormat: Text.PlainText
+            color: root.ink
+            opacity: 0.7
+            wrapMode: Text.Wrap
+            text: strings.t("manualConnection.sshKeyHint")
         }
         Ui.TextField {
             Layout.fillWidth: true
@@ -508,6 +545,61 @@ ColumnLayout {
             onTextChanged: {
                 if (root.passwordText !== text) root.passwordText = text
                 root.invalidateForm()
+            }
+        }
+        Text {
+            Layout.fillWidth: true
+            visible: root.isSsh
+            textFormat: Text.PlainText
+            color: root.ink
+            opacity: 0.75
+            wrapMode: Text.Wrap
+            text: root.bridge.discoveredHostKey
+                ? (root.bridge.discoveredHostKey.already_known
+                    ? strings.t("manualConnection.sshHostKeyKnown")
+                        .arg(root.bridge.discoveredHostKey.algorithm)
+                        .arg(root.bridge.discoveredHostKey.fingerprint_sha256)
+                    : strings.t("manualConnection.sshHostKeyFound")
+                        .arg(root.bridge.discoveredHostKey.algorithm)
+                        .arg(root.bridge.discoveredHostKey.fingerprint_sha256))
+                : strings.t("manualConnection.sshHostKeyAutoHint")
+        }
+        Ui.Button {
+            Layout.fillWidth: true
+            visible: root.isSsh
+            foreground: root.ink
+            bordered: true
+            text: root.sshAdvancedOpen
+                ? strings.t("manualConnection.sshHideAdvanced")
+                : strings.t("manualConnection.sshShowAdvanced")
+            enabled: !root.bridge.busy
+            onClicked: root.sshAdvancedOpen = !root.sshAdvancedOpen
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: root.isSsh && root.sshAdvancedOpen
+            spacing: 6
+            Ui.TextField {
+                Layout.fillWidth: true
+                foreground: root.ink
+                placeholderText: strings.t("manualConnection.sshHostKeyPlaceholder")
+                readOnly: root.bridge.busy
+                maximumLength: 2048
+                text: root.sshHostKeyText
+                onTextChanged: {
+                    if (root.sshHostKeyText !== text) root.sshHostKeyText = text
+                    root.invalidateForm()
+                }
+            }
+            Ui.Button {
+                Layout.fillWidth: true
+                foreground: root.accent
+                bordered: true
+                text: root.bridge.busy && root.bridge.notice === "discovering_host_key"
+                    ? strings.t("manualConnection.working")
+                    : strings.t("manualConnection.sshDiscoverButton")
+                enabled: root.bridge.allowed && !root.bridge.busy && !root.bridge.reviewBlocked
+                onClicked: root.bridge.discoverHostKey(root.hostText, root.portText, null)
             }
         }
 
@@ -804,9 +896,33 @@ ColumnLayout {
         }
     }
 
+    Dialogs.FileDialog {
+        id: sshKeyPicker
+        title: strings.t("manualConnection.sshBrowseKeyTitle")
+        fileMode: Dialogs.FileDialog.OpenFile
+        currentFolder: root.bridge.home ? ("file://" + root.bridge.home.replace(/\/$/, "") + "/.ssh") : ""
+        onAccepted: {
+            let picked = decodeURIComponent(String(selectedFile || "").replace(/^file:\/\//, ""))
+            if (!picked) return
+            if (picked.endsWith(".pub")) {
+                picked = picked.slice(0, -4)
+                root.sshPubKeyAutoHint = true
+            } else {
+                root.sshPubKeyAutoHint = false
+            }
+            root.sshPrivateKeyPathText = picked
+            root.invalidateForm()
+        }
+    }
+
     Connections {
         target: root.bridge
         function onClearSecrets() { root.clearSensitiveFields() }
+        function onHostKeyDiscovered(discovery) {
+            if (discovery && discovery.host_key) {
+                root.sshHostKeyText = discovery.host_key
+            }
+        }
     }
 
     Connections {

@@ -1,6 +1,6 @@
 use crate::engines::errors::SupervisorError;
 use base64::{Engine, engine::general_purpose::STANDARD};
-use roxiproxy_core::providers::models::Credential;
+use roxiproxy_core::providers::models::{Credential, SshHostKeyAlgorithm, validate_ssh_host_key};
 use serde::Deserialize;
 use std::path::PathBuf;
 use zeroize::Zeroize;
@@ -58,9 +58,13 @@ impl SshCredential {
         {
             return Err(SupervisorError::Invalid);
         }
-        public_key(&value.host_key)?;
+        validate_ssh_host_key(&value.host_key, "ssh_host_key")
+            .map_err(|_| SupervisorError::Invalid)?;
         value.validate_auth()?;
         Ok(value)
+    }
+    pub fn host_key_algorithm(&self) -> Result<SshHostKeyAlgorithm, SupervisorError> {
+        validate_ssh_host_key(&self.host_key, "ssh_host_key").map_err(|_| SupervisorError::Invalid)
     }
     pub fn validate_auth(&self) -> Result<(), SupervisorError> {
         match &self.authentication {

@@ -24,6 +24,22 @@ fn ed25519_key(seed: u8) -> String {
     format!("ssh-ed25519 {}", STANDARD.encode(raw))
 }
 
+fn rsa_key_3072(seed: u8) -> String {
+    let mut raw = Vec::new();
+    let name = b"ssh-rsa";
+    let exp = [0x01u8, 0x00, 0x01];
+    raw.extend_from_slice(&(name.len() as u32).to_be_bytes());
+    raw.extend_from_slice(name);
+    raw.extend_from_slice(&(exp.len() as u32).to_be_bytes());
+    raw.extend_from_slice(&exp);
+    let mut modulus = vec![0x80u8];
+    modulus.resize(384, seed);
+    raw.extend_from_slice(&((modulus.len() + 1) as u32).to_be_bytes());
+    raw.push(0);
+    raw.extend_from_slice(&modulus);
+    format!("ssh-rsa {}", STANDARD.encode(raw))
+}
+
 fn mlkem_encryption() -> String {
     format!(
         "mlkem768x25519plus.native.1rtt.{}",
@@ -145,6 +161,31 @@ fn manual_connection_supports_all_baseline_providers_and_encrypts_credentials() 
             true,
             false,
             Some("secret-ssh-password!"),
+        ),
+        (
+            "openssh-rsa-keyscan-line",
+            json!({
+                "schema_version": 1,
+                "label": "Ubuntu RSA SSH",
+                "engine": "openssh",
+                "protocol": "ssh",
+                "host": "rsa.example.test",
+                "port": 9011,
+                "transport": { "kind": "tcp" },
+                "security": { "kind": "none" },
+                "auth": {
+                    "kind": "ssh",
+                    "username": "root",
+                    "host_key": format!("[155.117.6.22]:9011 {} root@id-789130", rsa_key_3072(0x7a)),
+                    "authentication": {
+                        "kind": "password",
+                        "password": "secret-rsa-ssh-password!"
+                    }
+                }
+            }),
+            true,
+            false,
+            Some("secret-rsa-ssh-password!"),
         ),
         (
             "singbox-vless-reality",
@@ -313,6 +354,7 @@ fn manual_connection_supports_all_baseline_providers_and_encrypts_credentials() 
     for secret in [
         "secret-https-password",
         "secret-ssh-password!",
+        "secret-rsa-ssh-password!",
         "trojan-secret-value",
         "ss-secret-password",
         UUID,

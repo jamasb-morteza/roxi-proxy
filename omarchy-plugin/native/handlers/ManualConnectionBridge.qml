@@ -13,14 +13,17 @@ Scope {
     property string operation: ""
     property string payload: ""
     property string reviewedPayload: ""
+    property var pendingFormAfterDiscover: null
     property var expectedPreview: null
     property var preview: null
     property var receipt: null
+    property var discoveredHostKey: null
     property string error: ""
     property string notice: ""
     property bool reviewBlocked: false
     readonly property bool canCreate: allowed && !busy && !reviewBlocked && !!preview && reviewedPayload.length > 0
     signal completed()
+    signal hostKeyDiscovered(var discovery)
     signal clearSecrets()
 
     onAllowedChanged: if (!allowed) {
@@ -37,9 +40,11 @@ Scope {
         }
         payload = ""
         reviewedPayload = ""
+        pendingFormAfterDiscover = null
         expectedPreview = null
         preview = null
         receipt = null
+        discoveredHostKey = null
         if (!reviewBlocked) notice = ""
         error = ""
         clearSecrets()
@@ -55,9 +60,39 @@ Scope {
         }
     }
 
+    function discoverHostKey(host, port, followUpForm) {
+        if (!allowed || busy || reviewBlocked) return false
+        const argv = Action.discoverHostKeyCommand(home, host, port)
+        if (!argv.length) {
+            error = "INVALID_HOST"
+            return false
+        }
+        pendingFormAfterDiscover = followUpForm || null
+        operation = "discover_ssh_host_key"
+        payload = ""
+        expectedPreview = null
+        error = ""
+        notice = "discovering_host_key"
+        pending = true
+        worker.command = argv
+        worker.stdinEnabled = false
+        startDeadline.start()
+        deadline.start()
+        worker.running = true
+        return true
+    }
+
     function previewConnection(form) {
         if (!allowed || busy || reviewBlocked) return false
         invalidate()
+        // For non-technical users: auto-discover SSH server key if left blank.
+        if (form && form.engine === "openssh" && !DTO.normalizeSshHostKey(form.sshHostKey)) {
+            if (!String(form.host ?? "").trim()) {
+                error = "INVALID_HOST"
+                return false
+            }
+            return discoverHostKey(form.host, form.port, form)
+        }
         const built = DTO.buildPayload(form)
         if (built.error) {
             error = built.error
@@ -99,6 +134,30 @@ Scope {
         startDeadline.stop()
         deadline.stop()
         pending = false
+        if (operation === "discover_ssh_host_key") {
+            const followUp = pendingFormAfterDiscover
+            pendingFormAfterDiscover = null
+            if (allowed && !result.error) {
+                discoveredHostKey = result.data
+                error = ""
+                notice = ""
+                hostKeyDiscovered(result.data)
+                if (followUp) {
+                    const updated = Object.assign({}, followUp, { sshHostKey: result.data.host_key })
+                    const built = DTO.buildPayload(updated)
+                    if (!built.error) {
+                        launch("preview", built.payload, null)
+                        return
+                    }
+                    error = built.error
+                }
+            } else {
+                error = allowed ? (result.error || "SSH_DISCOVER_FAILED") : ""
+                notice = ""
+            }
+            completed()
+            return
+        }
         if (operation === "preview") {
             preview = allowed && !result.error ? result.data : null
             reviewedPayload = preview ? payload : ""
@@ -109,6 +168,7 @@ Scope {
             if (receipt) {
                 preview = null
                 reviewedPayload = ""
+                discoveredHostKey = null
                 clearSecrets()
             }
             if (result.uncertain) reviewBlocked = true
@@ -131,6 +191,7 @@ Scope {
         preview = null
         reviewedPayload = ""
         receipt = null
+        discoveredHostKey = null
         clearSecrets()
         return true
     }
@@ -158,14 +219,16 @@ Scope {
         stdout: StdioCollector { id: output }
         onStarted: {
             startDeadline.stop()
-            if (root.pending) {
+            if (root.pending && root.operation !== "discover_ssh_host_key") {
                 write(root.payload)
                 stdinEnabled = false
             }
         }
         onExited: function(code, status) {
             if (!root.pending) return
-            if (root.operation === "preview") {
+            if (root.operation === "discover_ssh_host_key") {
+                root.finish(DTO.decodeHostKeyDiscovery(output.text, code, status))
+            } else if (root.operation === "preview") {
                 root.finish(DTO.decodePreview(output.text, code, status))
             } else {
                 const decoded = DTO.decodeReceipt(output.text, code, status, root.expectedPreview)

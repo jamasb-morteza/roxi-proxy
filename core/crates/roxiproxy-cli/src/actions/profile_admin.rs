@@ -151,6 +151,16 @@ pub fn run(
             let raw = read_manual_connection()?;
             ProfileAdminResponse::ManualPreview(Box::new(preview_manual_connection(data, &raw)?))
         }
+        SshDiscoverHostKey { host, port } => {
+            let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+            ProfileAdminResponse::SshHostKey(
+                roxiproxy_core::providers::actions::discover_ssh_host_key(
+                    home.as_deref(),
+                    &host,
+                    port,
+                )?,
+            )
+        }
         CreateManual {
             review_token,
             consent,

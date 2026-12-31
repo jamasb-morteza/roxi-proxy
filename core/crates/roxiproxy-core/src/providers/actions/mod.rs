@@ -62,6 +62,10 @@ mod manual_connection;
 #[cfg(target_os = "linux")]
 pub use manual_connection::{create_manual_connection, preview_manual_connection};
 #[cfg(target_os = "linux")]
+mod discover_ssh_host_key;
+#[cfg(target_os = "linux")]
+pub use discover_ssh_host_key::discover_ssh_host_key;
+#[cfg(target_os = "linux")]
 mod legacy_migration;
 #[cfg(target_os = "linux")]
 pub use legacy_migration::{apply_legacy_migration, default_legacy_dir, preview_legacy_migration};

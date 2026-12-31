@@ -8,6 +8,10 @@ mod native_probe;
 pub use native_probe::NativeProbeReport;
 mod profile_metadata;
 pub use profile_metadata::ProfileMetadata;
+#[cfg(target_os = "linux")]
+mod ssh_host_key;
+#[cfg(target_os = "linux")]
+pub use ssh_host_key::SshHostKeyDiscovery;
 mod manual_connection;
 pub use manual_connection::{
     MAX_MANUAL_CONNECTION_BYTES, ManualAuthInput, ManualConnectionInput, ManualConnectionPreview,

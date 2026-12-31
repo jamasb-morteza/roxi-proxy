@@ -2,7 +2,8 @@
 
 Status: migration baseline and RP-01.01–07 Linux development foundation completed (workspace, config, CLI, IPC, daemon, discovery/health, event streaming and subscription cancellation); RP-02.01–03 development release verification, initial atomic installation and bootstrap backend completed; service lifecycle, production release and remaining Core features pending.
 Canonical feature inventory: docs/FEATURES.md. Product goal: application-oriented network management, provider/platform independent.
-Primary goal: a user adds the Omarchy plugin with one command, then can install missing Core with one click, without developer runtimes or terminal commands for basic operation.
+- Primary goal: a user adds the Omarchy plugin with one command, then can install missing Core with one click, without developer runtimes or terminal commands for basic operation.
+- **Non-technical user first (UX invariant):** Always design every workflow, form, label, error message, and setup flow for a non-technical user. Never force users to run terminal commands (`ssh-keyscan`, `cat /etc/ssh/...`, `chmod`), copy raw cryptographic strings, or know internal jargon (e.g., `.pub` vs private key, `pinned host key`, `canonical`) for common tasks. Prefer native file pickers, plain-language Persian/English labels, automatic safe discovery/normalization with clear one-click confirmation, and sensible defaults — without relaxing any security invariant (strict host-key pinning, no silent MITM/TOFU, encrypted vault, fail-closed routing).
 
 ## Architecture and invariants
 - Independent Rust Core: Tokio, Serde, Clap, tracing; versioned local IPC (Unix socket on Linux, future Windows named pipe). QML is a client, not the owner of routing rules.

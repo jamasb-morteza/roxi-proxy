@@ -543,4 +543,45 @@ fn ssh_password_launch_uses_askpass_keeps_host_pin_and_wipes_secret_on_verified(
     launch.endpoint_verified(&root).unwrap();
     assert!(!secret_path.exists());
     assert!(!askpass_path.exists());
+
+    // Modern 3072-bit ssh-rsa host key uses rsa-sha2-512,rsa-sha2-256 (never SHA-1).
+    let mut rsa_raw = Vec::new();
+    let name = b"ssh-rsa";
+    let exp = [0x01u8, 0x00, 0x01];
+    rsa_raw.extend_from_slice(&(name.len() as u32).to_be_bytes());
+    rsa_raw.extend_from_slice(name);
+    rsa_raw.extend_from_slice(&(exp.len() as u32).to_be_bytes());
+    rsa_raw.extend_from_slice(&exp);
+    let mut modulus = vec![0x80u8];
+    modulus.resize(384, 0x66);
+    rsa_raw.extend_from_slice(&((modulus.len() + 1) as u32).to_be_bytes());
+    rsa_raw.push(0);
+    rsa_raw.extend_from_slice(&modulus);
+    let rsa_host_key = format!("ssh-rsa {}", STANDARD.encode(rsa_raw));
+    let rsa_dir = tempfile::tempdir().unwrap();
+    let rsa_root = rsa_dir.path().canonicalize().unwrap();
+    fs::set_permissions(&rsa_root, fs::Permissions::from_mode(0o700)).unwrap();
+    let rsa_launch = SshLaunch::new(
+        &profile(9011),
+        &credential(
+            "root",
+            &rsa_host_key,
+            serde_json::json!({ "kind": "password", "password": secret }),
+        ),
+        0,
+    )
+    .unwrap();
+    let rsa_args: Vec<_> = rsa_launch
+        .args(endpoint, &rsa_root)
+        .unwrap()
+        .into_iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        rsa_args
+            .iter()
+            .any(|a| a == "-oHostKeyAlgorithms=rsa-sha2-512,rsa-sha2-256"),
+        "expected rsa-sha2 host key algorithms, got {rsa_args:?}"
+    );
+    assert!(rsa_args.iter().all(|a| a != "-oHostKeyAlgorithms=ssh-rsa"));
 }

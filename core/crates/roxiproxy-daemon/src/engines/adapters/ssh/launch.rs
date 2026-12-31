@@ -88,11 +88,18 @@ impl LaunchSpec for SshLaunch {
             .map(Into::into)
             .collect();
         args.push(format!("-oUserKnownHostsFile={}", known.display()).into());
+        let host_key_alg = self.credential.host_key_algorithm()?;
+        args.push(
+            format!(
+                "-oHostKeyAlgorithms={}",
+                host_key_alg.openssh_algorithms_option()
+            )
+            .into(),
+        );
         for option in [
             "StrictHostKeyChecking=yes",
             "GlobalKnownHostsFile=/dev/null",
             "HostKeyAlias=roxiproxy-pinned",
-            "HostKeyAlgorithms=ssh-ed25519",
             "CheckHostIP=no",
             "UpdateHostKeys=no",
             "VerifyHostKeyDNS=no",

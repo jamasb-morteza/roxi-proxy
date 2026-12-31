@@ -43,6 +43,19 @@ function utf8Length(value) {
     try { return encodeURIComponent(value).replace(/%[0-9A-F]{2}/gi, "x").length } catch (_) { return -1 }
 }
 
+function normalizeSshHostKey(raw) {
+    const trimmed = String(raw ?? "").trim()
+    if (!trimmed || trimmed.startsWith("#")) return ""
+    const parts = trimmed.split(/\s+/)
+    if (parts.length >= 2 && (parts[0] === "ssh-ed25519" || parts[0] === "ssh-rsa")) {
+        return parts[0] + " " + parts[1]
+    }
+    if (parts.length >= 3 && (parts[1] === "ssh-ed25519" || parts[1] === "ssh-rsa")) {
+        return parts[1] + " " + parts[2]
+    }
+    return trimmed
+}
+
 function code(value) { return typeof value === "string" && /^[A-Z_]{1,64}$/.test(value) }
 function text(value, max) { return typeof value === "string" && value.length > 0 && value.length <= max && !/[\x00-\x1f\x7f-\x9f]/.test(value) }
 
@@ -117,7 +130,7 @@ function buildPayload(form) {
         }
     } else if (engine === "openssh") {
         const username = String(form.sshUsername ?? "").trim()
-        const hostKey = String(form.sshHostKey ?? "").trim()
+        const hostKey = normalizeSshHostKey(form.sshHostKey)
         const sshMode = String(form.sshAuthMode ?? "private_key")
         if (!username || !hostKey) return { payload: "", error: "INVALID_SSH" }
         let authentication
@@ -250,4 +263,18 @@ function decodeReceipt(raw, exitCode, exitStatus, preview) {
         return { error: "INVALID_RESPONSE" }
     }
     return { data: r, error: "" }
+}
+
+function decodeHostKeyDiscovery(raw, exitCode, exitStatus) {
+    const result = envelope(raw, exitCode, exitStatus)
+    if (result.error) return result
+    const d = result.data
+    if (!d || d.schema_version !== 1 || d.read_only !== true ||
+        (d.algorithm !== "ssh-ed25519" && d.algorithm !== "ssh-rsa") ||
+        typeof d.host_key !== "string" || !d.host_key.startsWith(d.algorithm + " ") ||
+        typeof d.fingerprint_sha256 !== "string" || !d.fingerprint_sha256.startsWith("SHA256:") ||
+        typeof d.already_known !== "boolean") {
+        return { error: "INVALID_RESPONSE" }
+    }
+    return { data: d, error: "" }
 }

@@ -322,6 +322,13 @@ pub enum ProfileAdminCommand {
     },
     /// Validate a bounded manual connection JSON payload from stdin without writing.
     PreviewManual,
+    /// Read-only SSH host-key discovery (ed25519 preferred, modern rsa 2048-4096 fallback).
+    SshDiscoverHostKey {
+        #[arg(long)]
+        host: String,
+        #[arg(long)]
+        port: u16,
+    },
     /// Save a reviewed manual connection from stdin with encrypted credentials.
     CreateManual {
         #[arg(long)]

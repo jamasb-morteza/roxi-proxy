@@ -12,6 +12,13 @@ pub use vless_encryption::validate_vless_encryption;
 mod manual_connection;
 #[cfg(target_os = "linux")]
 pub use manual_connection::ManualConnection;
+#[cfg(target_os = "linux")]
+mod ssh_host_key;
+#[cfg(target_os = "linux")]
+pub use ssh_host_key::{
+    SshHostKeyAlgorithm, normalize_ssh_host_key, ssh_host_key_fingerprint_sha256,
+    validate_ssh_host_key,
+};
 mod destination;
 pub use destination::Destination;
 mod profile_group;
