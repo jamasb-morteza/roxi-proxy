@@ -55,6 +55,11 @@ pub enum Method {
         revision: u64,
         consent: bool,
     },
+    StartProfileEndpoint {
+        profile_id: String,
+        revision: u64,
+        consent: bool,
+    },
     StopInstance {
         instance_id: String,
     },

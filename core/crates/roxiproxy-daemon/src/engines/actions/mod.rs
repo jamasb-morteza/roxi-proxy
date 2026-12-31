@@ -5,6 +5,8 @@ mod start_saved_ssh;
 pub use start_saved_ssh::start_saved_ssh;
 mod probe_saved_profile;
 pub(crate) use probe_saved_profile::probe_saved_profile;
+mod start_profile_endpoint;
+pub(crate) use start_profile_endpoint::start_profile_endpoint;
 mod start_saved_external;
 pub use start_saved_external::start_saved_external;
 mod validate_external_config;

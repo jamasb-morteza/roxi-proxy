@@ -139,6 +139,18 @@ pub enum Command {
         #[arg(long)]
         consent: bool,
     },
+    /// Manage persistent owner-only local SOCKS5 endpoints for saved profiles (IPC v9).
+    #[cfg(target_os = "linux")]
+    Endpoint {
+        #[command(subcommand)]
+        command: EndpointCommand,
+    },
+    /// Manage the user GSettings desktop SOCKS5 proxy backed by Rust Core (no root needed).
+    #[cfg(target_os = "linux")]
+    DesktopProxy {
+        #[command(subcommand)]
+        command: DesktopProxyCommand,
+    },
     /// Request termination of an owned instance; poll list to confirm exit.
     #[cfg(target_os = "linux")]
     StopInstance {
@@ -195,6 +207,39 @@ pub enum ConfigCommand {
 }
 
 #[cfg(target_os = "linux")]
+#[cfg(target_os = "linux")]
+#[derive(Debug, Subcommand)]
+pub enum EndpointCommand {
+    /// Start or reuse a persistent loopback SOCKS5 endpoint for a saved Core profile.
+    Start {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        consent: bool,
+    },
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Subcommand)]
+pub enum DesktopProxyCommand {
+    /// Read-only status of the Rust Core-managed desktop SOCKS5 proxy.
+    Status,
+    /// Enable the desktop SOCKS5 proxy using a saved Core profile.
+    On {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        consent: bool,
+    },
+    /// Restore previous desktop proxy settings and stop the owned Core endpoint.
+    Off {
+        #[arg(long)]
+        consent: bool,
+    },
+}
+
 #[derive(Debug, Subcommand)]
 pub enum NativeDiagnosticCommand {
     MonitorStatus,

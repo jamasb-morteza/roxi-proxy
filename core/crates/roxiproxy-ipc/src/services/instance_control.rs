@@ -89,6 +89,22 @@ pub trait InstanceControl: Send + Sync {
     > {
         Box::pin(async { Err(RemoteErrorCode::InvalidRequest) })
     }
+    fn profile_endpoint_supported(&self) -> bool {
+        false
+    }
+    fn start_profile_endpoint<'a>(
+        &'a self,
+        _profile_id: &'a str,
+        _revision: u64,
+    ) -> Pin<
+        Box<
+            dyn Future<Output = Result<crate::dto::ProfileEndpointInfo, RemoteErrorCode>>
+                + Send
+                + 'a,
+        >,
+    > {
+        Box::pin(async { Err(RemoteErrorCode::InvalidRequest) })
+    }
     fn profile_inventory_supported(&self) -> bool {
         false
     }

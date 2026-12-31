@@ -75,31 +75,41 @@ BarWidget {
   property bool deviceAuto: false
   property string deviceMode: "desktop"
   property var desktopProxy: ({known:false,available:false,managed:false,active:false,conflict:false,profile:"",error:""})
+  property var coreDesktopProxy: ({known:false,available:false,managed:false,active:false,conflict:false,profile_id:"",instance_id:"",port:null,backend:"rust_core",error:""})
+  readonly property var effectiveDesktopProxy: coreDesktopProxy.managed ? ({
+    known: coreDesktopProxy.known,
+    available: coreDesktopProxy.available,
+    managed: true,
+    active: coreDesktopProxy.active,
+    conflict: coreDesktopProxy.conflict,
+    profile: coreDesktopProxy.profile_id,
+    error: coreDesktopProxy.error
+  }) : desktopProxy
   readonly property bool tunInUse: !!tunStatus.serviceActive || !!tunStatus.interfaceUp
-  readonly property bool deviceModeLocked: deviceBusy || tunInUse || desktopProxy.managed
+  readonly property bool deviceModeLocked: deviceBusy || tunInUse || effectiveDesktopProxy.managed
   readonly property var deviceStatus: deviceMode==="tun" ? tunStatus : ({
-    known:desktopProxy.known, installed:desktopProxy.available, active:desktopProxy.active,
-    serviceActive:desktopProxy.managed, interfaceUp:desktopProxy.active,
-    serviceState:desktopProxy.managed&&!desktopProxy.active?"failed":"inactive",
+    known:effectiveDesktopProxy.known, installed:effectiveDesktopProxy.available, active:effectiveDesktopProxy.active,
+    serviceActive:effectiveDesktopProxy.managed, interfaceUp:effectiveDesktopProxy.active,
+    serviceState:effectiveDesktopProxy.managed&&!effectiveDesktopProxy.active?"failed":"inactive",
     updateRequired:false
   })
   function syncDeviceMode() {
     if (tunInUse) deviceMode="tun"
-    else if (desktopProxy.managed) deviceMode="desktop"
+    else if (effectiveDesktopProxy.managed) deviceMode="desktop"
   }
   property string deviceGroup: ""
   property double deviceClock: Date.now()/1000
-  readonly property var deviceCandidates: profiles.filter(p => !deviceGroup || p.group === deviceGroup)
+  readonly property var deviceCandidates: (deviceMode === "desktop" ? connectionListItems : profiles).filter(p => !deviceGroup || p.group === deviceGroup)
   readonly property var deviceBest: DevicePolicy.best(deviceCandidates,lastProbes,history,deviceClock)
   readonly property var deviceChoice: deviceAuto ? deviceBest : deviceCandidates.find(p => p.id === systemProxy.currentValue)
   readonly property var deviceSample: DevicePolicy.latest(deviceCandidates.find(p=>p.id===systemProxy.currentValue),lastProbes,history)
-  readonly property bool deviceBusy: worker.running || probeWorker.running || appProbeWorker.running || connectAfterSave
+  readonly property bool deviceBusy: worker.running || probeWorker.running || appProbeWorker.running || coreProbeProc.running || coreDesktopProxyProc.running || connectAfterSave
   readonly property string deviceHint: !tunLoaded ? "Refresh to load saved connections." :
       !deviceCandidates.length ? "Import a connection in the Connections tab first." :
       deviceAuto && !deviceBest ? "No successful probe in the last 5 minutes. Select a connection and run Probe." :
       !deviceChoice ? "Select a connection." :
-      deviceMode==="desktop" ? (!desktopProxy.known ? "Refresh desktop proxy status." : desktopProxy.conflict ? desktopProxy.error : tunInUse ? "Disconnect whole-device mode first." : "") :
-      desktopProxy.managed || desktopProxy.conflict ? "Disconnect desktop proxy first." :
+      deviceMode==="desktop" ? (!effectiveDesktopProxy.known ? "Refresh desktop proxy status." : effectiveDesktopProxy.conflict ? effectiveDesktopProxy.error : tunInUse ? "Disconnect whole-device mode first." : "") :
+      effectiveDesktopProxy.managed || effectiveDesktopProxy.conflict ? "Disconnect desktop proxy first." :
       bypassIran.checked && !tunStatus.rulesUpdated ? "Download Iran routing lists in Advanced first." :
       routingMode.value === "include" && !includeEditor.text.split("\n").some(line=>line.trim() && !line.trim().startsWith("#")) ? "Add at least one Include rule in Advanced." : ""
   Timer {
@@ -110,6 +120,7 @@ BarWidget {
   function probeDevice() {
     const candidate=systemProxy.currentIndex>=0 ? deviceCandidates.find(p=>p.id===systemProxy.currentValue) : null
     if (!candidate || deviceBusy) return
+    if (candidate.coreOnly) { root.probeCoreProfile(candidate); return }
     probeWorker.profileId=candidate.id
     probeWorker.command=[decodeURIComponent(Qt.resolvedUrl("proxyctl").toString().replace(/^file:\/\//,"")), "probe", candidate.id]
     probeWorker.running=true
@@ -128,11 +139,43 @@ BarWidget {
     {value: "false", label: "Standard compatibility"},
     {value: "true", label: "Electron compatibility"}
   ]
+  function coreDesktopProxyAction(action, item) {
+    if (coreDesktopProxyProc.running) return
+    const home = Quickshell.env("HOME") ?? ""
+    if (!home.startsWith("/")) return
+    const bin = home.replace(/\/$/, "") + "/.local/bin/roxiproxy"
+    coreDesktopProxyProc.action = action
+    if (action === "on" && item) {
+      coreDesktopProxyProc.command = [bin, "desktop-proxy", "on", item.id, "--revision", String(item.revision), "--consent", "--json"]
+    } else if (action === "off") {
+      coreDesktopProxyProc.command = [bin, "desktop-proxy", "off", "--consent", "--json"]
+    } else {
+      return
+    }
+    deviceError = ""
+    coreDesktopProxyProc.running = true
+  }
+  function refreshCoreDesktopProxyStatus() {
+    if (coreDesktopProxyPoll.running) return
+    const home = Quickshell.env("HOME") ?? ""
+    if (!home.startsWith("/")) return
+    coreDesktopProxyPoll.command = [home.replace(/\/$/, "") + "/.local/bin/roxiproxy", "desktop-proxy", "status", "--json"]
+    coreDesktopProxyPoll.running = true
+  }
   function saveDeviceConnection(connect) {
     if (deviceBusy || !deviceChoice || !tunLoaded || (connect && deviceHint)) return
     deviceError = ""
     if (deviceMode==="desktop") {
-      if (connect) invoke("desktop-on",[deviceChoice.id])
+      if (connect) {
+        if (deviceChoice.coreOnly) {
+          coreDesktopProxyAction("on", deviceChoice)
+        } else {
+          const coreMatch = coreProfiles.find(p => p.id === deviceChoice.id) ||
+            coreProfiles.find(p => String(p.label || "").trim().toLowerCase() === String(deviceChoice.label || "").trim().toLowerCase())
+          if (coreMatch) coreDesktopProxyAction("on", coreMatch)
+          else invoke("desktop-on",[deviceChoice.id])
+        }
+      }
       return
     }
     connectAfterSave = connect
@@ -627,6 +670,7 @@ BarWidget {
     refreshCoreProfiles()
     refreshCoreGroups()
     refreshCorePolicyStatus()
+    refreshCoreDesktopProxyStatus()
     if (root.activeTab === 3) {
       nativeEngines.refresh()
       if (coreStatusToggle.expanded) nativeCore.refresh()
@@ -975,7 +1019,46 @@ BarWidget {
     repeat: true
     running: root.opened && root.activeTab === 2
     triggeredOnStart: true
-    onTriggered: if (!tunPoll.running && !worker.running) tunPoll.running = true
+    onTriggered: {
+      if (!tunPoll.running && !worker.running) tunPoll.running = true
+      if (!coreDesktopProxyProc.running) root.refreshCoreDesktopProxyStatus()
+    }
+  }
+  Process {
+    id: coreDesktopProxyPoll
+    stdout: StdioCollector { id: coreDesktopProxyPollOut; waitForEnd: true }
+    onExited: function(code, status) {
+      try {
+        const parsed = JSON.parse(String(coreDesktopProxyPollOut.text || ""))
+        if (status === 0 && code === 0 && parsed?.ok === true && parsed?.data) {
+          root.coreDesktopProxy = parsed.data
+          root.syncDeviceMode()
+        }
+      } catch (_) {}
+    }
+  }
+  Process {
+    id: coreDesktopProxyProc
+    property string action: ""
+    stdout: StdioCollector { id: coreDesktopProxyProcOut; waitForEnd: true }
+    onExited: function(code, status) {
+      let parsed = null
+      try { parsed = JSON.parse(String(coreDesktopProxyProcOut.text || "")) } catch (_) {}
+      if (status === 0 && code === 0 && parsed?.ok === true && parsed?.data) {
+        root.coreDesktopProxy = parsed.data
+        root.syncDeviceMode()
+        root.status = action === "on"
+          ? "Desktop proxy enabled via Rust Core."
+          : "Desktop proxy disabled and restored."
+      } else {
+        const msg = parsed?.error?.message || "Desktop proxy operation failed in Rust Core."
+        root.deviceError = msg
+        root.status = msg
+      }
+      action = ""
+      root.refreshCoreDesktopProxyStatus()
+      if (!tunPoll.running && !worker.running) tunPoll.running = true
+    }
   }
   Process {
     id: tunPoll
@@ -2323,13 +2406,17 @@ BarWidget {
                 mode:root.deviceMode
                 busy:root.deviceBusy
                 operation:root.connectAfterSave || worker.running ? root.operation : ""
-                error:root.deviceError || (root.deviceMode==="desktop"?root.desktopProxy.error:"")
+                error:root.deviceError || (root.deviceMode==="desktop"?root.effectiveDesktopProxy.error:"")
                 canConnect:!root.deviceHint && root.deviceStatus.known===true
                 connectHint:root.deviceHint
                 onConnectRequested:root.saveDeviceConnection(true)
-                onDisconnectRequested:root.invoke(root.deviceMode==="tun"?"tun-off":"desktop-off", [])
+                onDisconnectRequested:{
+                  if (root.deviceMode === "tun") root.invoke("tun-off", [])
+                  else if (root.coreDesktopProxy.managed) root.coreDesktopProxyAction("off", null)
+                  else root.invoke("desktop-off", [])
+                }
                 onSetupRequested:root.invoke("tun-setup", [])
-                onRefreshRequested:{root.deviceError="";root.invoke("list", [])}
+                onRefreshRequested:{root.deviceError="";root.refreshCoreDesktopProxyStatus();root.refreshCoreProfiles();root.invoke("list", [])}
               }
             Rectangle {
               Layout.fillWidth:true
@@ -2355,7 +2442,7 @@ BarWidget {
                     Layout.fillWidth:true
                     label:"Group"
                     value:root.deviceGroup
-                    options:[{value:"",label:"All connections"}].concat(Object.keys(root.groups.profiles || {}).map(id=>({value:id,label:root.groups.profiles[id]})))
+                    options:[{value:"",label:"All connections"}].concat(Object.keys(root.deviceMode === "desktop" ? root.connectionListGroups : (root.groups.profiles || {})).map(id=>({value:id,label:(root.deviceMode === "desktop" ? root.connectionListGroups : root.groups.profiles)[id]})))
                     onChanged:function(selected){root.deviceGroup=selected}
                     enabled:!root.deviceBusy
                   }
@@ -2382,7 +2469,7 @@ BarWidget {
                       font.pixelSize:Style.font.caption
                       opacity:0.8
                     }
-                    Action {Layout.fillWidth:false;text:probeWorker.running?"Testing…":"Test connection";enabled:!root.deviceBusy&&systemProxy.currentIndex>=0;onClicked:root.probeDevice()}
+                    Action {Layout.fillWidth:false;text:(probeWorker.running||coreProbeProc.running)?"Testing…":"Test connection";enabled:!root.deviceBusy&&systemProxy.currentIndex>=0;onClicked:root.probeDevice()}
                   }
                   Label {Layout.fillWidth:true;visible:root.deviceAuto;text:"Auto uses successful probes from the last 5 minutes.";font.pixelSize:Style.font.caption;opacity:0.7}
                   Ui.PanelSeparator { Layout.fillWidth: true }

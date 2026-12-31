@@ -1,7 +1,7 @@
 use crate::{
     CONNECTION_PROTOCOL_VERSION, EVENT_PROTOCOL_VERSION, INSTANCE_PROTOCOL_VERSION,
-    MONITOR_PROTOCOL_VERSION, NATIVE_DIAGNOSTIC_PROTOCOL_VERSION, PROFILE_PROBE_PROTOCOL_VERSION,
-    PROFILE_PROTOCOL_VERSION,
+    MONITOR_PROTOCOL_VERSION, NATIVE_DIAGNOSTIC_PROTOCOL_VERSION,
+    PROFILE_ENDPOINT_PROTOCOL_VERSION, PROFILE_PROBE_PROTOCOL_VERSION, PROFILE_PROTOCOL_VERSION,
     actions::negotiate_version,
     adapters::{read_frame, verify_peer, write_frame},
     dto::{Capability, Method, RemoteErrorCode, Reply, Request, Response},
@@ -49,6 +49,14 @@ async fn serve(
                 max_version,
             } if request.id != 0 && request.version == 0 => {
                 if control
+                    .as_ref()
+                    .is_some_and(|c| c.profile_endpoint_supported())
+                    && min_version != 0
+                    && min_version <= PROFILE_ENDPOINT_PROTOCOL_VERSION
+                    && max_version >= PROFILE_ENDPOINT_PROTOCOL_VERSION
+                {
+                    Ok(PROFILE_ENDPOINT_PROTOCOL_VERSION)
+                } else if control
                     .as_ref()
                     .is_some_and(|c| c.profile_probe_supported())
                     && min_version != 0
@@ -120,7 +128,13 @@ async fn serve(
                 return Ok(None);
             }
         };
-        let capabilities = if version == PROFILE_PROBE_PROTOCOL_VERSION {
+        let capabilities = if version == PROFILE_ENDPOINT_PROTOCOL_VERSION {
+            vec![
+                Capability::Ping,
+                Capability::ProfileProbe,
+                Capability::ProfileEndpoint,
+            ]
+        } else if version == PROFILE_PROBE_PROTOCOL_VERSION {
             vec![Capability::Ping, Capability::ProfileProbe]
         } else if version == MONITOR_PROTOCOL_VERSION {
             vec![Capability::Ping, Capability::NativeMonitoring]
@@ -162,6 +176,40 @@ async fn serve(
             }
         } else if next.body == Method::Ping {
             Reply::Pong
+        } else if version == PROFILE_ENDPOINT_PROTOCOL_VERSION {
+            match &next.body {
+                Method::ProbeProfile {
+                    profile_id,
+                    revision,
+                    consent: true,
+                } if crate::dto::valid_instance_id(profile_id) && *revision > 0 => {
+                    return Ok(Some(PendingPostHandshake::Probe {
+                        id: next.id,
+                        profile_id: profile_id.clone(),
+                        revision: *revision,
+                    }));
+                }
+                Method::ProbeProfile { consent: false, .. } => Reply::Error {
+                    code: RemoteErrorCode::ConsentRequired,
+                },
+                Method::StartProfileEndpoint {
+                    profile_id,
+                    revision,
+                    consent: true,
+                } if crate::dto::valid_instance_id(profile_id) && *revision > 0 => {
+                    return Ok(Some(PendingPostHandshake::StartEndpoint {
+                        id: next.id,
+                        profile_id: profile_id.clone(),
+                        revision: *revision,
+                    }));
+                }
+                Method::StartProfileEndpoint { consent: false, .. } => Reply::Error {
+                    code: RemoteErrorCode::ConsentRequired,
+                },
+                _ => Reply::Error {
+                    code: RemoteErrorCode::InvalidRequest,
+                },
+            }
         } else if version == PROFILE_PROBE_PROTOCOL_VERSION {
             match &next.body {
                 Method::ProbeProfile {
@@ -361,6 +409,27 @@ async fn serve(
                 };
             write_frame(&mut stream, &Response { id, body }, deadline).await?;
         }
+        Some(PendingPostHandshake::StartEndpoint {
+            id,
+            profile_id,
+            revision,
+        }) => {
+            let control = control.expect("v9 requires profile endpoint controller");
+            let budget = Duration::from_secs(20);
+            let body = match timeout(
+                budget,
+                control.start_profile_endpoint(&profile_id, revision),
+            )
+            .await
+            {
+                Ok(Ok(endpoint)) => Reply::ProfileEndpoint { endpoint },
+                Ok(Err(code)) => Reply::Error { code },
+                Err(_) => Reply::Error {
+                    code: RemoteErrorCode::DiagnosticNotReady,
+                },
+            };
+            write_frame(&mut stream, &Response { id, body }, deadline).await?;
+        }
         None => {}
     }
     Ok(())
@@ -372,6 +441,11 @@ enum PendingPostHandshake {
         hello_id: u64,
     },
     Probe {
+        id: u64,
+        profile_id: String,
+        revision: u64,
+    },
+    StartEndpoint {
         id: u64,
         profile_id: String,
         revision: u64,

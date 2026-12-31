@@ -237,6 +237,24 @@ impl InstanceControl for DaemonInstanceControl {
             self, profile_id, revision,
         ))
     }
+    fn profile_endpoint_supported(&self) -> bool {
+        self.profile_data.is_some()
+    }
+    fn start_profile_endpoint<'a>(
+        &'a self,
+        profile_id: &'a str,
+        revision: u64,
+    ) -> Pin<
+        Box<
+            dyn Future<Output = Result<roxiproxy_ipc::dto::ProfileEndpointInfo, RemoteErrorCode>>
+                + Send
+                + 'a,
+        >,
+    > {
+        Box::pin(crate::engines::actions::start_profile_endpoint(
+            self, profile_id, revision,
+        ))
+    }
     fn profile_inventory_supported(&self) -> bool {
         self.profile_data.is_some()
     }

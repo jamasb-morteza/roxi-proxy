@@ -116,6 +116,37 @@ pub fn run() -> ExitCode {
             cli.json,
         ),
         #[cfg(target_os = "linux")]
+        Command::Endpoint { command } => match command {
+            crate::commands::EndpointCommand::Start {
+                id,
+                revision,
+                consent,
+            } => run_async(
+                actions::profile_endpoint::start(&paths, &id, revision, consent),
+                cli.json,
+            ),
+        },
+        #[cfg(target_os = "linux")]
+        Command::DesktopProxy { command } => match command {
+            crate::commands::DesktopProxyCommand::Status => run_async(
+                async {
+                    Ok::<_, crate::dto::ErrorResponse>(actions::desktop_proxy::status(&paths).await)
+                },
+                cli.json,
+            ),
+            crate::commands::DesktopProxyCommand::On {
+                id,
+                revision,
+                consent,
+            } => run_async(
+                actions::desktop_proxy::enable(&paths, &id, revision, consent),
+                cli.json,
+            ),
+            crate::commands::DesktopProxyCommand::Off { consent } => {
+                run_async(actions::desktop_proxy::disable(&paths, consent), cli.json)
+            }
+        },
+        #[cfg(target_os = "linux")]
         Command::Profile { command } => {
             emit(actions::profile_admin::run(&paths, command), cli.json)
         }

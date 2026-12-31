@@ -12,6 +12,7 @@ pub enum Capability {
     NativeDiagnostics,
     NativeMonitoring,
     ProfileProbe,
+    ProfileEndpoint,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,6 +87,9 @@ pub enum Reply {
     },
     ProfileProbe {
         report: super::ProfileProbeReport,
+    },
+    ProfileEndpoint {
+        endpoint: super::ProfileEndpointInfo,
     },
     Instances {
         instances: Vec<super::InstanceInfo>,
