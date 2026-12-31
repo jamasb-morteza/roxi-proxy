@@ -34,7 +34,7 @@ fn make_target(exe_path: std::path::PathBuf) -> HelperV2ScopeTarget {
     HelperV2ScopeTarget {
         slot: 42,
         generation: 1,
-        application_id: "chatgpt.desktop".into(),
+        application_id: "desktop:chatgpt.desktop".into(),
         application_revision: 2,
         group_id: Some("group-ai".into()),
         group_revision: Some(1),

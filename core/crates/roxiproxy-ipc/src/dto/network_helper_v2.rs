@@ -41,6 +41,17 @@ pub fn is_valid_identifier(value: &str, max_len: usize) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'@'))
 }
 
+/// Validates desktop application IDs such as `desktop:chatgpt.desktop`
+/// without loosening `profile_id` / `group_id` checks.
+pub fn is_valid_application_id(value: &str, max_len: usize) -> bool {
+    !value.is_empty()
+        && value.len() <= max_len
+        && !value.contains("..")
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'@' | b':'))
+}
+
 pub fn is_valid_ifname(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 15
@@ -128,7 +139,7 @@ impl DaemonAdmissionProofDto {
             && is_sha256_hex(&self.challenge_nonce_hex)
             && is_sha256_hex(&self.tag_hex)
             && is_boot_id_hex(&self.boot_id_hex)
-            && is_valid_identifier(&self.application_id, 256)
+            && is_valid_application_id(&self.application_id, 256)
             && self.application_revision > 0
             && self
                 .group_id
