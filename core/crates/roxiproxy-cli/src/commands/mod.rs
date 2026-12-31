@@ -151,6 +151,12 @@ pub enum Command {
         #[command(subcommand)]
         command: DesktopProxyCommand,
     },
+    /// Manage persistent `Always use` desktop launchers backed by Rust Core (with backup/restore).
+    #[cfg(target_os = "linux")]
+    AppLauncher {
+        #[command(subcommand)]
+        command: AppLauncherCommand,
+    },
     /// Launch a desktop application once through a saved Core profile endpoint (no shell, no root).
     #[cfg(target_os = "linux")]
     AppLaunch {
@@ -250,6 +256,31 @@ pub enum DesktopProxyCommand {
     },
     /// Restore previous desktop proxy settings and stop the owned Core endpoint.
     Off {
+        #[arg(long)]
+        consent: bool,
+    },
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Subcommand)]
+pub enum AppLauncherCommand {
+    /// Read-only list of Core-managed persistent desktop launchers.
+    Status,
+    /// Install or update a Core-managed `Always use` desktop launcher with private backup.
+    Install {
+        app_id: String,
+        #[arg(long)]
+        profile: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long, default_value = "auto")]
+        electron: String,
+        #[arg(long)]
+        consent: bool,
+    },
+    /// Remove a Core-managed desktop launcher and restore any backed-up previous file.
+    Remove {
+        app_id: String,
         #[arg(long)]
         consent: bool,
     },

@@ -147,6 +147,28 @@ pub fn run() -> ExitCode {
             }
         },
         #[cfg(target_os = "linux")]
+        Command::AppLauncher { command } => match command {
+            crate::commands::AppLauncherCommand::Status => {
+                emit(actions::app_launcher::list_status(&paths), cli.json)
+            }
+            crate::commands::AppLauncherCommand::Install {
+                app_id,
+                profile,
+                revision,
+                electron,
+                consent,
+            } => emit(
+                actions::app_launcher::install(
+                    &paths, &app_id, &profile, revision, &electron, consent,
+                ),
+                cli.json,
+            ),
+            crate::commands::AppLauncherCommand::Remove { app_id, consent } => emit(
+                actions::app_launcher::remove(&paths, &app_id, consent),
+                cli.json,
+            ),
+        },
+        #[cfg(target_os = "linux")]
         Command::AppLaunch {
             app_id,
             profile,

@@ -240,9 +240,33 @@ BarWidget {
   readonly property real appPanelAvailableCardHeight: panel.availableCardHeight
   readonly property bool hasPair: !!selectedApp && profile.currentIndex >= 0
 
-  readonly property bool savedAppChoice: selectedApp?.routing?.configuredMode === "application_proxy" && !!selectedApp?.effectiveProfile &&
+  property var coreLaunchers: []
+  function coreLauncherForApp(appId) {
+    if (!appId) return null
+    const norm = String(appId).indexOf("desktop:") === 0 ? String(appId) : ("desktop:" + String(appId))
+    return coreLaunchers.find(entry => entry.application_id === norm) || null
+  }
+  function selectedCoreMatchForProfile(profileValue) {
+    const target = root.connectionListItems.find(p => p.id === profileValue)
+    return target?.coreOnly
+      ? target
+      : (root.coreProfiles.find(p => p.id === profileValue) ||
+         root.coreProfiles.find(p => String(p.label || "").trim().toLowerCase() === String(target?.label || "").trim().toLowerCase()) ||
+         null)
+  }
+  readonly property var selectedCoreLauncher: coreLauncherForApp(app.currentValue)
+  readonly property bool savedCoreLauncherChoice: {
+    if (!selectedCoreLauncher || !selectedCoreLauncher.on_disk_matches) return false
+    const coreMatch = selectedCoreMatchForProfile(profile.currentValue)
+    return !!coreMatch &&
+      selectedCoreLauncher.profile_id === coreMatch.id &&
+      selectedCoreLauncher.electron_mode === electron.value
+  }
+  readonly property bool savedAppChoice: savedCoreLauncherChoice || (
+    selectedApp?.routing?.configuredMode === "application_proxy" && !!selectedApp?.effectiveProfile &&
     selectedApp.effectiveProfile === profile.currentValue &&
     modeValue(selectedApp?.routing?.electron ?? selectedApp?.electron) === electron.value
+  )
   readonly property bool savedGroupChoice: !!appGroupSettings[selectedAppGroup]?.profile &&
     appGroupSettings[selectedAppGroup].profile === groupProxy.currentValue &&
     modeValue(appGroupSettings[selectedAppGroup].electron) === groupElectron.value
@@ -671,6 +695,7 @@ BarWidget {
     refreshCoreGroups()
     refreshCorePolicyStatus()
     refreshCoreDesktopProxyStatus()
+    refreshCoreLaunchers()
     if (root.activeTab === 3) {
       nativeEngines.refresh()
       if (coreStatusToggle.expanded) nativeCore.refresh()
@@ -688,18 +713,50 @@ BarWidget {
     worker.running = true
   }
   function pair(action) {
-    if (action === "once") {
-      const target = root.connectionListItems.find(p => p.id === profile.currentValue)
-      const coreMatch = target?.coreOnly
-        ? target
-        : (root.coreProfiles.find(p => p.id === profile.currentValue) ||
-           root.coreProfiles.find(p => String(p.label || "").trim().toLowerCase() === String(target?.label || "").trim().toLowerCase()))
-      if (coreMatch) {
-        launchAppViaCore(app.currentValue, coreMatch, electron.value)
-        return
-      }
+    const coreMatch = selectedCoreMatchForProfile(profile.currentValue)
+    if (action === "once" && coreMatch) {
+      launchAppViaCore(app.currentValue, coreMatch, electron.value)
+      return
+    }
+    if (action === "default" && coreMatch) {
+      installCoreLauncher(app.currentValue, coreMatch, electron.value)
+      return
     }
     invoke(action, [app.currentValue, profile.currentValue, electron.value])
+  }
+  function refreshCoreLaunchers() {
+    if (coreLaunchersPoll.running) return
+    const home = Quickshell.env("HOME") ?? ""
+    if (!home.startsWith("/")) return
+    coreLaunchersPoll.command = [home.replace(/\/$/, "") + "/.local/bin/roxiproxy", "app-launcher", "status", "--json"]
+    coreLaunchersPoll.running = true
+  }
+  function installCoreLauncher(appId, coreItem, electronMode) {
+    if (coreLauncherProc.running || !appId || !coreItem) return
+    const home = Quickshell.env("HOME") ?? ""
+    if (!home.startsWith("/")) return
+    coreLauncherProc.action = "install"
+    coreLauncherProc.command = [
+      home.replace(/\/$/, "") + "/.local/bin/roxiproxy",
+      "app-launcher", "install", appId,
+      "--profile", coreItem.id,
+      "--revision", String(coreItem.revision),
+      "--electron", String(electronMode || "auto"),
+      "--consent", "--json"
+    ]
+    coreLauncherProc.running = true
+  }
+  function removeCoreLauncher(appId) {
+    if (coreLauncherProc.running || !appId) return
+    const home = Quickshell.env("HOME") ?? ""
+    if (!home.startsWith("/")) return
+    coreLauncherProc.action = "remove"
+    coreLauncherProc.command = [
+      home.replace(/\/$/, "") + "/.local/bin/roxiproxy",
+      "app-launcher", "remove", appId,
+      "--consent", "--json"
+    ]
+    coreLauncherProc.running = true
   }
   function launchAppViaCore(appId, coreItem, electronMode) {
     if (coreAppLaunchProc.running || !appId || !coreItem) return
@@ -1097,6 +1154,36 @@ BarWidget {
       } else {
         root.status = parsed?.error?.message || "Could not launch application via Rust Core."
       }
+    }
+  }
+  Process {
+    id: coreLaunchersPoll
+    stdout: StdioCollector { id: coreLaunchersPollOut; waitForEnd: true }
+    onExited: function(code, status) {
+      try {
+        const parsed = JSON.parse(String(coreLaunchersPollOut.text || ""))
+        if (status === 0 && code === 0 && parsed?.ok === true && Array.isArray(parsed.data)) {
+          root.coreLaunchers = parsed.data
+        }
+      } catch (_) {}
+    }
+  }
+  Process {
+    id: coreLauncherProc
+    property string action: ""
+    stdout: StdioCollector { id: coreLauncherProcOut; waitForEnd: true }
+    onExited: function(code, status) {
+      let parsed = null
+      try { parsed = JSON.parse(String(coreLauncherProcOut.text || "")) } catch (_) {}
+      if (status === 0 && code === 0 && parsed?.ok === true) {
+        root.status = action === "install"
+          ? "Always-use launcher saved in Rust Core."
+          : "Core launcher removed and previous entry restored."
+      } else {
+        root.status = parsed?.error?.message || "Could not update Core launcher."
+      }
+      action = ""
+      root.refreshCoreLaunchers()
     }
   }
   Process {
@@ -1676,7 +1763,8 @@ BarWidget {
                   enabled: root.hasPair
                   Action { selected: true; text: coreAppLaunchProc.running ? "Launching…" : "Launch once"; enabled: !coreAppLaunchProc.running; onClicked: root.pair("once") }
                   Action {
-                    text: root.savedAppChoice ? "✓ Always use · Saved" : "Always use · App Proxy"
+                    text: root.savedCoreLauncherChoice ? "✓ Always use · Core" : (root.savedAppChoice ? "✓ Always use · Saved" : "Always use · App Proxy")
+                    enabled: !coreLauncherProc.running
                     background: root.savedAppChoice ? Qt.rgba(0.54, 0.80, 0.53, 0.10) : "transparent"
                     foreground: root.savedAppChoice ? "#8acb88" : Commons.Color.popups.text
                     accent: root.savedAppChoice ? "#8acb88" : Commons.Color.accent
@@ -1690,13 +1778,17 @@ BarWidget {
                   opacity: 0.7
                 }
                 Action {
-                  visible: !!root.selectedApp?.profile || root.selectedApp?.routing?.configuredMode !== "legacy" && !!root.selectedApp
+                  visible: !!root.selectedCoreLauncher || !!root.selectedApp?.profile || (root.selectedApp?.routing?.configuredMode !== "legacy" && !!root.selectedApp)
                   text: "Clear individual routing policy"
                   iconText: "󰆴"
                   foreground: "#ff7777"
                   accent: "#ff7777"
                   bordered: true
-                  onClicked: root.invoke("clear", [app.currentValue])
+                  enabled: !coreLauncherProc.running && !worker.running
+                  onClicked: {
+                    if (root.selectedCoreLauncher) root.removeCoreLauncher(app.currentValue)
+                    else root.invoke("clear", [app.currentValue])
+                  }
                 }
                 Action {
                   text: root.appAdvanced ? "▾ App settings" : "▸ App settings"

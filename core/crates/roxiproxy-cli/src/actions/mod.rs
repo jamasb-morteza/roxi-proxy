@@ -54,6 +54,8 @@ pub mod subscription_admin;
 #[cfg(target_os = "linux")]
 pub mod app_launch;
 #[cfg(target_os = "linux")]
+pub mod app_launcher;
+#[cfg(target_os = "linux")]
 pub mod application_admin;
 #[cfg(target_os = "linux")]
 pub mod application_preflight;
