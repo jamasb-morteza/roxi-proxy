@@ -1,5 +1,5 @@
 .pragma library
-const protocols={openssh:["ssh"],"sing-box":["vmess","vless","trojan","shadowsocks"],xray:["vmess","vless","trojan","shadowsocks"]}
+const protocols={native:["socks5","http","https"],openssh:["ssh"],"sing-box":["vmess","vless","trojan","shadowsocks"],xray:["vmess","vless","trojan","shadowsocks"]}
 function id(v){return typeof v==="string"&&/^[0-9a-f]{32}$/.test(v)}
 function validIdentity(v){
     return !!v&&Object.keys(v).length===4&&id(v.instance_id)&&id(v.incarnation)&&id(v.profile_id)&&Number.isSafeInteger(v.revision)&&v.revision>0

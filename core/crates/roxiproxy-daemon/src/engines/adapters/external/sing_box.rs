@@ -64,6 +64,6 @@ pub(super) fn config(p: &Profile, o: &Options, endpoint: SocketAddr) -> Value {
         }
     }
     json!({"log":{"disabled":true},"dns":{"servers":[{"type":"local","tag":"system"}],"final":"system"},
-        "inbounds":[{"type":"socks","tag":"local","listen":"127.0.0.1","listen_port":endpoint.port()}],
+        "inbounds":[{"type":"mixed","tag":"local","listen":"127.0.0.1","listen_port":endpoint.port()}],
         "outbounds":[outbound],"route":{"rules":[{"network":"udp","action":"reject"}],"final":"upstream"}})
 }

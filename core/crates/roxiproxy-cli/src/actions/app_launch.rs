@@ -244,11 +244,72 @@ fn strip_electron_proxy_flags(args: &[String]) -> Vec<String> {
     out
 }
 
+fn resolve_policy_from_store(
+    paths: &AppPaths,
+    app_id: &str,
+) -> Result<(String, u64), ErrorResponse> {
+    use roxiproxy_core::providers::{models::ApplicationMode, repositories::SqliteProfiles};
+    let store = SqliteProfiles::open_existing(paths.data_dir()).map_err(|_| {
+        err(
+            "PROFILE_STORE_UNAVAILABLE",
+            "Cannot open Rust Core profile store to resolve application policy",
+        )
+    })?;
+    let apps = store.list_saved_applications().map_err(|_| {
+        err(
+            "POLICY_READ_FAILED",
+            "Cannot read saved application policies from Rust Core",
+        )
+    })?;
+    let Some(app) = apps.into_iter().find(|a| a.id.as_str() == app_id) else {
+        return Err(err(
+            "APPLICATION_POLICY_NOT_FOUND",
+            "No saved Rust Core policy exists for this application",
+        ));
+    };
+    if let Some(policy) = app.policy {
+        if matches!(policy.mode, ApplicationMode::Direct) {
+            return Err(err(
+                "DIRECT_POLICY_BLOCKED",
+                "Application policy is set to Direct; refusing to launch through a proxy wrapper",
+            ));
+        }
+        if let (Some(pid), Some(rev)) = (policy.profile_id, policy.profile_revision) {
+            return Ok((pid.as_str().to_owned(), rev));
+        }
+    }
+    if let Some(group_id) = app.group_id {
+        let group_policies = store.list_application_group_policies().map_err(|_| {
+            err(
+                "POLICY_READ_FAILED",
+                "Cannot read application group policies from Rust Core",
+            )
+        })?;
+        if let Some(gp) = group_policies.into_iter().find(|g| g.group_id == group_id) {
+            if matches!(gp.policy.mode, ApplicationMode::Direct) {
+                return Err(err(
+                    "DIRECT_POLICY_BLOCKED",
+                    "Application group policy is set to Direct; refusing to launch through a proxy wrapper",
+                ));
+            }
+            if let (Some(pid), Some(rev)) = (gp.policy.profile_id, gp.policy.profile_revision) {
+                return Ok((pid.as_str().to_owned(), rev));
+            }
+        }
+    }
+    Err(err(
+        "NO_POLICY_CONFIGURED",
+        "Neither the application nor its group has an assigned Core connection",
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
 pub async fn launch(
     paths: &AppPaths,
     app_id: &str,
-    profile_id: &str,
-    revision: u64,
+    profile_id: Option<&str>,
+    revision: Option<u64>,
+    follow_policy: bool,
     electron_mode: &str,
     consent: bool,
     extra_args: &[String],
@@ -271,6 +332,19 @@ pub async fn launch(
         }
     };
     let filename = normalize_desktop_filename(app_id)?;
+    let (resolved_profile, resolved_revision) = if follow_policy {
+        resolve_policy_from_store(paths, &format!("desktop:{filename}"))?
+    } else {
+        match (profile_id, revision) {
+            (Some(pid), Some(rev)) if rev > 0 => (pid.to_owned(), rev),
+            _ => {
+                return Err(err(
+                    "INVALID_ARGUMENTS",
+                    "Provide either --follow-policy or both --profile and --revision",
+                ));
+            }
+        }
+    };
     let exec_line = resolve_desktop_exec(paths, &filename)?;
     let tokens = tokenize_exec(&exec_line)?;
     let (extra_env, mut argv) = split_env_prefix(tokens);
@@ -284,8 +358,12 @@ pub async fn launch(
     argv.extend(extra_args.iter().cloned());
 
     let use_electron = electron_opt.unwrap_or_else(|| looks_like_electron(&exe));
-    let endpoint = super::profile_endpoint::start(paths, profile_id, revision, true).await?;
-    let proxy_url = format!("socks5h://127.0.0.1:{}", endpoint.port);
+    let endpoint =
+        super::profile_endpoint::start(paths, &resolved_profile, resolved_revision, true).await?;
+    // Every Core endpoint serves mixed HTTP CONNECT + SOCKS5 on loopback.
+    // Using `http://` ensures clients like Codex CLI (which send HTTP CONNECT)
+    // and Electron/Node/curl all tunnel cleanly with remote DNS resolution.
+    let proxy_url = format!("http://127.0.0.1:{}", endpoint.port);
 
     let mut cmd = Command::new(&exe);
     // Remove any conflicting inherited proxy variables first.
@@ -312,7 +390,7 @@ pub async fn launch(
 
     if use_electron {
         let mut flags = vec![
-            format!("--proxy-server=socks5://127.0.0.1:{}", endpoint.port),
+            format!("--proxy-server=http://127.0.0.1:{}", endpoint.port),
             "--disable-quic".to_owned(),
         ];
         flags.extend(strip_electron_proxy_flags(&argv));

@@ -161,10 +161,13 @@ pub enum Command {
     #[cfg(target_os = "linux")]
     AppLaunch {
         app_id: String,
-        #[arg(long)]
-        profile: String,
-        #[arg(long)]
-        revision: u64,
+        #[arg(long, conflicts_with = "follow_policy")]
+        profile: Option<String>,
+        #[arg(long, conflicts_with = "follow_policy")]
+        revision: Option<u64>,
+        /// Resolve the effective profile live from Core app/group policy.
+        #[arg(long, default_value_t = false)]
+        follow_policy: bool,
         #[arg(long, default_value = "auto")]
         electron: String,
         #[arg(long)]
@@ -278,10 +281,21 @@ pub enum AppLauncherCommand {
     /// Install or update a Core-managed `Always use` desktop launcher with private backup.
     Install {
         app_id: String,
+        #[arg(long, conflicts_with = "follow_policy")]
+        profile: Option<String>,
+        #[arg(long, conflicts_with = "follow_policy")]
+        revision: Option<u64>,
+        /// Bind the launcher to live Core app/group policy instead of a fixed profile.
+        #[arg(long, default_value_t = false)]
+        follow_policy: bool,
+        #[arg(long, default_value = "auto")]
+        electron: String,
         #[arg(long)]
-        profile: String,
-        #[arg(long)]
-        revision: u64,
+        consent: bool,
+    },
+    /// Install `--follow-policy` launchers for members of a Core app group without individual overrides.
+    SyncGroup {
+        group_id: String,
         #[arg(long, default_value = "auto")]
         electron: String,
         #[arg(long)]

@@ -23,6 +23,8 @@ struct LauncherRecord {
     filename: String,
     profile_id: String,
     revision: u64,
+    #[serde(default)]
+    follow_policy: bool,
     electron_mode: String,
     managed_sha256: String,
     has_previous: bool,
@@ -35,6 +37,7 @@ pub struct LauncherStatusEntry {
     pub filename: String,
     pub profile_id: String,
     pub revision: u64,
+    pub follow_policy: bool,
     pub electron_mode: String,
     pub desktop_path: PathBuf,
     pub on_disk_matches: bool,
@@ -95,7 +98,7 @@ fn read_record(path: &Path) -> Result<Option<LauncherRecord>, ErrorResponse> {
     let raw = fs::read(path).map_err(|_| err("LAUNCHER_IO", "Cannot read launcher record"))?;
     let rec: LauncherRecord = serde_json::from_slice(&raw)
         .map_err(|_| err("LAUNCHER_INVALID", "Invalid launcher record"))?;
-    if !valid_instance_id(&rec.profile_id) || rec.revision == 0 {
+    if !rec.follow_policy && (!valid_instance_id(&rec.profile_id) || rec.revision == 0) {
         return Err(err("LAUNCHER_INVALID", "Invalid launcher record"));
     }
     Ok(Some(rec))
@@ -128,6 +131,7 @@ fn render_managed_desktop(
     filename: &str,
     profile_id: &str,
     revision: u64,
+    follow_policy: bool,
     electron_mode: &str,
 ) -> Result<String, ErrorResponse> {
     let bin = roxiproxy_bin
@@ -139,9 +143,15 @@ fn render_managed_desktop(
     out.push('\n');
     let mut in_entry = false;
     let mut wrote_exec = false;
-    let exec_line = format!(
-        "Exec=\"{bin}\" app-launch desktop:{filename} --profile {profile_id} --revision {revision} --electron {electron_mode} --consent -- %U"
-    );
+    let exec_line = if follow_policy {
+        format!(
+            "Exec=\"{bin}\" app-launch desktop:{filename} --follow-policy --electron {electron_mode} --consent -- %U"
+        )
+    } else {
+        format!(
+            "Exec=\"{bin}\" app-launch desktop:{filename} --profile {profile_id} --revision {revision} --electron {electron_mode} --consent -- %U"
+        )
+    };
     for line in source_content.lines() {
         let trimmed = line.trim();
         if trimmed.starts_with('[') && trimmed.ends_with(']') {
@@ -201,6 +211,7 @@ pub fn list_status(paths: &AppPaths) -> Result<Vec<LauncherStatusEntry>, ErrorRe
                 filename: rec.filename,
                 profile_id: rec.profile_id,
                 revision: rec.revision,
+                follow_policy: rec.follow_policy,
                 electron_mode: rec.electron_mode,
                 desktop_path,
                 on_disk_matches,
@@ -214,8 +225,9 @@ pub fn list_status(paths: &AppPaths) -> Result<Vec<LauncherStatusEntry>, ErrorRe
 pub fn install(
     paths: &AppPaths,
     app_id: &str,
-    profile_id: &str,
-    revision: u64,
+    profile_id: Option<&str>,
+    revision: Option<u64>,
+    follow_policy: bool,
     electron_mode: &str,
     consent: bool,
 ) -> Result<LauncherStatusEntry, ErrorResponse> {
@@ -225,9 +237,14 @@ pub fn install(
             "Explicit consent is required to install a managed launcher",
         ));
     }
-    if !valid_instance_id(profile_id) || revision == 0 {
-        return Err(err("INVALID_PROFILE", "Invalid profile id or revision"));
-    }
+    let (stored_profile_id, stored_revision) = if follow_policy {
+        (String::new(), 0)
+    } else {
+        match (profile_id, revision) {
+            (Some(pid), Some(rev)) if valid_instance_id(pid) && rev > 0 => (pid.to_owned(), rev),
+            _ => return Err(err("INVALID_PROFILE", "Invalid profile id or revision")),
+        }
+    };
     if !matches!(electron_mode, "auto" | "true" | "false") {
         return Err(err(
             "INVALID_MODE",
@@ -278,16 +295,18 @@ pub fn install(
         &source_content,
         &roxiproxy_bin,
         &filename,
-        profile_id,
-        revision,
+        &stored_profile_id,
+        stored_revision,
+        follow_policy,
         electron_mode,
     )?;
     let managed_sha256 = sha256_hex(rendered.as_bytes());
     let rec = LauncherRecord {
         application_id: format!("desktop:{filename}"),
         filename: filename.clone(),
-        profile_id: profile_id.to_owned(),
-        revision,
+        profile_id: stored_profile_id,
+        revision: stored_revision,
+        follow_policy,
         electron_mode: electron_mode.to_owned(),
         managed_sha256,
         has_previous,
@@ -307,11 +326,63 @@ pub fn install(
         application_id: rec.application_id,
         filename,
         profile_id: rec.profile_id,
-        revision,
+        revision: rec.revision,
+        follow_policy: rec.follow_policy,
         electron_mode: rec.electron_mode,
         desktop_path: target_path,
         on_disk_matches: true,
     })
+}
+
+pub fn sync_group(
+    paths: &AppPaths,
+    group_id: &str,
+    electron_mode: &str,
+    consent: bool,
+) -> Result<Vec<LauncherStatusEntry>, ErrorResponse> {
+    if !consent {
+        return Err(err(
+            "CONSENT_REQUIRED",
+            "Explicit consent is required to sync managed group launchers",
+        ));
+    }
+    if !matches!(electron_mode, "auto" | "true" | "false") {
+        return Err(err(
+            "INVALID_MODE",
+            "electron mode must be auto, true, or false",
+        ));
+    }
+    let gid = roxiproxy_core::providers::models::ApplicationGroupId::parse(group_id)
+        .map_err(|_| err("INVALID_GROUP", "Invalid application group ID"))?;
+    let store =
+        roxiproxy_core::providers::repositories::SqliteProfiles::open_existing(paths.data_dir())
+            .map_err(|_| {
+                err(
+                    "PROFILE_STORE_UNAVAILABLE",
+                    "Cannot open Core profile store",
+                )
+            })?;
+    let apps = store
+        .list_saved_applications()
+        .map_err(|_| err("POLICY_READ_FAILED", "Cannot read saved applications"))?;
+    let mut updated = Vec::new();
+    for app in apps {
+        if app.group_id.as_ref() != Some(&gid) || app.policy.is_some() {
+            continue;
+        }
+        if let Ok(entry) = install(
+            paths,
+            app.id.as_str(),
+            None,
+            None,
+            true,
+            electron_mode,
+            true,
+        ) {
+            updated.push(entry);
+        }
+    }
+    Ok(updated)
 }
 
 pub(crate) fn stored_unwrapped_desktop(paths: &AppPaths, filename: &str) -> Option<String> {
@@ -438,12 +509,27 @@ mod tests {
             "chatgpt.desktop",
             "8bc95e99b61e8e29e4d5e5ed8fd9abf0",
             1,
+            false,
             "auto",
         )
         .ok()
         .unwrap();
         assert!(rendered.starts_with(MANAGED_HEADER));
         assert!(rendered.contains("app-launch desktop:chatgpt.desktop --profile 8bc95e99b61e8e29e4d5e5ed8fd9abf0 --revision 1 --electron auto --consent -- %U"));
+        let follow = render_managed_desktop(
+            src,
+            Path::new("/home/u/.local/bin/roxiproxy"),
+            "chatgpt.desktop",
+            "",
+            0,
+            true,
+            "auto",
+        )
+        .ok()
+        .unwrap();
+        assert!(follow.contains(
+            "app-launch desktop:chatgpt.desktop --follow-policy --electron auto --consent -- %U"
+        ));
         assert!(!rendered.contains("DBusActivatable="));
         assert!(!rendered.contains("Actions="));
         assert!(!rendered.contains("Desktop Action New"));

@@ -204,10 +204,24 @@ BarWidget {
       return
     }
     coreAppMutProc.op = op
+    coreAppMutProc.targetGroupId = (op === "set-group-rule" && request && request.id) ? String(request.id) : ""
     coreAppMutProc.okMsg = okMsg || "Updated app in Rust Core."
     coreAppMutProc.errMsg = errMsg || "Could not update app in Rust Core."
     coreAppMutProc.command = argv
     coreAppMutProc.running = true
+  }
+  function syncCoreGroupLaunchers(groupId) {
+    if (coreLauncherProc.running || !groupId) return
+    const home = Quickshell.env("HOME") ?? ""
+    if (!home.startsWith("/")) return
+    coreLauncherProc.action = "sync-group"
+    coreLauncherProc.command = [
+      home.replace(/\/$/, "") + "/.local/bin/roxiproxy",
+      "app-launcher", "sync-group", String(groupId),
+      "--electron", "auto",
+      "--consent", "--json"
+    ]
+    coreLauncherProc.running = true
   }
   function isolateBidi(value) { return "\u2068" + String(value || "") + "\u2069" }
   function addApplication(id) {
@@ -447,7 +461,7 @@ BarWidget {
   }
   readonly property var selectedCoreLauncher: coreLauncherForApp(app.currentValue)
   readonly property bool savedCoreLauncherChoice: {
-    if (!selectedCoreLauncher || !selectedCoreLauncher.on_disk_matches) return false
+    if (!selectedCoreLauncher || !selectedCoreLauncher.on_disk_matches || selectedCoreLauncher.follow_policy) return false
     const coreMatch = selectedCoreMatchForProfile(profile.currentValue)
     return !!coreMatch &&
       selectedCoreLauncher.profile_id === coreMatch.id &&
@@ -1167,15 +1181,18 @@ BarWidget {
   Process {
     id: coreAppMutProc
     property string op: ""
+    property string targetGroupId: ""
     property string okMsg: ""
     property string errMsg: ""
     stdout: StdioCollector { id: coreAppMutOut; waitForEnd: true }
     onExited: function(code, status) {
       const decoded = CoreAppsDto.decodeMutation(coreAppMutOut.text, code, status)
       const doneOp = op
+      const doneGroupId = targetGroupId
       const doneOk = okMsg
       const doneErr = errMsg
       op = ""
+      targetGroupId = ""
       okMsg = ""
       errMsg = ""
       if (decoded.error) {
@@ -1185,6 +1202,7 @@ BarWidget {
       }
       root.status = doneOk || "Updated app in Rust Core."
       root.refreshCoreApps()
+      if (doneOp === "set-group-rule" && doneGroupId) root.syncCoreGroupLaunchers(doneGroupId)
     }
   }
 
@@ -1465,7 +1483,9 @@ BarWidget {
       if (status === 0 && code === 0 && parsed?.ok === true) {
         root.status = action === "install"
           ? "Always-use launcher saved in Rust Core."
-          : "Core launcher removed and previous entry restored."
+          : (action === "sync-group"
+            ? "Shared group rule saved and app launchers synced."
+            : "Core launcher removed and previous entry restored.")
       } else {
         root.status = parsed?.error?.message || "Could not update Core launcher."
       }
@@ -2089,12 +2109,16 @@ BarWidget {
                 }
                 Label {
                   Layout.fillWidth: true
-                  text: "Always use explicitly overrides the group. Automatic inherits the group. Close a running app before relaunching."
+                  text: root.selectedCoreLauncher && root.selectedCoreLauncher.follow_policy
+                    ? "Launcher follows this app's group rule in Rust Core. Close a running app before relaunching."
+                    : (root.selectedCoreLauncher && !root.selectedCoreLauncher.follow_policy
+                      ? "Always use overrides the group with a fixed connection. Click Clear to follow the group again. Close a running app before relaunching."
+                      : "Always use explicitly overrides the group. Automatic inherits the group. Close a running app before relaunching.")
                   font.pixelSize: Style.font.caption
                   opacity: 0.7
                 }
                 Action {
-                  visible: !!root.selectedCoreLauncher || !!root.selectedApp?.profile || (root.selectedApp?.routing?.configuredMode !== "legacy" && !!root.selectedApp)
+                  visible: (!!root.selectedCoreLauncher && !root.selectedCoreLauncher.follow_policy) || !!root.selectedApp?.profile || (root.selectedApp?.routing?.configuredMode !== "legacy" && !!root.selectedApp)
                   text: "Clear individual routing policy"
                   iconText: "󰆴"
                   foreground: "#ff7777"

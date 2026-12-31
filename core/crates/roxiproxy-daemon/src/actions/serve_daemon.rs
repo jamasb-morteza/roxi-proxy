@@ -109,6 +109,7 @@ pub async fn serve_daemon(
     drop(socket);
     monitoring.abort_all();
     while monitoring.join_next().await.is_some() {}
+    control.mixed_endpoints.lock().await.clear();
     control.supervisor.lock().await.begin_shutdown();
     // Bound shutdown and never advertise endpoints after stop was requested.
     let _ = timeout(options.shutdown_grace, async {

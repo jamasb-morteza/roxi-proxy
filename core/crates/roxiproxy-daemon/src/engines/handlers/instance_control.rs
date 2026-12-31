@@ -1,14 +1,18 @@
-use crate::engines::{actions::Supervisor, errors::SupervisorError, models::InstanceId};
+use crate::engines::{
+    actions::Supervisor, adapters::local_mixed_proxy::MixedEndpointEntry, errors::SupervisorError,
+    models::InstanceId,
+};
 use roxiproxy_ipc::{
-    dto::{InstanceInfo, RemoteErrorCode},
+    dto::{InstanceInfo, InstancePhase, RemoteErrorCode},
     services::InstanceControl,
 };
-use std::{future::Future, pin::Pin};
+use std::{collections::BTreeMap, future::Future, pin::Pin};
 use tokio::sync::Mutex;
 const MANUAL_DIAGNOSTIC_LIMIT: usize = 4;
 
 pub struct DaemonInstanceControl {
     pub supervisor: Mutex<Supervisor>,
+    pub(crate) mixed_endpoints: Mutex<BTreeMap<InstanceId, MixedEndpointEntry>>,
     pub(crate) profile_data: Option<std::path::PathBuf>,
     pub(crate) inventory_limit: std::sync::Arc<tokio::sync::Semaphore>,
     diagnostic_limit: std::sync::Arc<tokio::sync::Semaphore>,
@@ -18,6 +22,7 @@ impl DaemonInstanceControl {
     pub fn new(supervisor: Supervisor) -> Self {
         Self {
             supervisor: Mutex::new(supervisor),
+            mixed_endpoints: Mutex::new(BTreeMap::new()),
             monitoring: Mutex::new(crate::engines::models::MonitoringState::new()),
             profile_data: None,
             inventory_limit: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
@@ -31,6 +36,7 @@ impl DaemonInstanceControl {
     pub fn with_profiles(supervisor: Supervisor, data: std::path::PathBuf) -> Self {
         Self {
             supervisor: Mutex::new(supervisor),
+            mixed_endpoints: Mutex::new(BTreeMap::new()),
             monitoring: Mutex::new(crate::engines::models::MonitoringState::new()),
             profile_data: Some(data),
             inventory_limit: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
@@ -207,7 +213,28 @@ impl InstanceControl for DaemonInstanceControl {
     ) -> Pin<Box<dyn Future<Output = Vec<roxiproxy_ipc::dto::ConnectionInfo>> + Send + '_>> {
         Box::pin(async {
             let supervisor = self.supervisor.lock().await;
-            crate::engines::actions::list_connections(&supervisor)
+            let mut list = crate::engines::actions::list_connections(&supervisor);
+            let mixed = self.mixed_endpoints.lock().await;
+            for (id, entry) in mixed.iter() {
+                if entry.upstream_instance.is_none() {
+                    list.push(roxiproxy_ipc::dto::ConnectionInfo {
+                        identity: roxiproxy_ipc::dto::ConnectionIdentity {
+                            instance_id: id.as_str().to_owned(),
+                            incarnation: entry.incarnation.as_str().to_owned(),
+                            profile_id: entry.profile_id.as_str().to_owned(),
+                            revision: entry.revision,
+                        },
+                        engine: entry.engine,
+                        protocol: entry.protocol,
+                        version: "builtin".to_owned(),
+                        phase: InstancePhase::EndpointVerified,
+                        listener_observed: true,
+                        route_verified: false,
+                        restarts: 0,
+                    });
+                }
+            }
+            list
         })
     }
     fn stop_connection<'a>(
@@ -215,8 +242,30 @@ impl InstanceControl for DaemonInstanceControl {
         identity: &'a roxiproxy_ipc::dto::ConnectionIdentity,
     ) -> Pin<Box<dyn Future<Output = Result<(), RemoteErrorCode>> + Send + 'a>> {
         Box::pin(async move {
+            if !identity.valid() {
+                return Err(RemoteErrorCode::InvalidRequest);
+            }
+            let id = InstanceId::parse(&identity.instance_id)
+                .map_err(|_| RemoteErrorCode::InvalidRequest)?;
+            {
+                let mut mixed = self.mixed_endpoints.lock().await;
+                if let Some(entry) = mixed.get(&id)
+                    && entry.upstream_instance.is_none()
+                {
+                    if entry.incarnation.as_str() == identity.incarnation
+                        && entry.profile_id.as_str() == identity.profile_id
+                        && entry.revision == identity.revision
+                    {
+                        mixed.remove(&id);
+                        return Ok(());
+                    }
+                    return Err(RemoteErrorCode::ConnectionIdentityMismatch);
+                }
+            }
             let mut supervisor = self.supervisor.lock().await;
-            crate::engines::actions::stop_connection(&mut supervisor, identity)
+            crate::engines::actions::stop_connection(&mut supervisor, identity)?;
+            self.mixed_endpoints.lock().await.remove(&id);
+            Ok(())
         })
     }
     fn profile_probe_supported(&self) -> bool {
@@ -291,21 +340,42 @@ impl InstanceControl for DaemonInstanceControl {
     }
     fn list(&self) -> Pin<Box<dyn Future<Output = Vec<InstanceInfo>> + Send + '_>> {
         Box::pin(async {
-            self.supervisor
-                .lock()
-                .await
+            let supervisor = self.supervisor.lock().await;
+            let mixed = self.mixed_endpoints.lock().await;
+            let mut out: Vec<InstanceInfo> = supervisor
                 .snapshots()
                 .into_iter()
-                .map(|s| InstanceInfo {
-                    id: s.id.as_str().to_owned(),
-                    engine: s.engine.as_str().into(),
-                    version: s.version,
-                    phase: crate::engines::actions::phase(s.state),
-                    pid: s.pid,
-                    endpoint: s.endpoint,
-                    restarts: s.restarts,
+                .map(|s| {
+                    let endpoint = mixed
+                        .get(&s.id)
+                        .filter(|m| m.upstream_port == s.endpoint.map(|a| a.port()))
+                        .map(|m| m.proxy.addr())
+                        .or(s.endpoint);
+                    InstanceInfo {
+                        id: s.id.as_str().to_owned(),
+                        engine: s.engine.as_str().into(),
+                        version: s.version,
+                        phase: crate::engines::actions::phase(s.state),
+                        pid: s.pid,
+                        endpoint,
+                        restarts: s.restarts,
+                    }
                 })
-                .collect()
+                .collect();
+            for (id, entry) in mixed.iter() {
+                if entry.upstream_instance.is_none() {
+                    out.push(InstanceInfo {
+                        id: id.as_str().to_owned(),
+                        engine: entry.engine.as_str().into(),
+                        version: "builtin".to_owned(),
+                        phase: InstancePhase::EndpointVerified,
+                        pid: Some(std::process::id()),
+                        endpoint: Some(entry.proxy.addr()),
+                        restarts: 0,
+                    });
+                }
+            }
+            out
         })
     }
     fn stop<'a>(
@@ -314,10 +384,22 @@ impl InstanceControl for DaemonInstanceControl {
     ) -> Pin<Box<dyn Future<Output = Result<(), RemoteErrorCode>> + Send + 'a>> {
         Box::pin(async move {
             let id = InstanceId::parse(id).map_err(|_| RemoteErrorCode::InvalidRequest)?;
-            self.supervisor.lock().await.stop(&id).map_err(|e| match e {
+            {
+                let mut mixed = self.mixed_endpoints.lock().await;
+                if let Some(entry) = mixed.get(&id)
+                    && entry.upstream_instance.is_none()
+                {
+                    mixed.remove(&id);
+                    return Ok(());
+                }
+            }
+            let mut supervisor = self.supervisor.lock().await;
+            supervisor.stop(&id).map_err(|e| match e {
                 SupervisorError::NotFound => RemoteErrorCode::InstanceNotFound,
                 _ => RemoteErrorCode::InstanceStopFailed,
-            })
+            })?;
+            self.mixed_endpoints.lock().await.remove(&id);
+            Ok(())
         })
     }
 }

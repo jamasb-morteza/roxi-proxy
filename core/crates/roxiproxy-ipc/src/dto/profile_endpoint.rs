@@ -20,7 +20,7 @@ impl ProfileEndpointInfo {
         super::valid_instance_id(&self.instance_id)
             && super::valid_instance_id(&self.profile_id)
             && self.revision > 0
-            && ["openssh", "sing-box", "xray"].contains(&self.engine.as_str())
+            && ["native", "openssh", "sing-box", "xray"].contains(&self.engine.as_str())
             && !self.protocol.is_empty()
             && self.protocol.len() <= 32
             && self.port > 0

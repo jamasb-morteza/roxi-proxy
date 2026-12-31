@@ -35,7 +35,10 @@ impl ConnectionInfo {
         self.identity.valid()
             && matches!(
                 (self.engine, self.protocol),
-                (EngineId::OpenSsh, Protocol::Ssh)
+                (
+                    EngineId::Native,
+                    Protocol::Socks5 | Protocol::Http | Protocol::Https
+                ) | (EngineId::OpenSsh, Protocol::Ssh)
                     | (
                         EngineId::SingBox | EngineId::Xray,
                         Protocol::Vmess
