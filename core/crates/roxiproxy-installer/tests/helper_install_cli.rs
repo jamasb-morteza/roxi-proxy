@@ -67,4 +67,32 @@ fn helper_install_cli_enforces_consent_and_root_without_touching_host() {
     assert!(!no_consent_uninstall.status.success());
     let json: serde_json::Value = serde_json::from_slice(&no_consent_uninstall.stdout).unwrap();
     assert_eq!(json["error"]["code"], "CONSENT_REQUIRED");
+
+    // Opt-in mutation drop-in commands fail closed without consent or root.
+    for cmd in ["enable-mutation", "disable-mutation"] {
+        let no_consent_mut = Command::new(env!("CARGO_BIN_EXE_roxiproxy-helper-install"))
+            .args([cmd, "--allowed-uid", "1000", "--socket-gid", "1000"])
+            .output()
+            .unwrap();
+        assert!(!no_consent_mut.status.success());
+        let json: serde_json::Value = serde_json::from_slice(&no_consent_mut.stdout).unwrap();
+        assert_eq!(json["error"]["code"], "CONSENT_REQUIRED");
+
+        if rustix::process::geteuid().as_raw() != 0 {
+            let non_root_mut = Command::new(env!("CARGO_BIN_EXE_roxiproxy-helper-install"))
+                .args([
+                    cmd,
+                    "--allowed-uid",
+                    "1000",
+                    "--socket-gid",
+                    "1000",
+                    "--consent",
+                ])
+                .output()
+                .unwrap();
+            assert!(!non_root_mut.status.success());
+            let json: serde_json::Value = serde_json::from_slice(&non_root_mut.stdout).unwrap();
+            assert_eq!(json["error"]["code"], "ROOT_REQUIRED");
+        }
+    }
 }

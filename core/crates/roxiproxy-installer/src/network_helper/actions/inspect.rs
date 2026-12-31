@@ -41,6 +41,7 @@ pub async fn inspect_network_helper_packaging(
         unit_active_state: unit.active,
         main_pid: unit.pid,
         state_mount_valid,
+        mutation_dropin_installed: super::mutation_dropin::is_mutation_dropin_installed(paths),
     })
 }
 

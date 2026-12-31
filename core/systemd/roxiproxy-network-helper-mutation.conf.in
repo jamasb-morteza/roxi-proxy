@@ -3,6 +3,10 @@
 # RP-06B.07 and RP-06D.02 gates are approved.
 # Rollback: remove this drop-in, run daemon-reload, and restart
 # roxiproxy-network-helper.service to restore capability-free v1 status mode.
+[Unit]
+Requires=roxiproxy.slice
+After=roxiproxy.slice
+
 [Service]
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_SYS_ADMIN
 AmbientCapabilities=

@@ -48,6 +48,17 @@ pub struct HelperReadinessProbe {
     pub mutation_disabled_confirmed: bool,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct ProbeReadyRequest<'a> {
+    pub paths: &'a NetworkHelperInstallPaths,
+    pub unit_name: &'a str,
+    pub expected_service_uid: u32,
+    pub expected_binary_sha256: &'a str,
+    pub prior_pid: Option<u32>,
+    pub probe_peer: Option<(u32, u32)>,
+    pub expected_dropin: Option<&'a Path>,
+}
+
 /// Systemd + mount + live-IPC control contract implemented by `HostSystemdController`
 /// for production and by isolated `UserRuntimeSystemdController` / mocks in verification.
 pub trait HelperSystemController: Send + Sync {
@@ -94,6 +105,21 @@ pub trait HelperSystemController: Send + Sync {
         prior_pid: Option<u32>,
         probe_peer: Option<(u32, u32)>,
     ) -> ControllerFuture<'a, HelperReadinessProbe>;
+
+    /// Readiness probe permitting exactly one explicitly consented drop-in path.
+    fn probe_service_ready_with_dropin<'a>(
+        &'a self,
+        req: ProbeReadyRequest<'a>,
+    ) -> ControllerFuture<'a, HelperReadinessProbe> {
+        self.probe_service_ready(
+            req.paths,
+            req.unit_name,
+            req.expected_service_uid,
+            req.expected_binary_sha256,
+            req.prior_pid,
+            req.probe_peer,
+        )
+    }
 
     /// Test-only hook after switching `live_binary` and checkpointing `Switched`.
     fn after_switch_hook(&self) -> ControllerFuture<'_, ()> {

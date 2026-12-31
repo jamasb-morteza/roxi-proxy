@@ -4,12 +4,13 @@ use roxiproxy_installer::{
     errors::InstallError,
     network_helper::{
         actions::{
-            inspect_network_helper_host, install_network_helper, recover_network_helper,
-            rollback_network_helper, uninstall_network_helper, upgrade_network_helper,
+            disable_mutation_dropin, enable_mutation_dropin, inspect_network_helper_host,
+            install_network_helper, recover_network_helper, rollback_network_helper,
+            uninstall_network_helper, upgrade_network_helper,
         },
         dto::{
-            HelperInstallRequest, HelperRecoverRequest, HelperRollbackRequest,
-            HelperUninstallRequest, HelperUpgradeRequest,
+            HelperInstallRequest, HelperMutationDropinRequest, HelperRecoverRequest,
+            HelperRollbackRequest, HelperUninstallRequest, HelperUpgradeRequest,
         },
     },
 };
@@ -168,6 +169,40 @@ async fn execute(command: HelperInstallCommand) -> Result<serde_json::Value, Ins
                 uninstall_network_helper(&HelperUninstallRequest {
                     consent_confirmed: consent,
                     remove_empty_state_dir,
+                })
+                .await?
+            ))
+        }
+        HelperInstallCommand::EnableMutation {
+            allowed_uid,
+            socket_gid,
+            consent,
+        } => {
+            if !consent {
+                return Err(InstallError::ConsentRequired);
+            }
+            Ok(serde_json::json!(
+                enable_mutation_dropin(&HelperMutationDropinRequest {
+                    allowed_uid,
+                    socket_gid,
+                    consent_confirmed: consent,
+                })
+                .await?
+            ))
+        }
+        HelperInstallCommand::DisableMutation {
+            allowed_uid,
+            socket_gid,
+            consent,
+        } => {
+            if !consent {
+                return Err(InstallError::ConsentRequired);
+            }
+            Ok(serde_json::json!(
+                disable_mutation_dropin(&HelperMutationDropinRequest {
+                    allowed_uid,
+                    socket_gid,
+                    consent_confirmed: consent,
                 })
                 .await?
             ))

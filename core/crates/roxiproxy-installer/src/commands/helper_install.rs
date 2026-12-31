@@ -73,6 +73,24 @@ pub enum HelperInstallCommand {
         #[arg(long)]
         consent: bool,
     },
+    /// Install the opt-in RP-06B.07 capability drop-in override (10-mutation.conf).
+    EnableMutation {
+        #[arg(long)]
+        allowed_uid: u32,
+        #[arg(long)]
+        socket_gid: u32,
+        #[arg(long)]
+        consent: bool,
+    },
+    /// Remove the opt-in RP-06B.07 drop-in override and restore capability-free v1 status mode.
+    DisableMutation {
+        #[arg(long)]
+        allowed_uid: u32,
+        #[arg(long)]
+        socket_gid: u32,
+        #[arg(long)]
+        consent: bool,
+    },
     /// Internal readiness probe executed as the configured desktop peer via setpriv.
     #[command(hide = true)]
     ProbePeer {

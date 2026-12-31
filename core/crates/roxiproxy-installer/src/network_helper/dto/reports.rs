@@ -70,4 +70,16 @@ pub struct HelperPackagingStatusReport {
     pub unit_active_state: String,
     pub main_pid: u32,
     pub state_mount_valid: bool,
+    pub mutation_dropin_installed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HelperMutationDropinReport {
+    pub mutation_dropin_installed: bool,
+    pub dropin_path: PathBuf,
+    pub dropin_sha256: Option<String>,
+    pub main_pid: u32,
+    pub routing_enabled: bool,
+    pub mutation_supported: bool,
+    pub mutation_disabled_confirmed: bool,
 }

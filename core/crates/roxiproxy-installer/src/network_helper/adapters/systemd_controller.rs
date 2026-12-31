@@ -7,6 +7,7 @@ use crate::{
     network_helper::{
         contracts::{
             ControllerFuture, HelperReadinessProbe, HelperSystemController, HelperUnitState,
+            ProbeReadyRequest,
         },
         models::{NetworkHelperInstallPaths, StateMountInspection},
     },
@@ -197,13 +198,15 @@ async fn probe_helper_ipc_via_setpriv(
 
 async fn poll_service_ready_common(
     user: bool,
-    paths: &NetworkHelperInstallPaths,
-    unit_name: &str,
-    expected_service_uid: u32,
-    expected_binary_sha256: &str,
-    prior_pid: Option<u32>,
-    probe_peer: Option<(u32, u32)>,
+    req: ProbeReadyRequest<'_>,
 ) -> Result<HelperReadinessProbe, InstallError> {
+    let paths = req.paths;
+    let unit_name = req.unit_name;
+    let expected_service_uid = req.expected_service_uid;
+    let expected_binary_sha256 = req.expected_binary_sha256;
+    let prior_pid = req.prior_pid;
+    let probe_peer = req.probe_peer;
+    let expected_dropin = req.expected_dropin;
     let expected_unit_path = paths.service_unit_path();
     let deadline = Instant::now() + READINESS_TIMEOUT;
     loop {
@@ -213,13 +216,24 @@ async fn poll_service_ready_common(
             return Err(InstallError::ServiceNotReady);
         }
         if let Ok(state) = inspect_unit_common(user, unit_name).await {
-            if state.load == "not-found" || !state.dropins.is_empty() {
+            let dropin_ok = match expected_dropin {
+                None => state.dropins.is_empty(),
+                Some(path) => {
+                    let expected = path.to_str().unwrap_or("");
+                    !expected.is_empty() && state.dropins == expected
+                }
+            };
+            if state.load == "not-found" || !dropin_ok {
                 return Err(InstallError::ServiceNotReady);
             }
+            let unit_ok = state.load == "loaded"
+                && Path::new(&state.fragment) == expected_unit_path
+                && state.reload == "no"
+                && dropin_ok;
             if state.active == "active"
                 && state.pid > 0
                 && prior_pid.is_none_or(|old| old != state.pid)
-                && state.require_owned_at(&expected_unit_path).is_ok()
+                && unit_ok
                 && verify_live_process_exe(
                     state.pid,
                     expected_service_uid,
@@ -386,15 +400,25 @@ impl HelperSystemController for HostSystemdController {
         Box::pin(async move {
             poll_service_ready_common(
                 false,
-                paths,
-                unit_name,
-                expected_service_uid,
-                expected_binary_sha256,
-                prior_pid,
-                probe_peer,
+                ProbeReadyRequest {
+                    paths,
+                    unit_name,
+                    expected_service_uid,
+                    expected_binary_sha256,
+                    prior_pid,
+                    probe_peer,
+                    expected_dropin: None,
+                },
             )
             .await
         })
+    }
+
+    fn probe_service_ready_with_dropin<'a>(
+        &'a self,
+        req: ProbeReadyRequest<'a>,
+    ) -> ControllerFuture<'a, HelperReadinessProbe> {
+        Box::pin(async move { poll_service_ready_common(false, req).await })
     }
 }
 
@@ -602,12 +626,15 @@ pub(crate) mod test_user_controller {
             Box::pin(async move {
                 poll_service_ready_common(
                     true,
-                    paths,
-                    unit_name,
-                    expected_service_uid,
-                    expected_binary_sha256,
-                    prior_pid,
-                    probe_peer,
+                    ProbeReadyRequest {
+                        paths,
+                        unit_name,
+                        expected_service_uid,
+                        expected_binary_sha256,
+                        prior_pid,
+                        probe_peer,
+                        expected_dropin: None,
+                    },
                 )
                 .await
             })

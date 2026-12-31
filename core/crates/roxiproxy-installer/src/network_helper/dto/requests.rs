@@ -37,3 +37,11 @@ pub struct HelperUninstallRequest {
     pub consent_confirmed: bool,
     pub remove_empty_state_dir: bool,
 }
+
+/// Explicit consent request to install or remove the opt-in `RP-06B.07` mutation drop-in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HelperMutationDropinRequest {
+    pub allowed_uid: u32,
+    pub socket_gid: u32,
+    pub consent_confirmed: bool,
+}
