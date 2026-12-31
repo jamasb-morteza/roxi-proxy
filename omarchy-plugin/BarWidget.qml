@@ -688,7 +688,33 @@ BarWidget {
     worker.running = true
   }
   function pair(action) {
+    if (action === "once") {
+      const target = root.connectionListItems.find(p => p.id === profile.currentValue)
+      const coreMatch = target?.coreOnly
+        ? target
+        : (root.coreProfiles.find(p => p.id === profile.currentValue) ||
+           root.coreProfiles.find(p => String(p.label || "").trim().toLowerCase() === String(target?.label || "").trim().toLowerCase()))
+      if (coreMatch) {
+        launchAppViaCore(app.currentValue, coreMatch, electron.value)
+        return
+      }
+    }
     invoke(action, [app.currentValue, profile.currentValue, electron.value])
+  }
+  function launchAppViaCore(appId, coreItem, electronMode) {
+    if (coreAppLaunchProc.running || !appId || !coreItem) return
+    const home = Quickshell.env("HOME") ?? ""
+    if (!home.startsWith("/")) return
+    const bin = home.replace(/\/$/, "") + "/.local/bin/roxiproxy"
+    coreAppLaunchProc.command = [
+      bin, "app-launch", appId,
+      "--profile", coreItem.id,
+      "--revision", String(coreItem.revision),
+      "--electron", String(electronMode || "auto"),
+      "--consent", "--json"
+    ]
+    root.status = "Launching via Rust Core…"
+    coreAppLaunchProc.running = true
   }
 
   NativeHandlers.CoreBridge { id: nativeCore; externalBusy: nativeEngines.busy }
@@ -1058,6 +1084,19 @@ BarWidget {
       action = ""
       root.refreshCoreDesktopProxyStatus()
       if (!tunPoll.running && !worker.running) tunPoll.running = true
+    }
+  }
+  Process {
+    id: coreAppLaunchProc
+    stdout: StdioCollector { id: coreAppLaunchOut; waitForEnd: true }
+    onExited: function(code, status) {
+      let parsed = null
+      try { parsed = JSON.parse(String(coreAppLaunchOut.text || "")) } catch (_) {}
+      if (status === 0 && code === 0 && parsed?.ok === true && parsed?.data) {
+        root.status = "Launched via Rust Core (127.0.0.1:" + parsed.data.port + ")."
+      } else {
+        root.status = parsed?.error?.message || "Could not launch application via Rust Core."
+      }
     }
   }
   Process {
@@ -1619,15 +1658,15 @@ BarWidget {
                 }
                 Ui.PanelSeparator { Layout.fillWidth: true }
                 Ui.PanelSectionHeader { text: "Choose a connection"; foreground: Commons.Color.popups.text }
-                Selection { id: profile; model: root.profiles; triggerLabel: currentText || "No connections yet" }
+                Selection { id: profile; model: root.connectionListItems; triggerLabel: currentText || "No connections yet" }
                 Label {
                   Layout.fillWidth: true
-                  visible: !root.profiles.length
+                  visible: !root.connectionListItems.length
                   text: "Add a connection first to use it with this app."
                   opacity: 0.7
                 }
                 Action {
-                  visible: !root.profiles.length
+                  visible: !root.connectionListItems.length
                   text: "Add a connection"
                   onClicked: { root.activeTab = 1; root.proxyPage = 2 }
                 }
@@ -1635,7 +1674,7 @@ BarWidget {
                   Layout.fillWidth: true
                   spacing: Style.space(8)
                   enabled: root.hasPair
-                  Action { selected: true; text: "Launch once"; onClicked: root.pair("once") }
+                  Action { selected: true; text: coreAppLaunchProc.running ? "Launching…" : "Launch once"; enabled: !coreAppLaunchProc.running; onClicked: root.pair("once") }
                   Action {
                     text: root.savedAppChoice ? "✓ Always use · Saved" : "Always use · App Proxy"
                     background: root.savedAppChoice ? Qt.rgba(0.54, 0.80, 0.53, 0.10) : "transparent"

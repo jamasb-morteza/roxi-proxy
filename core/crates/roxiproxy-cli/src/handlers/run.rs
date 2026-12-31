@@ -147,6 +147,20 @@ pub fn run() -> ExitCode {
             }
         },
         #[cfg(target_os = "linux")]
+        Command::AppLaunch {
+            app_id,
+            profile,
+            revision,
+            electron,
+            consent,
+            args,
+        } => run_async(
+            actions::app_launch::launch(
+                &paths, &app_id, &profile, revision, &electron, consent, &args,
+            ),
+            cli.json,
+        ),
+        #[cfg(target_os = "linux")]
         Command::Profile { command } => {
             emit(actions::profile_admin::run(&paths, command), cli.json)
         }

@@ -151,6 +151,21 @@ pub enum Command {
         #[command(subcommand)]
         command: DesktopProxyCommand,
     },
+    /// Launch a desktop application once through a saved Core profile endpoint (no shell, no root).
+    #[cfg(target_os = "linux")]
+    AppLaunch {
+        app_id: String,
+        #[arg(long)]
+        profile: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long, default_value = "auto")]
+        electron: String,
+        #[arg(long)]
+        consent: bool,
+        #[arg(last = true)]
+        args: Vec<String>,
+    },
     /// Request termination of an owned instance; poll list to confirm exit.
     #[cfg(target_os = "linux")]
     StopInstance {
