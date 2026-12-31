@@ -1,7 +1,9 @@
 use crate::{
     paths::AppPaths,
     providers::{
-        adapters::applications::{application_processes, discover_applications},
+        adapters::applications::{
+            application_processes, discover_applications, discover_applications_fast,
+        },
         contracts::ProfileRepository,
         dto::{
             ApplicationGroupInfo, ApplicationInventory, ApplicationItem, ApplicationMutation,
@@ -83,7 +85,21 @@ pub fn initialize_applications(paths: &AppPaths, consent: bool) -> Result<u32, P
     SqliteProfiles::open_existing_writable(paths.data_dir())?.initialize_applications()
 }
 pub fn list_applications(paths: &AppPaths) -> Result<ApplicationInventory, ProviderError> {
-    let discovered = discover_applications()?;
+    list_applications_inner(paths, true)
+}
+/// Fast UI listing that omits 32 MiB ELF runtime scanning.
+pub fn list_applications_fast(paths: &AppPaths) -> Result<ApplicationInventory, ProviderError> {
+    list_applications_inner(paths, false)
+}
+fn list_applications_inner(
+    paths: &AppPaths,
+    scan_runtime: bool,
+) -> Result<ApplicationInventory, ProviderError> {
+    let discovered = if scan_runtime {
+        discover_applications()?
+    } else {
+        discover_applications_fast()?
+    };
     let mut saved = HashMap::new();
     let mut groups = HashMap::new();
     let mut group_policies = HashMap::new();
@@ -244,7 +260,7 @@ pub fn add_application(
         return Err(ProviderError::ConsentRequired);
     }
     let id = ApplicationId::parse(id)?;
-    let apps = discover_applications()?;
+    let apps = discover_applications_fast()?;
     let app = discovered_by_id(&apps, &id).ok_or(ProviderError::NotFound)?;
     let saved = SqliteProfiles::open_existing_writable(paths.data_dir())?.add_application(
         &id,

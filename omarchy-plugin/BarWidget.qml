@@ -16,6 +16,8 @@ import "native/actions/ManageGroups.js" as ManageGroupsAction
 import "native/dto/GroupInventory.js" as GroupInventoryDto
 import "native/actions/ReadCorePolicyStatus.js" as ReadCorePolicyStatusAction
 import "native/dto/CorePolicyStatus.js" as CorePolicyStatusDto
+import "native/actions/ManageCoreApplications.js" as ManageCoreAppsAction
+import "native/dto/CoreApplications.js" as CoreAppsDto
 import "whole-device" as Device
 import "whole-device/Policy.js" as DevicePolicy
 
@@ -30,11 +32,83 @@ BarWidget {
   property var installed: []
   property string newlyAddedApp: ""
   readonly property var availableApps: installed.filter(item => !apps.some(appItem => appItem.id === item.id))
+  property var coreSavedApps: []
+  property var coreAvailableApps: []
+  property var coreAppGroups: ({})
+  property var coreAppGroupMeta: ({})
+  property bool coreAppsInitialized: false
+  property string coreAppsError: ""
+  readonly property var effectiveApps: coreAppsInitialized ? coreSavedApps.map(item => ({
+    id: item.id,
+    label: item.label,
+    icon: item.icon,
+    group: item.groupId,
+    revision: item.revision,
+    coreManaged: true,
+    profile: item.individualPolicy?.profile_id || "",
+    effectiveProfile: item.effectivePolicy?.profile_id || "",
+    routing: {
+      configuredMode: item.individualPolicy?.mode || "legacy",
+      effectiveMode: item.effectivePolicy?.mode || "unknown",
+      policySource: item.effectivePolicy?.source || "none",
+      profile: item.effectivePolicy?.profile_id || "",
+      electron: item.individualPolicy?.compatibility || item.effectivePolicy?.compatibility || "auto",
+      routingReason: ""
+    },
+    detection: item.runtime || { runtime: "unknown", confidence: "unknown", evidence: [], warnings: [] }
+  })) : apps
+  readonly property var effectiveAvailableApps: coreAppsInitialized ? coreAvailableApps : availableApps
+  readonly property var effectiveAppGroups: coreAppsInitialized ? coreAppGroups : (groups.apps || ({}))
+  readonly property var effectiveAppGroupSettings: {
+    if (!coreAppsInitialized) return appGroupSettings
+    const out = {}
+    for (const gid of Object.keys(coreAppGroupMeta)) {
+      const p = coreAppGroupMeta[gid]?.policy
+      if (p?.profile_id) {
+        out[gid] = { profile: p.profile_id, electron: p.compatibility || "auto", revision: coreAppGroupMeta[gid].revision }
+      }
+    }
+    return out
+  }
+  function coreAppForId(id) {
+    if (!id) return null
+    const raw = String(id)
+    const norm = (raw.startsWith("desktop:") || raw.startsWith("exec:")) ? raw : ("desktop:" + raw)
+    return coreSavedApps.find(a => a.id === raw || a.id === norm) || null
+  }
+  function coreAppGroupForId(id) {
+    if (!id) return null
+    return coreAppGroupMeta[String(id)] || null
+  }
+  function refreshCoreApps() {
+    if (coreAppsListProc.running) return
+    const argv = ManageCoreAppsAction.listCommand(Quickshell.env("HOME") ?? "", true)
+    if (!argv.length) return
+    coreAppsListProc.command = argv
+    coreAppsListProc.running = true
+  }
+  function runCoreAppMutation(op, request, okMsg, errMsg) {
+    if (coreAppMutProc.running) return
+    const argv = ManageCoreAppsAction.mutationCommand(Quickshell.env("HOME") ?? "", op, request, true)
+    if (!argv.length) {
+      root.status = errMsg || "Could not update app in Rust Core."
+      return
+    }
+    coreAppMutProc.op = op
+    coreAppMutProc.okMsg = okMsg || "Updated app in Rust Core."
+    coreAppMutProc.errMsg = errMsg || "Could not update app in Rust Core."
+    coreAppMutProc.command = argv
+    coreAppMutProc.running = true
+  }
   function isolateBidi(value) { return "\u2068" + String(value || "") + "\u2069" }
   function addApplication(id) {
-    if (worker.running || !availableApps.some(item => item.id === id)) return
+    if (worker.running || coreAppMutProc.running || !effectiveAvailableApps.some(item => item.id === id)) return
     addAppPopover.close()
     newlyAddedApp = id
+    if (coreAppsInitialized) {
+      runCoreAppMutation("add", {id: id}, "Added application to Rust Core.", "Could not add application to Rust Core.")
+      return
+    }
     invoke("add-app", [id])
   }
   property var cores: []
@@ -223,7 +297,7 @@ BarWidget {
   property int activeTab: 0
   property bool legacyRefreshNeeded: false
   property string secretInput: ""
-  readonly property var selectedApp: selectedAppGroup ? undefined : apps.find(item => item.id === app.currentValue)
+  readonly property var selectedApp: selectedAppGroup ? undefined : effectiveApps.find(item => item.id === app.currentValue)
   readonly property var selectedAppProbe: selectedApp ? (lastAppProbes[selectedApp.id] || null) : null
   readonly property int appDetailsViewportHeight: appDetailsViewport.height
   readonly property int appDetailsContentHeight: appDetailsScroll.contentHeight
@@ -268,17 +342,17 @@ BarWidget {
     selectedApp.effectiveProfile === profile.currentValue &&
     modeValue(selectedApp?.routing?.electron ?? selectedApp?.electron) === electron.value
   )
-  readonly property bool savedGroupChoice: !!appGroupSettings[selectedAppGroup]?.profile &&
-    appGroupSettings[selectedAppGroup].profile === groupProxy.currentValue &&
-    modeValue(appGroupSettings[selectedAppGroup].electron) === groupElectron.value
+  readonly property bool savedGroupChoice: !!effectiveAppGroupSettings[selectedAppGroup]?.profile &&
+    effectiveAppGroupSettings[selectedAppGroup].profile === groupProxy.currentValue &&
+    modeValue(effectiveAppGroupSettings[selectedAppGroup].electron) === groupElectron.value
 
   function restoreSavedChoice() {
     if (selectedAppGroup) {
-      const rule = appGroupSettings[selectedAppGroup]
-      groupProxy.currentValue = rule?.profile || profiles[0]?.id || ""
+      const rule = effectiveAppGroupSettings[selectedAppGroup]
+      groupProxy.currentValue = rule?.profile || connectionListItems[0]?.id || ""
       groupElectron.value = modeValue(rule?.electron)
     } else if (selectedApp) {
-      profile.currentValue = selectedApp.effectiveProfile || selectedApp.profile || profiles[0]?.id || ""
+      profile.currentValue = selectedApp.effectiveProfile || selectedApp.profile || connectionListItems[0]?.id || ""
       electron.value = modeValue(selectedApp?.routing?.electron ?? selectedApp.electron)
     }
   }
@@ -556,12 +630,14 @@ BarWidget {
   property int proxyPage: 0
   property var pendingListDeletion: null
   function requestListDeletion(collection, kind, id, anchor) {
-    if (!id || worker.running || coreDeleteProc.running || coreRenameProc.running || (collection === "profiles" && probeWorker.running)) return
+    if (!id || worker.running || coreDeleteProc.running || coreRenameProc.running || coreAppMutProc.running || (collection === "profiles" && probeWorker.running)) return
     const isCoreGroup = collection === "profiles" && kind === "group" && String(id).startsWith("__core_grp:")
     const coreGrp = isCoreGroup ? coreGroups.find(g => ("__core_grp:" + g.id) === id) : null
-    const sourceList = collection === "apps" ? apps : connectionListItems
+    const coreAppGrp = collection === "apps" && kind === "group" ? coreAppGroupForId(id) : null
+    const coreAppItem = collection === "apps" && kind !== "group" && coreAppsInitialized ? coreAppForId(id) : null
+    const sourceList = collection === "apps" ? effectiveApps : connectionListItems
     const item = kind === "group" ? null : sourceList.find(x => x.id === id)
-    const name = isCoreGroup ? coreGrp?.label : (kind === "group" ? groups[collection]?.[id] : item?.label)
+    const name = isCoreGroup ? coreGrp?.label : (coreAppGrp ? coreAppGrp.label : (kind === "group" ? groups[collection]?.[id] : item?.label))
     if (!name) return
     if (!anchor) return
     deletionPopover.close()
@@ -572,7 +648,9 @@ BarWidget {
       name: name,
       coreOnly: !!item?.coreOnly,
       coreGroupId: coreGrp ? coreGrp.id : "",
-      revision: coreGrp ? coreGrp.revision : (item?.revision || 0)
+      coreAppGroupId: coreAppGrp ? coreAppGrp.id : "",
+      coreAppId: coreAppItem ? coreAppItem.id : "",
+      revision: coreGrp ? coreGrp.revision : (coreAppGrp ? coreAppGrp.revision : (coreAppItem ? coreAppItem.revision : (item?.revision || 0)))
     }
     const point = anchor.mapToItem(body, 0, 0)
     const inset = Style.space(4)
@@ -587,11 +665,30 @@ BarWidget {
   }
   function confirmListDeletion() {
     const request = pendingListDeletion
-    if (!request || worker.running || coreDeleteProc.running || coreRenameProc.running || (request.collection === "profiles" && probeWorker.running)) return
+    if (!request || worker.running || coreDeleteProc.running || coreRenameProc.running || coreAppMutProc.running || (request.collection === "profiles" && probeWorker.running)) return
     deletionPopover.close()
     pendingListDeletion = null
     if (request.coreOnly) {
       deleteCoreProfile(request)
+      return
+    }
+    if (request.coreAppGroupId) {
+      if (root.selectedAppGroup === request.coreAppGroupId) root.selectedAppGroup = ""
+      runCoreAppMutation(
+        "group-delete",
+        {id: request.coreAppGroupId, revision: request.revision},
+        "Deleted app group \"" + request.name + "\" from Rust Core.",
+        "Could not delete app group from Rust Core."
+      )
+      return
+    }
+    if (request.coreAppId) {
+      runCoreAppMutation(
+        "remove",
+        {id: request.coreAppId, revision: request.revision},
+        "Removed \"" + request.name + "\" from Rust Core.",
+        "Could not remove app from Rust Core."
+      )
       return
     }
     if (request.coreGroupId) {
@@ -616,6 +713,7 @@ BarWidget {
   onActiveTabChanged: {
     deletionPopover.close(); addAppPopover.close()
     if (root.opened) {
+      if (root.activeTab === 0) root.refreshCoreApps()
       if (root.activeTab === 0 || root.activeTab === 2) root.refreshCorePolicyStatus()
       if (root.activeTab === 1) { root.refreshCoreProfiles(); root.refreshCoreGroups() }
       else if (root.activeTab === 3) {
@@ -742,6 +840,7 @@ BarWidget {
     legacyRefreshNeeded = false
     refreshCoreProfiles()
     refreshCoreGroups()
+    refreshCoreApps()
     refreshCorePolicyStatus()
     refreshCoreDesktopProxyStatus()
     refreshCoreLaunchers()
@@ -952,6 +1051,60 @@ BarWidget {
         root.coreGroupMoveQueue = []
       }
       Qt.callLater(() => root.runNextCoreGroupMove())
+    }
+  }
+
+  Process {
+    id: coreAppsListProc
+    stdout: StdioCollector { id: coreAppsListOut; waitForEnd: true }
+    onExited: function(code, status) {
+      const decoded = CoreAppsDto.decodeInventory(coreAppsListOut.text, code, status)
+      if (decoded.error) {
+        root.coreAppsError = decoded.error
+        return
+      }
+      root.coreAppsError = ""
+      root.coreAppsInitialized = decoded.initialized
+      root.coreSavedApps = decoded.savedApps
+      root.coreAvailableApps = decoded.availableApps
+      root.coreAppGroups = decoded.groups
+      root.coreAppGroupMeta = decoded.groupMeta
+      if (decoded.initialized) {
+        root.coreSavedAppsCount = decoded.savedApps.length
+        if (root.selectedAppGroup && !decoded.groupMeta[root.selectedAppGroup]) root.selectedAppGroup = ""
+        if (root.newlyAddedApp) {
+          const added = decoded.savedApps.find(a => a.id === root.newlyAddedApp)
+          if (added) {
+            root.selectedAppGroup = ""
+            app.currentValue = added.id
+          }
+          root.newlyAddedApp = ""
+        }
+      }
+    }
+  }
+
+  Process {
+    id: coreAppMutProc
+    property string op: ""
+    property string okMsg: ""
+    property string errMsg: ""
+    stdout: StdioCollector { id: coreAppMutOut; waitForEnd: true }
+    onExited: function(code, status) {
+      const decoded = CoreAppsDto.decodeMutation(coreAppMutOut.text, code, status)
+      const doneOp = op
+      const doneOk = okMsg
+      const doneErr = errMsg
+      op = ""
+      okMsg = ""
+      errMsg = ""
+      if (decoded.error) {
+        root.status = (doneErr || "Could not update app in Rust Core.") + " (" + decoded.error + ")"
+        if (doneOp === "add") root.newlyAddedApp = ""
+        return
+      }
+      root.status = doneOk || "Updated app in Rust Core."
+      root.refreshCoreApps()
     }
   }
 
@@ -1472,7 +1625,7 @@ BarWidget {
         modal: true
         dim: false
         closePolicy: Controls.Popup.CloseOnEscape | Controls.Popup.CloseOnPressOutside
-        readonly property var matches: root.availableApps.filter(item => {
+        readonly property var matches: root.effectiveAvailableApps.filter(item => {
           const query = addAppSearch.text.trim().toLowerCase()
           return !query || item.label.toLowerCase().includes(query) || item.id.toLowerCase().includes(query)
         })
@@ -1560,7 +1713,7 @@ BarWidget {
           Label {
             Layout.fillWidth: true
             visible: !appResults.count
-            text: root.availableApps.length ? "No matching applications" : "All available applications are already added"
+            text: root.effectiveAvailableApps.length ? "No matching applications" : "All available applications are already added"
             font.pixelSize: Style.font.caption
             opacity: 0.7
           }
@@ -1621,9 +1774,15 @@ BarWidget {
               Layout.fillWidth: true
               Action {
                 text: "Create group"
-                enabled: !worker.running && appGroupName.length > 0
+                enabled: !worker.running && !coreAppMutProc.running && appGroupName.text.trim().length > 0
                 onClicked: {
-                  root.invoke("group-create", ["apps", appGroupName.text])
+                  const label = appGroupName.text.trim()
+                  if (!label) return
+                  if (root.coreAppsInitialized) {
+                    root.runCoreAppMutation("group-create", {label: label}, "Created app group \"" + label + "\" in Rust Core.", "Could not create app group in Rust Core.")
+                  } else {
+                    root.invoke("group-create", ["apps", label])
+                  }
                   appGroupName.clear()
                 }
               }
@@ -1631,18 +1790,31 @@ BarWidget {
           }
 
           GroupTree {
-            enabled: !worker.running && !appProbeWorker.running
-            deletionEnabled: !worker.running && !appProbeWorker.running
+            enabled: !worker.running && !appProbeWorker.running && !coreAppMutProc.running
+            deletionEnabled: !worker.running && !appProbeWorker.running && !coreAppMutProc.running
             onDeleteRequested: function(kind, id, anchor) { root.requestListDeletion("apps", kind, id, anchor) }
             onRenameRequested: function(kind, id, name) {
               deletionPopover.close()
-              if (kind === "group") root.invoke("group-rename", ["apps", id, name])
-              else root.invoke("rename-app", [id, name])
+              if (kind === "group") {
+                const grp = root.coreAppGroupForId(id)
+                if (grp) {
+                  root.runCoreAppMutation("group-rename", {id: grp.id, revision: grp.revision, label: name}, "Renamed app group to \"" + name + "\" in Rust Core.", "Could not rename app group in Rust Core.")
+                  return
+                }
+                root.invoke("group-rename", ["apps", id, name])
+              } else {
+                const ca = root.coreAppsInitialized ? root.coreAppForId(id) : null
+                if (ca) {
+                  root.runCoreAppMutation("rename", {id: ca.id, revision: ca.revision, label: name}, "Renamed app to \"" + name + "\" in Rust Core.", "Could not rename app in Rust Core.")
+                  return
+                }
+                root.invoke("rename-app", [id, name])
+              }
             }
             Layout.fillWidth: true
             Layout.fillHeight: true
-            items: root.apps
-            groups: root.groups.apps || ({})
+            items: root.effectiveApps
+            groups: root.effectiveAppGroups
             collection: "apps"
             lastAppProbes: root.lastAppProbes
             checkingAppId: root.checkingAppId
@@ -1651,12 +1823,21 @@ BarWidget {
             selectedGroup: root.selectedAppGroup || "__none"
             onItemSelected: function(id) { root.appAdvanced = false; root.selectedAppGroup = ""; app.currentValue = id }
             onGroupSelected: function(id) { root.selectedAppGroup = id }
-            onMoveRequested: function(id, group) { root.invoke("group-assign", ["apps", id, group]) }
+            onMoveRequested: function(id, group) {
+              const ca = root.coreAppsInitialized ? root.coreAppForId(id) : null
+              if (ca) {
+                root.runCoreAppMutation("group-assign", {id: ca.id, revision: ca.revision, group: group || ""}, "Moved app in Rust Core.", "Could not move app in Rust Core.")
+                return
+              }
+              root.invoke("group-assign", ["apps", id, group])
+            }
           }
           Label {
             Layout.fillWidth: true
             visible: root.coreSavedAppsCount >= 0
-            text: "Rust Core: " + root.coreSavedAppsCount + " saved apps · live app routing pending"
+            text: root.coreAppsInitialized
+              ? "Rust Core: " + root.coreSavedAppsCount + " saved apps"
+              : "Rust Core: " + root.coreSavedAppsCount + " saved apps · live app routing pending"
             font.pixelSize: Style.font.caption
             opacity: 0.6
             wrapMode: Text.Wrap
@@ -1680,7 +1861,7 @@ BarWidget {
           visible: !root.selectedAppGroup
 
           // Retain the selected ID across refreshes and keep it available to System routing.
-          Selection { id: app; model: root.apps; visible: false }
+          Selection { id: app; model: root.effectiveApps; visible: false }
 
           RowLayout {
             Layout.fillWidth: true
@@ -1705,7 +1886,7 @@ BarWidget {
               Label {
                 Layout.fillWidth: true
                 text: root.selectedApp ? (root.selectedApp?.effectiveProfile ?
-                  "Saved connection: " + root.isolateBidi(root.profiles.find(item => item.id === root.selectedApp.effectiveProfile)?.label || "—") : "No connection assigned") : "Use + to add an application."
+                  "Saved connection: " + root.isolateBidi(root.connectionListItems.find(item => item.id === root.selectedApp.effectiveProfile)?.label || "—") : "No connection assigned") : "Use + to add an application."
                 horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
                 font.pixelSize: Style.font.caption
                 opacity: 0.65
@@ -1750,9 +1931,9 @@ BarWidget {
                 Label {
                   Layout.fillWidth: true
                   text: root.selectedApp?.routing?.profile
-                    ? "Effective app proxy: " + root.isolateBidi(root.profiles.find(p => p.id === root.selectedApp.routing.profile)?.label || "Missing profile")
+                    ? "Effective app proxy: " + root.isolateBidi(root.connectionListItems.find(p => p.id === root.selectedApp.routing.profile)?.label || "Missing profile")
                     : root.selectedApp?.routing?.systemProfileCandidate
-                      ? "Configured TUN candidate (not verified): " + root.isolateBidi(root.profiles.find(p => p.id === root.selectedApp.routing.systemProfileCandidate)?.label || "Unknown")
+                      ? "Configured TUN candidate (not verified): " + root.isolateBidi(root.connectionListItems.find(p => p.id === root.selectedApp.routing.systemProfileCandidate)?.label || "Unknown")
                       : "No app-level proxy selected"
                   horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
                   wrapMode: Text.Wrap
@@ -1889,9 +2070,21 @@ BarWidget {
                 Ui.Dropdown {
                   Layout.fillWidth: true
                   label: "Application group"
-                  options: root.groupOptions("apps", false)
+                  options: {
+                    if (!root.coreAppsInitialized) return root.groupOptions("apps", false)
+                    const opts = [{value: "", label: "Ungrouped"}]
+                    for (const gid of Object.keys(root.coreAppGroups)) opts.push({value: gid, label: root.isolateBidi(root.coreAppGroups[gid])})
+                    return opts
+                  }
                   value: root.selectedApp?.group || ""
-                  onChanged: function(group) { root.invoke("group-assign", ["apps", app.currentValue, group]) }
+                  onChanged: function(group) {
+                    const ca = root.coreAppsInitialized ? root.coreAppForId(app.currentValue) : null
+                    if (ca) {
+                      root.runCoreAppMutation("group-assign", {id: ca.id, revision: ca.revision, group: group || ""}, "Updated app group in Rust Core.", "Could not update app group in Rust Core.")
+                      return
+                    }
+                    root.invoke("group-assign", ["apps", app.currentValue, group])
+                  }
                 }
                 RowLayout {
                   Layout.fillWidth: true
@@ -1937,28 +2130,28 @@ BarWidget {
           visible: !!root.selectedAppGroup
           spacing: Style.space(12)
           Label {
-            text: root.groups.apps?.[root.selectedAppGroup] || ""
+            text: root.effectiveAppGroups[root.selectedAppGroup] || ""
             font.pixelSize: Style.font.subtitle
             font.bold: true
           }
           Label {
             Layout.fillWidth: true
-            text: root.apps.filter(a => a.group === root.selectedAppGroup).length + " apps · one shared connection"
+            text: root.effectiveApps.filter(a => a.group === root.selectedAppGroup).length + " apps · one shared connection"
             font.pixelSize: Style.font.caption
             opacity: 0.7
           }
           Ui.PanelSeparator { Layout.fillWidth: true }
           Label {
             Layout.fillWidth: true
-            text: root.appGroupSettings[root.selectedAppGroup]?.profile
-              ? "Saved connection: " + root.isolateBidi(root.profiles.find(p => p.id === root.appGroupSettings[root.selectedAppGroup].profile)?.label || "—")
+            text: root.effectiveAppGroupSettings[root.selectedAppGroup]?.profile
+              ? "Saved connection: " + root.isolateBidi(root.connectionListItems.find(p => p.id === root.effectiveAppGroupSettings[root.selectedAppGroup].profile)?.label || "—")
               : "No shared connection assigned"
             horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
             font.bold: true
           }
-          Selection { id: groupProxy; model: root.profiles; triggerLabel: currentText || "No connections yet" }
+          Selection { id: groupProxy; model: root.connectionListItems; triggerLabel: currentText || "No connections yet" }
           Action {
-            visible: !root.profiles.length
+            visible: !root.connectionListItems.length
             text: "Add a connection"
             onClicked: { root.activeTab = 1; root.proxyPage = 2 }
           }
@@ -1968,17 +2161,43 @@ BarWidget {
             foreground: root.savedGroupChoice ? "#8acb88" : Commons.Color.popups.text
             accent: root.savedGroupChoice ? "#8acb88" : Commons.Color.accent
             text: root.savedGroupChoice ? "✓ Always use · Saved" : "Always use for this group"
-            enabled: !worker.running && groupProxy.currentIndex >= 0
-            onClicked: if (!root.savedGroupChoice) root.invoke("group-default", [root.selectedAppGroup, groupProxy.currentValue, groupElectron.value])
+            enabled: !worker.running && !coreAppMutProc.running && groupProxy.currentIndex >= 0
+            onClicked: {
+              if (root.savedGroupChoice) return
+              const grp = root.coreAppGroupForId(root.selectedAppGroup)
+              const coreMatch = root.selectedCoreMatchForProfile(groupProxy.currentValue)
+              if (grp && coreMatch) {
+                root.runCoreAppMutation(
+                  "set-group-rule",
+                  {id: grp.id, revision: grp.revision, profileId: coreMatch.id, profileRevision: coreMatch.revision, compatibility: groupElectron.value},
+                  "Saved shared connection for group in Rust Core.",
+                  "Could not save shared connection in Rust Core."
+                )
+                return
+              }
+              root.invoke("group-default", [root.selectedAppGroup, groupProxy.currentValue, groupElectron.value])
+            }
           }
           Action {
-            visible: !!root.appGroupSettings[root.selectedAppGroup]?.profile
+            visible: !!root.effectiveAppGroupSettings[root.selectedAppGroup]?.profile
             text: "Remove shared connection"
             foreground: "#ff7777"
             accent: "#ff7777"
             bordered: false
-            enabled: !worker.running
-            onClicked: root.invoke("group-clear", [root.selectedAppGroup])
+            enabled: !worker.running && !coreAppMutProc.running
+            onClicked: {
+              const grp = root.coreAppGroupForId(root.selectedAppGroup)
+              if (grp) {
+                root.runCoreAppMutation(
+                  "clear-group-rule",
+                  {id: grp.id, revision: grp.revision},
+                  "Cleared shared connection for group in Rust Core.",
+                  "Could not clear shared connection in Rust Core."
+                )
+                return
+              }
+              root.invoke("group-clear", [root.selectedAppGroup])
+            }
           }
           Label {
             Layout.fillWidth: true

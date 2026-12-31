@@ -553,13 +553,29 @@ pub(super) fn walk_desktops(root: &Path, dir: &Path, depth: usize, files: &mut V
         }
     }
 }
+fn unscanned_runtime() -> RuntimeDetection {
+    RuntimeDetection {
+        runtime: ApplicationRuntime::Unknown,
+        confidence: RuntimeConfidence::Unknown,
+        evidence: Vec::new(),
+        warnings: Vec::new(),
+        strategy: "manual",
+    }
+}
 fn desktop_app(path: &Path, id: String) -> Option<DiscoveredApplication> {
+    desktop_app_inner(path, id, true)
+}
+fn desktop_app_inner(path: &Path, id: String, scan_runtime: bool) -> Option<DiscoveredApplication> {
     let raw = read_regular(path, MAX_DESKTOP_BYTES);
     let (name, description, icon, _exec, argv) = parse_entry(&raw)?;
     let source = source_for(&argv);
     let args = unwrapped(&argv);
     let executable = args.first().and_then(|v| resolve_executable(v));
-    let detection = runtime(&argv, executable.as_deref(), &source);
+    let detection = if scan_runtime {
+        runtime(&argv, executable.as_deref(), &source)
+    } else {
+        unscanned_runtime()
+    };
     Some(DiscoveredApplication {
         id,
         label: name,
@@ -578,6 +594,13 @@ fn stable_executable_id(path: &Path) -> String {
     format!("exec:{}", hex::encode(&hash.as_ref()[..16]))
 }
 pub(super) fn user_executables(home: &Path, wanted: Option<&str>) -> Vec<DiscoveredApplication> {
+    user_executables_inner(home, wanted, true)
+}
+fn user_executables_inner(
+    home: &Path,
+    wanted: Option<&str>,
+    scan_runtime: bool,
+) -> Vec<DiscoveredApplication> {
     let mut output = Vec::new();
     let mut seen = HashSet::new();
     for dir in [
@@ -623,7 +646,11 @@ pub(super) fn user_executables(home: &Path, wanted: Option<&str>) -> Vec<Discove
                 "user-executable"
             }
             .to_string();
-            let detection = runtime(&argv, Some(&real), &source);
+            let detection = if scan_runtime {
+                runtime(&argv, Some(&real), &source)
+            } else {
+                unscanned_runtime()
+            };
             output.push(DiscoveredApplication {
                 id,
                 label: real
@@ -648,6 +675,13 @@ pub fn discover_from_directories(
     home: &Path,
     roots: &[PathBuf],
 ) -> Result<Vec<DiscoveredApplication>, ProviderError> {
+    discover_from_directories_inner(home, roots, true)
+}
+fn discover_from_directories_inner(
+    home: &Path,
+    roots: &[PathBuf],
+    scan_runtime: bool,
+) -> Result<Vec<DiscoveredApplication>, ProviderError> {
     let mut seen = HashSet::new();
     let mut apps = Vec::new();
     for root in roots {
@@ -661,7 +695,7 @@ pub fn discover_from_directories(
             if !seen.insert(id.clone()) {
                 continue;
             }
-            if let Some(app) = desktop_app(&path, id) {
+            if let Some(app) = desktop_app_inner(&path, id, scan_runtime) {
                 apps.push(app)
             }
             if apps.len() >= MAX_APPLICATIONS {
@@ -669,7 +703,7 @@ pub fn discover_from_directories(
             }
         }
     }
-    apps.extend(user_executables(home, None));
+    apps.extend(user_executables_inner(home, None, scan_runtime));
     apps.sort_by(|a, b| {
         a.label
             .to_lowercase()
@@ -680,6 +714,15 @@ pub fn discover_from_directories(
     Ok(apps)
 }
 pub fn discover_applications() -> Result<Vec<DiscoveredApplication>, ProviderError> {
+    discover_applications_inner(true)
+}
+/// Fast desktop/user-executable discovery that skips 32 MiB ELF runtime scanning.
+pub fn discover_applications_fast() -> Result<Vec<DiscoveredApplication>, ProviderError> {
+    discover_applications_inner(false)
+}
+fn discover_applications_inner(
+    scan_runtime: bool,
+) -> Result<Vec<DiscoveredApplication>, ProviderError> {
     let home = env::var_os("HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
@@ -688,7 +731,7 @@ pub fn discover_applications() -> Result<Vec<DiscoveredApplication>, ProviderErr
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .unwrap_or_else(|| home.join(".local/share"));
-    discover_applications_at(&home, &data_home)
+    discover_from_directories_inner(&home, &desktop_roots(&home, &data_home), scan_runtime)
 }
 
 fn desktop_entry_paths(path: &Path) -> Option<ApplicationEntryPaths> {
@@ -813,12 +856,6 @@ pub fn discover_application_for_paths(
         }
     }
     Err(ProviderError::NotFound)
-}
-fn discover_applications_at(
-    home: &Path,
-    data_home: &Path,
-) -> Result<Vec<DiscoveredApplication>, ProviderError> {
-    discover_from_directories(home, &desktop_roots(home, data_home))
 }
 pub(super) fn desktop_roots(home: &Path, data_home: &Path) -> Vec<PathBuf> {
     let mut roots = vec![data_home.join("applications")];

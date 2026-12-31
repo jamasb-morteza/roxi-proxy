@@ -82,7 +82,11 @@ pub fn run(
         Init { consent } => ApplicationAdminResponse::Initialized {
             schema_version: actions::initialize_applications(paths, consent)?,
         },
-        List => ApplicationAdminResponse::Inventory(Box::new(actions::list_applications(paths)?)),
+        List { fast } => ApplicationAdminResponse::Inventory(Box::new(if fast {
+            actions::list_applications_fast(paths)?
+        } else {
+            actions::list_applications(paths)?
+        })),
         Add { id, consent } => {
             ApplicationAdminResponse::Mutation(actions::add_application(paths, &id, consent)?)
         }

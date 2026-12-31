@@ -664,7 +664,11 @@ pub enum ApplicationAdminCommand {
         consent: bool,
     },
     /// Read-only desktop/runtime/process discovery and saved app policy inventory.
-    List,
+    List {
+        /// Skip 32 MiB ELF runtime scanning for fast UI refreshes.
+        #[arg(long)]
+        fast: bool,
+    },
     /// Add one discovered application to the managed catalog.
     Add {
         id: String,
