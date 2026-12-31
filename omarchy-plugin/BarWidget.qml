@@ -9,6 +9,8 @@ import qs.Ui
 import qs.Ui as Ui
 import "native/handlers" as NativeHandlers
 import "native/views" as NativeViews
+import "native/actions/ReadProfiles.js" as ReadProfilesAction
+import "native/dto/ProfileInventory.js" as ProfileInventoryDto
 import "whole-device" as Device
 import "whole-device/Policy.js" as DevicePolicy
 
@@ -231,17 +233,87 @@ BarWidget {
   }
 
   property string selectedProxyId: ""
+  property var coreProfiles: []
+  property var coreProfilesAccum: []
+  property var coreProfilesAfter: null
+  property int coreProfilesPages: 0
+  property string coreProfilesError: ""
+  readonly property var legacyProfileLabels: {
+    const map = {}
+    for (const item of profiles) {
+      map[String(item.label || "").trim().toLowerCase()] = true
+    }
+    return map
+  }
+  readonly property var coreOnlyProfiles: {
+    const out = []
+    for (const p of coreProfiles) {
+      const lbl = String(p.label || "").trim().toLowerCase()
+      if (!profiles.some(x => x.id === p.id) && !legacyProfileLabels[lbl]) {
+        out.push({
+          id: p.id,
+          label: p.label,
+          group: "__rust_core",
+          coreOnly: true,
+          revision: p.revision,
+          engine: p.engine,
+          protocol: p.protocol,
+          transport: p.transport,
+          security: p.security,
+          has_credential: p.has_credential
+        })
+      }
+    }
+    return out
+  }
+  readonly property var connectionListItems: coreOnlyProfiles.concat(profiles)
+  readonly property var connectionListGroups: {
+    const out = {}
+    if (coreOnlyProfiles.length > 0) out["__rust_core"] = "Saved in Core"
+    const base = groups.profiles || {}
+    for (const k of Object.keys(base)) out[k] = base[k]
+    return out
+  }
   readonly property var selectedProxy: selectedProxyGroup ? undefined : profiles.find(item => item.id === selectedProxyId)
+  readonly property var selectedCoreProfile: selectedProxyGroup ? undefined : coreOnlyProfiles.find(item => item.id === selectedProxyId)
+  function refreshCoreProfiles() {
+    if (coreListProc.running) return
+    coreProfilesAccum = []
+    coreProfilesAfter = null
+    coreProfilesPages = 0
+    coreProfilesError = ""
+    const argv = ReadProfilesAction.command(Quickshell.env("HOME") ?? "", null)
+    if (!argv.length) return
+    coreListProc.command = argv
+    coreListProc.running = true
+  }
+  function deleteCoreProfile(item) {
+    if (!item || coreDeleteProc.running) return
+    const home = Quickshell.env("HOME") ?? ""
+    if (!home.startsWith("/")) return
+    coreDeleteProc.targetId = item.id
+    coreDeleteProc.command = [home.replace(/\/$/, "") + "/.local/bin/roxiproxy",
+      "profile", "delete", item.id, "--revision", String(item.revision), "--consent", "--json"]
+    coreDeleteProc.running = true
+  }
   property int proxyPage: 0
   property var pendingListDeletion: null
   function requestListDeletion(collection, kind, id, anchor) {
-    if (!id || worker.running || (collection === "profiles" && probeWorker.running)) return
-    const name = kind === "group" ? groups[collection]?.[id] :
-      (collection === "apps" ? apps : profiles).find(item => item.id === id)?.label
+    if (!id || worker.running || coreDeleteProc.running || (collection === "profiles" && probeWorker.running)) return
+    const sourceList = collection === "apps" ? apps : connectionListItems
+    const item = kind === "group" ? null : sourceList.find(x => x.id === id)
+    const name = kind === "group" ? groups[collection]?.[id] : item?.label
     if (!name) return
     if (!anchor) return
     deletionPopover.close()
-    pendingListDeletion = {collection: collection, kind: kind, id: id, name: name}
+    pendingListDeletion = {
+      collection: collection,
+      kind: kind,
+      id: id,
+      name: name,
+      coreOnly: !!item?.coreOnly,
+      revision: item?.revision || 0
+    }
     const point = anchor.mapToItem(body, 0, 0)
     const inset = Style.space(4)
     const gap = Style.space(6)
@@ -255,9 +327,13 @@ BarWidget {
   }
   function confirmListDeletion() {
     const request = pendingListDeletion
-    if (!request || worker.running || (request.collection === "profiles" && probeWorker.running)) return
+    if (!request || worker.running || coreDeleteProc.running || (request.collection === "profiles" && probeWorker.running)) return
     deletionPopover.close()
     pendingListDeletion = null
+    if (request.coreOnly) {
+      deleteCoreProfile(request)
+      return
+    }
     if (request.kind === "group") {
       invoke("group-delete", [request.collection, request.id])
     } else {
@@ -270,8 +346,11 @@ BarWidget {
   onActiveTabChanged: {
     deletionPopover.close(); addAppPopover.close()
     if (root.opened) {
-      if (root.activeTab === 4) nativeCore.refresh()
-      else if (root.activeTab === 3) nativeEngines.refresh()
+      if (root.activeTab === 1) root.refreshCoreProfiles()
+      else if (root.activeTab === 3) {
+        nativeEngines.refresh()
+        if (coreStatusToggle.expanded) nativeCore.refresh()
+      }
       else if (root.legacyRefreshNeeded && !worker.running) {
         root.legacyRefreshNeeded = false
         root.invoke("list", [])
@@ -386,10 +465,14 @@ BarWidget {
   function open() {
     tunLoaded = false
     panel.open = true
-    legacyRefreshNeeded = root.activeTab === 4
-    if (legacyRefreshNeeded) nativeCore.refresh()
-    else if (root.activeTab === 3) nativeEngines.refresh()
-    else invoke("list", [])
+    legacyRefreshNeeded = false
+    refreshCoreProfiles()
+    if (root.activeTab === 3) {
+      nativeEngines.refresh()
+      if (coreStatusToggle.expanded) nativeCore.refresh()
+    } else {
+      invoke("list", [])
+    }
   }
   function invoke(action, args, input) {
     if (worker.running || appProbeWorker.running) return
@@ -421,6 +504,16 @@ BarWidget {
   NativeHandlers.ManualConnectionBridge {
     id: nativeManualConnection
     allowed: (root.opened || root.pickingSshKey) && root.activeTab === 1 && root.proxyPage === 2 && root.importMethod === "manual" && !worker.running
+    onCompleted: {
+      if (receipt && receipt.profile && receipt.profile.id) {
+        const savedId = receipt.profile.id
+        root.status = "Saved \"" + (receipt.profile.spec?.label || "") + "\" to Rust Core."
+        root.refreshCoreProfiles()
+        root.selectedProxyGroup = ""
+        root.selectedProxyId = savedId
+        root.proxyPage = 0
+      }
+    }
     onBeforeKeyFilePick: {
       root.pickingSshKey = true
       root.restorePanelAfterPicker = root.restorePanelAfterPicker || panel.open
@@ -432,6 +525,51 @@ BarWidget {
         root.restorePanelAfterPicker = false
         panel.open = true
       }
+    }
+  }
+
+  Process {
+    id: coreListProc
+    stdout: StdioCollector { id: coreListOut; waitForEnd: true }
+    onExited: function(code, status) {
+      const decoded = ProfileInventoryDto.decode(coreListOut.text, code, status, root.coreProfilesAfter)
+      if (decoded.error) {
+        root.coreProfilesError = decoded.error
+        return
+      }
+      const combined = root.coreProfilesAccum.concat(decoded.profiles)
+      if (decoded.next_after !== null && root.coreProfilesPages < 4) {
+        root.coreProfilesAccum = combined
+        root.coreProfilesAfter = decoded.next_after
+        root.coreProfilesPages += 1
+        const argv = ReadProfilesAction.command(Quickshell.env("HOME") ?? "", decoded.next_after)
+        if (argv.length) {
+          coreListProc.command = argv
+          coreListProc.running = true
+          return
+        }
+      }
+      root.coreProfiles = combined
+      root.coreProfilesAccum = []
+      root.coreProfilesAfter = null
+      root.coreProfilesPages = 0
+      root.coreProfilesError = ""
+    }
+  }
+
+  Process {
+    id: coreDeleteProc
+    property string targetId: ""
+    stdout: StdioCollector { id: coreDeleteOut; waitForEnd: true }
+    onExited: function(code, status) {
+      if (status === 0 && code === 0) {
+        if (root.selectedProxyId === targetId) root.selectedProxyId = ""
+        root.status = "Deleted connection from Rust Core."
+        root.refreshCoreProfiles()
+      } else {
+        root.status = "Could not delete connection from Rust Core."
+      }
+      targetId = ""
     }
   }
 
@@ -696,12 +834,12 @@ BarWidget {
         Layout.fillWidth: true
         spacing: Style.space(4)
         Repeater {
-          model: ["Apps", "Connections", "Whole device", "Advanced", "Core"]
+          model: ["Apps", "Connections", "Whole device", "Advanced"]
           Action {
             required property int index
             required property string modelData
             text: modelData
-            iconText: ["󰀻", "󰌘", "󰖟", "󰒓", "󰘚"][index]
+            iconText: ["󰀻", "󰌘", "󰖟", "󰒓"][index]
             selected: root.activeTab === index
             bordered: false
             onClicked: root.activeTab = index
@@ -1355,8 +1493,8 @@ BarWidget {
           }
 
           GroupTree {
-            enabled: !worker.running
-            deletionEnabled: !worker.running && !probeWorker.running
+            enabled: !worker.running && !coreDeleteProc.running
+            deletionEnabled: !worker.running && !coreDeleteProc.running && !probeWorker.running
             onDeleteRequested: function(kind, id, anchor) { root.requestListDeletion("profiles", kind, id, anchor) }
             onRenameRequested: function(kind, id, name) {
               deletionPopover.close()
@@ -1365,8 +1503,8 @@ BarWidget {
             }
             Layout.fillWidth: true
             Layout.fillHeight: true
-            items: root.profiles
-            groups: root.groups.profiles || ({})
+            items: root.connectionListItems
+            groups: root.connectionListGroups
             collection: "profiles"
             lastProbes: root.lastProbes
             checkingId: probeWorker.running ? probeWorker.profileId : ""
@@ -1394,8 +1532,9 @@ BarWidget {
             Label {
               Layout.fillWidth: true
               text: root.proxyPage === 2 ? "Add connection" : root.selectedProxyGroup
-                ? root.isolateBidi(root.groups.profiles?.[root.selectedProxyGroup] || "")
-                : (root.selectedProxy?.label ? root.isolateBidi(root.selectedProxy.label) : "Select a proxy")
+                ? root.isolateBidi(root.groups.profiles?.[root.selectedProxyGroup] || root.connectionListGroups[root.selectedProxyGroup] || "")
+                : (root.selectedProxy?.label ? root.isolateBidi(root.selectedProxy.label)
+                  : (root.selectedCoreProfile?.label ? root.isolateBidi(root.selectedCoreProfile.label) : "Select a proxy"))
               horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
               font.pixelSize: Style.font.subtitle
               font.bold: true
@@ -1428,6 +1567,69 @@ BarWidget {
             }
           }
           Ui.PanelSeparator { Layout.fillWidth: true }
+
+          ColumnLayout {
+            id: coreProfileCard
+            visible: root.proxyPage !== 2 && !root.selectedProxyGroup && !root.selectedProxy && !!root.selectedCoreProfile
+            Layout.fillWidth: true
+            spacing: Style.space(10)
+            Rectangle {
+              Layout.fillWidth: true
+              implicitHeight: coreProfileBody.implicitHeight + Style.space(20)
+              radius: Style.cornerRadius
+              color: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.05)
+              border.color: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.14)
+              ColumnLayout {
+                id: coreProfileBody
+                anchors.fill: parent
+                anchors.margins: Style.space(10)
+                spacing: Style.space(6)
+                Label {
+                  Layout.fillWidth: true
+                  text: root.selectedCoreProfile
+                    ? String(root.selectedCoreProfile.protocol || "").toUpperCase() + " · " + root.selectedCoreProfile.engine + " · rev " + root.selectedCoreProfile.revision
+                    : ""
+                  font.bold: true
+                }
+                Label {
+                  Layout.fillWidth: true
+                  text: root.selectedCoreProfile
+                    ? "Transport: " + root.selectedCoreProfile.transport + " · Security: " + root.selectedCoreProfile.security
+                    : ""
+                  font.pixelSize: Style.font.caption
+                  opacity: 0.8
+                }
+                Label {
+                  Layout.fillWidth: true
+                  text: root.selectedCoreProfile?.has_credential
+                    ? "Encrypted credentials stored in Rust Core."
+                    : "No credentials stored."
+                  font.pixelSize: Style.font.caption
+                  color: Commons.Color.accent
+                }
+                Label {
+                  Layout.fillWidth: true
+                  text: "Saved in Rust Core (ID: " + (root.selectedCoreProfile ? root.selectedCoreProfile.id.slice(0, 8) : "") + "…). Connection testing and live routing from Rust Core are not enabled yet; active desktop routing still uses the legacy engine."
+                  font.pixelSize: Style.font.caption
+                  opacity: 0.72
+                  wrapMode: Text.Wrap
+                }
+              }
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: Style.space(8)
+              Action {
+                id: coreDeleteBtn
+                Layout.fillWidth: false
+                text: "Delete from Core"
+                enabled: !coreDeleteProc.running && !!root.selectedCoreProfile
+                onClicked: if (root.selectedCoreProfile)
+                  root.requestListDeletion("profiles", "item", root.selectedCoreProfile.id, coreDeleteBtn)
+              }
+            }
+            Item { Layout.fillHeight: true }
+          }
 
           ColumnLayout {
             visible: root.proxyPage === 0 && !root.selectedProxyGroup && !!root.selectedProxy
@@ -2107,28 +2309,27 @@ BarWidget {
         Item { Layout.fillHeight: true }
         Action { text: "Refresh installed tools"; enabled: !worker.running && !nativeEngines.busy; onClicked: root.invoke("list", []) }
       }
+        Action {
+          id: coreStatusToggle
+          property bool expanded: false
+          text: expanded ? "Hide Core status & rules" : "Core status & route rules…"
+          onClicked: {
+            expanded = !expanded
+            if (expanded) nativeCore.refresh()
+          }
         }
-      }
-      Controls.ScrollView {
-        id: coreScroll
-        Layout.fillWidth: true
-        Layout.preferredHeight: Math.min(coreStatus.implicitHeight,
-          Math.max(Style.space(180), Math.min(Style.space(660), (panel.screen?.height ?? 900) - Style.space(200))))
-        visible: root.activeTab === 4
-        contentWidth: availableWidth
-        contentHeight: coreStatus.implicitHeight
-        clip: true
-        Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
         NativeViews.CoreStatus {
           id: coreStatus
-          width: coreScroll.availableWidth
+          Layout.fillWidth: true
+          visible: coreStatusToggle.expanded
           bridge: nativeCore
           showProfiles: true
         }
       }
+      }
       Label {
         Layout.fillWidth: true
-        visible: root.activeTab !== 4 && (worker.running || root.status !== "")
+        visible: worker.running || root.status !== ""
         text: worker.running ? strings.t("working") : root.status
       }
     }

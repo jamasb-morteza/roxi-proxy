@@ -98,9 +98,11 @@ Controls.ScrollView {
     property string targetId: ""
     property string targetName: ""
     property string draft: ""
+    property bool allowRename: true
     readonly property bool editing: tree.isEditing(kind, targetId)
     spacing: Style.space(2)
     InlineIcon {
+      visible: actions.allowRename
       glyph: actions.editing ? "󰄬" : "󰏫"
       ink: actions.editing ? Commons.Color.accent : Commons.Color.popups.text
       tooltip: actions.editing ? "Save name" : "Rename"
@@ -277,20 +279,25 @@ Controls.ScrollView {
                       Text {
                         width: parent.width
                         visible: tree.collection === "profiles" || tree.collection === "apps"
-                        readonly property var sample: tree.collection === "profiles"
-                          ? tree.lastProbes[row.itemId] : tree.lastAppProbes[row.itemId]
-                        readonly property bool checking: tree.collection === "profiles"
-                          ? tree.checkingId === row.itemId : tree.checkingAppId === row.itemId
-                        text: checking ? "Checking…" : sample ?
-                          (sample.supported === false ? "Native probe unavailable" :
-                           sample.success ? (tree.collection === "profiles" ? "OK · " + sample.latency_ms + " ms" :
-                             "Reachable · " + sample.transport) : "Failed") +
-                          " · " + Qt.formatDateTime(new Date(sample.checked_at * 1000), "MM-dd HH:mm") : "Not checked"
+                        readonly property bool isCoreOnly: row.modelData.coreOnly === true
+                        readonly property var sample: isCoreOnly ? null :
+                          (tree.collection === "profiles"
+                            ? tree.lastProbes[row.itemId] : tree.lastAppProbes[row.itemId])
+                        readonly property bool checking: !isCoreOnly && (tree.collection === "profiles"
+                          ? tree.checkingId === row.itemId : tree.checkingAppId === row.itemId)
+                        text: isCoreOnly
+                          ? ("Saved in Core · " + String(row.modelData.protocol || "").toUpperCase())
+                          : checking ? "Checking…" : sample ?
+                            (sample.supported === false ? "Native probe unavailable" :
+                             sample.success ? (tree.collection === "profiles" ? "OK · " + sample.latency_ms + " ms" :
+                               "Reachable · " + sample.transport) : "Failed") +
+                            " · " + Qt.formatDateTime(new Date(sample.checked_at * 1000), "MM-dd HH:mm") : "Not checked"
                         textFormat: Text.PlainText
                         horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
-                        color: sample ? (sample.supported === false ? Commons.Color.popups.text :
-                          sample.success ? "#8acb88" : "#ff7777") : Commons.Color.popups.text
-                        opacity: sample ? 0.95 : 0.55
+                        color: isCoreOnly ? Commons.Color.accent :
+                          sample ? (sample.supported === false ? Commons.Color.popups.text :
+                            sample.success ? "#8acb88" : "#ff7777") : Commons.Color.popups.text
+                        opacity: isCoreOnly ? 0.85 : sample ? 0.95 : 0.55
                         font.family: Style.font.family
                         font.pixelSize: Style.font.caption
                         elide: Text.ElideRight
@@ -300,7 +307,7 @@ Controls.ScrollView {
                   onClicked: { if (!itemRow.editing) { tree.cancelEdit(); tree.itemSelected(modelData.id) } }
                   DragHandler {
                     id: handler
-                    enabled: !itemRow.editing
+                    enabled: !itemRow.editing && itemRow.modelData.coreOnly !== true
                     target: ghost
                     onActiveChanged: {
                       if (active) {
@@ -361,6 +368,7 @@ Controls.ScrollView {
                   anchors.verticalCenter: parent.verticalCenter
                   z: 3
                   kind: "item"
+                  allowRename: itemRow.modelData.coreOnly !== true
                   targetId: itemRow.modelData.id
                   targetName: itemRow.modelData.label
                   draft: itemEditor.text
