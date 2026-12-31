@@ -211,14 +211,14 @@ BarWidget {
   }
   function isolateBidi(value) { return "\u2068" + String(value || "") + "\u2069" }
   function addApplication(id) {
-    if (worker.running || coreAppMutProc.running || !effectiveAvailableApps.some(item => item.id === id)) return
+    if (coreAppMutProc.running || !effectiveAvailableApps.some(item => item.id === id)) return
     addAppPopover.close()
     newlyAddedApp = id
     if (coreAppsInitialized) {
       runCoreAppMutation("add", {id: id}, "Added application to Rust Core.", "Could not add application to Rust Core.")
-      return
+    } else {
+      root.status = "Rust Core application store is not initialized."
     }
-    invoke("add-app", [id])
   }
   property var cores: []
   property var lastProbes: ({})
@@ -275,42 +275,43 @@ BarWidget {
   property string deviceMode: "desktop"
   property var desktopProxy: ({known:false,available:false,managed:false,active:false,conflict:false,profile:"",error:""})
   property var coreDesktopProxy: ({known:false,available:false,managed:false,active:false,conflict:false,profile_id:"",instance_id:"",port:null,backend:"rust_core",error:""})
-  readonly property var effectiveDesktopProxy: coreDesktopProxy.managed ? ({
+  readonly property var effectiveDesktopProxy: ({
     known: coreDesktopProxy.known,
     available: coreDesktopProxy.available,
-    managed: true,
+    managed: coreDesktopProxy.managed,
     active: coreDesktopProxy.active,
     conflict: coreDesktopProxy.conflict,
-    profile: coreDesktopProxy.profile_id,
-    error: coreDesktopProxy.error
-  }) : desktopProxy
-  readonly property bool tunInUse: !!tunStatus.serviceActive || !!tunStatus.interfaceUp
-  readonly property bool deviceModeLocked: deviceBusy || tunInUse || effectiveDesktopProxy.managed
-  readonly property var deviceStatus: deviceMode==="tun" ? tunStatus : ({
+    profile: coreDesktopProxy.profile_id || "",
+    error: coreDesktopProxy.error || ""
+  })
+  readonly property bool tunInUse: false
+  readonly property bool deviceModeLocked: deviceBusy || effectiveDesktopProxy.managed
+  readonly property var deviceStatus: deviceMode==="tun" ? ({
+    known: true, installed: false, active: false,
+    serviceActive: false, interfaceUp: false, serviceState: "inactive", updateRequired: false
+  }) : ({
     known:effectiveDesktopProxy.known, installed:effectiveDesktopProxy.available, active:effectiveDesktopProxy.active,
     serviceActive:effectiveDesktopProxy.managed, interfaceUp:effectiveDesktopProxy.active,
     serviceState:effectiveDesktopProxy.managed&&!effectiveDesktopProxy.active?"failed":"inactive",
     updateRequired:false
   })
   function syncDeviceMode() {
-    if (tunInUse) deviceMode="tun"
-    else if (effectiveDesktopProxy.managed) deviceMode="desktop"
+    if (effectiveDesktopProxy.managed) deviceMode="desktop"
   }
   property string deviceGroup: ""
   property double deviceClock: Date.now()/1000
-  readonly property var deviceCandidates: (deviceMode === "desktop" ? connectionListItems : profiles).filter(p => !deviceGroup || p.group === deviceGroup)
+  readonly property var deviceCandidates: connectionListItems.filter(p => !deviceGroup || p.group === deviceGroup)
   readonly property var deviceBest: DevicePolicy.best(deviceCandidates,lastProbes,history,deviceClock)
   readonly property var deviceChoice: deviceAuto ? deviceBest : deviceCandidates.find(p => p.id === systemProxy.currentValue)
   readonly property var deviceSample: DevicePolicy.latest(deviceCandidates.find(p=>p.id===systemProxy.currentValue),lastProbes,history)
-  readonly property bool deviceBusy: worker.running || probeWorker.running || appProbeWorker.running || coreProbeProc.running || coreDesktopProxyProc.running || connectAfterSave
-  readonly property string deviceHint: !tunLoaded ? "Refresh to load saved connections." :
+  readonly property bool deviceBusy: appProbeWorker.running || coreProbeProc.running || coreDesktopProxyProc.running || connectAfterSave
+  readonly property string deviceHint: deviceMode==="tun" ? "System-wide TUN routing requires operator-consented privileged helper activation." :
+      !tunLoaded ? "Refresh to load saved connections." :
       !deviceCandidates.length ? "Import a connection in the Connections tab first." :
-      deviceAuto && !deviceBest ? "No successful probe in the last 5 minutes. Select a connection and run Probe." :
+      deviceAuto && !deviceBest ? "No successful probe in the last 5 minutes. Select a connection and run Test connection." :
       !deviceChoice ? "Select a connection." :
-      deviceMode==="desktop" ? (!effectiveDesktopProxy.known ? "Refresh desktop proxy status." : effectiveDesktopProxy.conflict ? effectiveDesktopProxy.error : tunInUse ? "Disconnect whole-device mode first." : "") :
-      effectiveDesktopProxy.managed || effectiveDesktopProxy.conflict ? "Disconnect desktop proxy first." :
-      bypassIran.checked && !tunStatus.rulesUpdated ? "Download Iran routing lists in Advanced first." :
-      routingMode.value === "include" && !includeEditor.text.split("\n").some(line=>line.trim() && !line.trim().startsWith("#")) ? "Add at least one Include rule in Advanced." : ""
+      !effectiveDesktopProxy.known ? "Refresh desktop proxy status." :
+      effectiveDesktopProxy.conflict ? effectiveDesktopProxy.error : ""
   Timer {
     interval: 1000; repeat: true; running: root.opened && root.activeTab === 2
     triggeredOnStart: true
@@ -320,10 +321,8 @@ BarWidget {
     const candidate=systemProxy.currentIndex>=0 ? deviceCandidates.find(p=>p.id===systemProxy.currentValue) : null
     if (!candidate || deviceBusy) return
     const coreMatch = root.selectedCoreMatchForProfile(candidate.id)
-    if (coreMatch) { root.probeCoreProfile(coreMatch, candidate.id); return }
-    probeWorker.profileId=candidate.id
-    probeWorker.command=[decodeURIComponent(Qt.resolvedUrl("proxyctl").toString().replace(/^file:\/\//,"")), "probe", candidate.id]
-    probeWorker.running=true
+    if (coreMatch) root.probeCoreProfile(coreMatch, candidate.id)
+    else root.status = "Save this connection in Rust Core before testing."
   }
   property bool connectAfterSave: false
   property string importMethod: "link"
@@ -363,24 +362,16 @@ BarWidget {
     coreDesktopProxyPoll.running = true
   }
   function saveDeviceConnection(connect) {
-    if (deviceBusy || !deviceChoice || !tunLoaded || (connect && deviceHint)) return
+    if (deviceBusy || !deviceChoice || (connect && deviceHint)) return
     deviceError = ""
-    if (deviceMode==="desktop") {
-      if (connect) {
-        if (deviceChoice.coreOnly) {
-          coreDesktopProxyAction("on", deviceChoice)
-        } else {
-          const coreMatch = coreProfiles.find(p => p.id === deviceChoice.id) ||
-            coreProfiles.find(p => String(p.label || "").trim().toLowerCase() === String(deviceChoice.label || "").trim().toLowerCase())
-          if (coreMatch) coreDesktopProxyAction("on", coreMatch)
-          else invoke("desktop-on",[deviceChoice.id])
-        }
-      }
+    if (deviceMode !== "desktop") {
+      root.status = "System-wide TUN routing requires operator-consented privileged helper activation."
       return
     }
-    connectAfterSave = connect
-    invoke("tun-save", [], JSON.stringify({profile: deviceChoice.id, mode: routingMode.value,
-      iran: bypassIran.checked, include: includeEditor.text, exclude: excludeEditor.text}))
+    if (!connect) return
+    const coreMatch = deviceChoice.coreOnly ? deviceChoice : root.selectedCoreMatchForProfile(deviceChoice.id)
+    if (coreMatch) coreDesktopProxyAction("on", coreMatch)
+    else root.status = "Save this connection in Rust Core before enabling Desktop proxy."
   }
 
   function modalOperation(action) {
@@ -755,7 +746,7 @@ BarWidget {
   property int proxyPage: 0
   property var pendingListDeletion: null
   function requestListDeletion(collection, kind, id, anchor) {
-    if (!id || worker.running || coreDeleteProc.running || coreRenameProc.running || coreAppMutProc.running || (collection === "profiles" && probeWorker.running)) return
+    if (!id || coreDeleteProc.running || coreRenameProc.running || coreAppMutProc.running) return
     const isCoreGroup = collection === "profiles" && kind === "group" && String(id).startsWith("__core_grp:")
     const coreGrp = isCoreGroup ? coreGroups.find(g => ("__core_grp:" + g.id) === id) : null
     const coreAppGrp = collection === "apps" && kind === "group" ? coreAppGroupForId(id) : null
@@ -790,7 +781,7 @@ BarWidget {
   }
   function confirmListDeletion() {
     const request = pendingListDeletion
-    if (!request || worker.running || coreDeleteProc.running || coreRenameProc.running || coreAppMutProc.running || (request.collection === "profiles" && probeWorker.running)) return
+    if (!request || coreDeleteProc.running || coreRenameProc.running || coreAppMutProc.running) return
     deletionPopover.close()
     pendingListDeletion = null
     if (request.coreOnly) {
@@ -826,12 +817,7 @@ BarWidget {
       )
       return
     }
-    if (request.kind === "group") {
-      invoke("group-delete", [request.collection, request.id])
-    } else {
-      if (request.collection === "profiles" && selectedProxyId === request.id) monitoring = false
-      invoke(request.collection === "apps" ? "remove-app" : "remove-proxy", [request.id])
-    }
+    root.status = "Item is not managed by Rust Core."
   }
   onProxyPageChanged: { deletionPopover.close(); if (proxyPage !== 2) clearLinkImport() }
   onSelectedProxyGroupChanged: deletionPopover.close()
@@ -841,13 +827,10 @@ BarWidget {
       if (root.activeTab === 0) root.refreshCoreApps()
       if (root.activeTab === 0 || root.activeTab === 2) root.refreshCorePolicyStatus()
       if (root.activeTab === 1) { root.refreshCoreProfiles(); root.refreshCoreGroups() }
+      else if (root.activeTab === 2) { root.refreshCoreDesktopProxyStatus(); root.refreshCoreProfiles() }
       else if (root.activeTab === 3) {
         nativeEngines.refresh()
         if (coreStatusToggle.expanded) nativeCore.refresh()
-      }
-      else if (root.legacyRefreshNeeded && !worker.running) {
-        root.legacyRefreshNeeded = false
-        root.invoke("list", [])
       }
     }
   }
@@ -873,20 +856,17 @@ BarWidget {
     coreProfileDetailsExpanded = false
     configText = ""
     if (proxyPage === 1) proxyPage = 0
-    renameField.text = selectedProxy?.label || ""
   }
 
   function probe() {
-    if (!selectedProxy || probeWorker.running || coreProbeProc.running || appProbeWorker.running || worker.running) return
+    if (!selectedProxy || coreProbeProc.running || appProbeWorker.running) return
     const coreMatch = root.selectedCoreMatchForProfile(selectedProxyId)
-    if (coreMatch) { root.probeCoreProfile(coreMatch, selectedProxyId); return }
-    probeWorker.profileId = selectedProxyId
-    probeWorker.command = [decodeURIComponent(Qt.resolvedUrl("proxyctl").toString().replace(/^file:\/\//, "")), "probe", selectedProxyId]
-    probeWorker.running = true
+    if (coreMatch) root.probeCoreProfile(coreMatch, selectedProxyId)
+    else root.status = "Save this connection in Rust Core before testing."
   }
 
   function probeSelectedApplication() {
-    if (!selectedApp || appProbeWorker.running || coreProbeProc.running || probeWorker.running) return
+    if (!selectedApp || appProbeWorker.running || coreProbeProc.running) return
     const home = Quickshell.env("HOME") ?? ""
     if (!home.startsWith("/")) return
     checkingAppId = selectedApp.id
@@ -936,33 +916,13 @@ BarWidget {
     }
   }
 
-  Process {
-    id: probeWorker
-    property string profileId: ""
-    stdout: StdioCollector { id: probeOutput }
-    onExited: {
-      let sample
-      try {
-        const response = JSON.parse(probeOutput.text)
-        sample = response.sample || {success: false, latency_ms: null, checked_at: Date.now() / 1000, message: response.error || "Check failed"}
-      } catch (_) {
-        sample = {success: false, latency_ms: null, checked_at: Date.now() / 1000, message: "Check failed"}
-      }
-      const updated = Object.assign({}, root.history)
-      updated[profileId] = (updated[profileId] || []).concat([sample]).slice(-30)
-      root.history = updated
-      root.lastProbes = Object.assign({}, root.lastProbes, {[profileId]: sample})
-    }
-  }
-
   onSelectedAppChanged: {
     electron.value = modeValue(selectedApp?.routing?.electron ?? selectedApp?.electron)
-    if (selectedApp) profile.currentValue = selectedApp.effectiveProfile || selectedApp.profile || root.profiles[0]?.id || ""
+    if (selectedApp) profile.currentValue = selectedApp.effectiveProfile || selectedApp.profile || root.connectionListItems[0]?.id || ""
   }
 
   function close() { deletionPopover.close(); addAppPopover.close(); clearLinkImport(); panel.open = false; configText = ""; pendingListDeletion = null }
   function open() {
-    tunLoaded = false
     panel.open = true
     legacyRefreshNeeded = false
     refreshCoreProfiles()
@@ -974,30 +934,16 @@ BarWidget {
     if (root.activeTab === 3) {
       nativeEngines.refresh()
       if (coreStatusToggle.expanded) nativeCore.refresh()
-    } else {
-      invoke("list", [])
     }
-  }
-  function invoke(action, args, input) {
-    if (worker.running || appProbeWorker.running) return
-    operation = action
-    if (action.startsWith("tun-") || action.startsWith("desktop-") || action === "iran-update") deviceError = ""
-    if (modalOperation(action) || action === "core-install" || action === "tun-setup") panel.open = false
-    secretInput = input || ""
-    worker.command = [decodeURIComponent(Qt.resolvedUrl("proxyctl").toString().replace(/^file:\/\//, "")), action].concat(args)
-    worker.running = true
   }
   function pair(action) {
     const coreMatch = selectedCoreMatchForProfile(profile.currentValue)
-    if (action === "once" && coreMatch) {
-      launchAppViaCore(app.currentValue, coreMatch, electron.value)
+    if (!coreMatch) {
+      root.status = "Select a connection saved in Rust Core."
       return
     }
-    if (action === "default" && coreMatch) {
-      installCoreLauncher(app.currentValue, coreMatch, electron.value)
-      return
-    }
-    invoke(action, [app.currentValue, profile.currentValue, electron.value])
+    if (action === "once") launchAppViaCore(app.currentValue, coreMatch, electron.value)
+    else if (action === "default") installCoreLauncher(app.currentValue, coreMatch, electron.value)
   }
   function refreshCoreLaunchers() {
     if (coreLaunchersPoll.running) return
@@ -1050,22 +996,22 @@ BarWidget {
   }
 
   NativeHandlers.CoreBridge { id: nativeCore; externalBusy: nativeEngines.busy }
-  NativeHandlers.EngineBridge { id: nativeEngines; blocked: nativeCore.localBusy || worker.running }
+  NativeHandlers.EngineBridge { id: nativeEngines; blocked: nativeCore.localBusy }
   NativeHandlers.ProfileInventoryBridge {
     id: nativeImportProfiles
-    allowed: root.opened && root.activeTab === 1 && root.proxyPage === 2 && root.importMethod === "subscription" && !worker.running
+    allowed: root.opened && root.activeTab === 1 && root.proxyPage === 2 && root.importMethod === "subscription"
   }
   NativeHandlers.SubscriptionImportBridge {
     id: nativeSubscriptionImport
-    allowed: root.opened && root.activeTab === 1 && root.proxyPage === 2 && root.importMethod === "subscription" && !worker.running
+    allowed: root.opened && root.activeTab === 1 && root.proxyPage === 2 && root.importMethod === "subscription"
   }
   NativeHandlers.ProfileInventoryBridge {
     id: nativeManualProfiles
-    allowed: root.opened && root.activeTab === 1 && root.proxyPage === 2 && root.importMethod === "manual" && !worker.running
+    allowed: root.opened && root.activeTab === 1 && root.proxyPage === 2 && root.importMethod === "manual"
   }
   NativeHandlers.ManualConnectionBridge {
     id: nativeManualConnection
-    allowed: (root.opened || root.pickingSshKey) && root.activeTab === 1 && root.proxyPage === 2 && root.importMethod === "manual" && !worker.running
+    allowed: (root.opened || root.pickingSshKey) && root.activeTab === 1 && root.proxyPage === 2 && root.importMethod === "manual"
     onCompleted: {
       if (receipt && receipt.profile && receipt.profile.id) {
         const savedId = receipt.profile.id
@@ -1117,6 +1063,13 @@ BarWidget {
       root.coreProfilesAfter = null
       root.coreProfilesPages = 0
       root.coreProfilesError = ""
+      root.tunLoaded = true
+      if (!root.selectedProxyId && combined.length) {
+        root.selectedProxyId = combined[0].id
+      }
+      if (!systemProxy.currentValue && combined.length) {
+        systemProxy.currentValue = combined[0].id
+      }
     }
   }
 
@@ -1382,99 +1335,6 @@ BarWidget {
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
   Process {
-    id: worker
-    stdinEnabled: true
-    stdout: StdioCollector { id: output }
-    onStarted: {
-      if (root.secretInput) write(root.secretInput)
-      root.secretInput = ""
-      stdinEnabled = false
-    }
-    onExited: function() {
-      stdinEnabled = true
-      if (root.modalOperation(root.operation) || root.operation === "tun-setup") panel.open = true
-      try {
-        const response = JSON.parse(output.text)
-        let pickerRequested = false
-        if (response.needsLocation || response.needsFolder) {
-          const folderAction = response.needsLocation || response.needsFolder
-          root.status = "Select the " + folderAction + " data or installation folder."
-          pickerRequested = true
-          Qt.callLater(() => root.openFolderPicker(folderAction))
-        } else if (response.needsFile) {
-          pickerRequested = true
-          Qt.callLater(() => root.openFilePicker(response.needsFile.purpose || "proxy-import", response.needsFile.engine || ""))
-        } else if (!response.ok) {
-          root.status = response.error
-          if (root.operation.startsWith("tun-") || root.operation.startsWith("desktop-") || root.operation === "iran-update") {
-            root.deviceError = response.error || "Device operation failed."
-            Qt.callLater(() => { if (!tunPoll.running && !worker.running) tunPoll.running = true })
-          }
-          root.connectAfterSave = false
-          if (root.operation === "add-app" || root.operation === "list") root.newlyAddedApp = ""
-        } else if (root.operation === "list") {
-          const oldApp = app.currentValue
-          root.groups = response.groups
-          root.appGroupSettings = response.appGroupSettings
-          root.subscriptions = response.subscriptions
-          if (!root.groups.apps?.[root.selectedAppGroup]) root.selectedAppGroup = ""
-          if (!root.groups.profiles?.[root.selectedProxyGroup]) root.selectedProxyGroup = ""
-          root.apps = response.apps
-          root.profiles = response.profiles
-          root.installed = response.installed
-          root.cores = response.cores
-          root.engineRuntime = response.engineRuntime || root.engineRuntime
-          root.tunStatus = response.tunStatus
-          root.desktopProxy = response.desktopProxy
-          root.syncDeviceMode()
-          root.lastProbes = response.lastProbes || root.lastProbes
-          root.lastAppProbes = response.lastAppProbes || root.lastAppProbes
-          if (!root.tunLoaded) {
-            systemProxy.currentValue = response.systemTun.profile || root.profiles[0]?.id || ""
-            routingMode.value = response.systemTun.mode || "global"
-            bypassIran.checked = !!response.systemTun.iran
-            includeEditor.text = response.systemTun.include || ""
-            excludeEditor.text = response.systemTun.exclude || ""
-            root.deviceGroup = ""
-            root.tunLoaded = true
-          }
-          if (!root.profiles.some(item => item.id === root.selectedProxyId) &&
-              !root.coreOnlyProfiles.some(item => item.id === root.selectedProxyId))
-            root.selectedProxyId = root.profiles.length ? root.profiles[0].id : ""
-          renameField.text = root.selectedProxy?.label || ""
-          const appIndex = app.indexOfValue(oldApp)
-          if (root.newlyAddedApp && app.indexOfValue(root.newlyAddedApp) >= 0) {
-            root.selectedAppGroup = ""
-            app.currentValue = root.newlyAddedApp
-          } else if (appIndex >= 0) app.currentValue = oldApp
-          root.newlyAddedApp = ""
-          root.restoreSavedChoice()
-        } else if (root.operation === "tun-save" && root.connectAfterSave) {
-          root.connectAfterSave = false
-          Qt.callLater(() => root.invoke("tun-on", []))
-        } else if (root.operation === "get-config") {
-          root.configText = response.config
-        } else {
-          root.status = response.message || response.path || strings.t("saved")
-          Qt.callLater(() => root.invoke("list", []))
-        }
-        if (!pickerRequested && root.restorePanelAfterPicker) {
-          root.restorePanelAfterPicker = false
-          panel.open = true
-        }
-      } catch (_) {
-        if (root.restorePanelAfterPicker) {
-          root.restorePanelAfterPicker = false
-          panel.open = true
-        }
-        root.status = strings.t("failed")
-        if (root.operation.startsWith("tun-") || root.operation.startsWith("desktop-") || root.operation === "iran-update") root.deviceError = "Device operation returned no valid result. Refresh to check actual status."
-        root.connectAfterSave = false
-      }
-    }
-  }
-
-  Process {
     id: nativeFilePickerProc
     stdout: StdioCollector { id: nativeFilePickerOut; waitForEnd: true }
     onExited: function(code, status) {
@@ -1491,8 +1351,10 @@ BarWidget {
         if (root.restorePanelAfterPicker) { root.restorePanelAfterPicker = false; panel.open = true }
         return
       }
-      if (purpose === "core") root.invoke("core-choose", [engine, selectedPath])
-      else {
+      if (purpose === "core") {
+        root.status = "Manage engines in Advanced → Engine Manager."
+        if (root.restorePanelAfterPicker) { root.restorePanelAfterPicker = false; panel.open = true }
+      } else {
         importPath.text = selectedPath
         root.proxyPage = 2
         root.importMethod = "file"
@@ -1530,7 +1392,6 @@ BarWidget {
     running: root.opened && root.activeTab === 2
     triggeredOnStart: true
     onTriggered: {
-      if (!tunPoll.running && !worker.running) tunPoll.running = true
       if (!coreDesktopProxyProc.running) root.refreshCoreDesktopProxyStatus()
     }
   }
@@ -1567,7 +1428,6 @@ BarWidget {
       }
       action = ""
       root.refreshCoreDesktopProxyStatus()
-      if (!tunPoll.running && !worker.running) tunPoll.running = true
     }
   }
   Process {
@@ -1611,20 +1471,6 @@ BarWidget {
       }
       action = ""
       root.refreshCoreLaunchers()
-    }
-  }
-  Process {
-    id: tunPoll
-    command: [decodeURIComponent(Qt.resolvedUrl("proxyctl").toString().replace(/^file:\/\//, "")), "tun-status"]
-    stdout: StdioCollector { id: tunOutput }
-    onExited: {
-      try {
-        const response=JSON.parse(tunOutput.text)
-        if (!response.ok || !response.tunStatus || !response.desktopProxy) throw new Error("status unavailable")
-        root.tunStatus=response.tunStatus
-        root.desktopProxy=response.desktopProxy
-        root.syncDeviceMode()
-      } catch (_) { root.tunStatus=Object.assign({},root.tunStatus,{known:false,active:false});root.desktopProxy=Object.assign({},root.desktopProxy,{known:false,active:false}) }
     }
   }
 
@@ -1701,7 +1547,7 @@ BarWidget {
     bar: root.bar
     owner: root
     focusTarget: body
-    yielding: worker.running && root.operation.endsWith("-choose")
+    yielding: false
     contentWidth: Style.space(900)
     contentHeight: panel.fittedContentHeight(body.implicitHeight)
     ColumnLayout {
@@ -1796,8 +1642,7 @@ BarWidget {
             Action {
               Layout.fillWidth: false
               text: "Delete"
-              enabled: !!root.pendingListDeletion && !worker.running &&
-                (root.pendingListDeletion.collection !== "profiles" || !probeWorker.running)
+              enabled: !!root.pendingListDeletion && !coreDeleteProc.running && !coreRenameProc.running && !coreAppMutProc.running
               onClicked: root.confirmListDeletion()
             }
           }
@@ -1894,7 +1739,7 @@ BarWidget {
               bordered: false
               focusable: false
               selected: appResults.activeFocus && appResults.currentIndex === index
-              enabled: !worker.running
+              enabled: !coreAppMutProc.running
               onClicked: root.addApplication(modelData.id)
             }
           }
@@ -1936,7 +1781,7 @@ BarWidget {
               tooltipText: "Add application"
               bordered: false
               horizontalPadding: Style.space(6)
-              enabled: !worker.running
+              enabled: !coreAppMutProc.running
               onClicked: addAppPopover.showPicker()
             }
             Action {
@@ -1946,7 +1791,7 @@ BarWidget {
               bordered: false
               horizontalPadding: Style.space(6)
               selected: root.manageAppGroups
-              enabled: !worker.running
+              enabled: !coreAppMutProc.running
               onClicked: {
                 root.manageAppGroups = !root.manageAppGroups
                 if (root.manageAppGroups) appGroupName.forceActiveFocus()
@@ -1962,14 +1807,14 @@ BarWidget {
               Layout.fillWidth: true
               Action {
                 text: "Create group"
-                enabled: !worker.running && !coreAppMutProc.running && appGroupName.text.trim().length > 0
+                enabled: !coreAppMutProc.running && appGroupName.text.trim().length > 0
                 onClicked: {
                   const label = appGroupName.text.trim()
                   if (!label) return
                   if (root.coreAppsInitialized) {
                     root.runCoreAppMutation("group-create", {label: label}, "Created app group \"" + label + "\" in Rust Core.", "Could not create app group in Rust Core.")
                   } else {
-                    root.invoke("group-create", ["apps", label])
+                    root.status = "Rust Core application store is not initialized."
                   }
                   appGroupName.clear()
                 }
@@ -1978,8 +1823,8 @@ BarWidget {
           }
 
           GroupTree {
-            enabled: !worker.running && !appProbeWorker.running && !coreAppMutProc.running
-            deletionEnabled: !worker.running && !appProbeWorker.running && !coreAppMutProc.running
+            enabled: !appProbeWorker.running && !coreAppMutProc.running
+            deletionEnabled: !appProbeWorker.running && !coreAppMutProc.running
             onDeleteRequested: function(kind, id, anchor) { root.requestListDeletion("apps", kind, id, anchor) }
             onRenameRequested: function(kind, id, name) {
               deletionPopover.close()
@@ -1987,16 +1832,16 @@ BarWidget {
                 const grp = root.coreAppGroupForId(id)
                 if (grp) {
                   root.runCoreAppMutation("group-rename", {id: grp.id, revision: grp.revision, label: name}, "Renamed app group to \"" + name + "\" in Rust Core.", "Could not rename app group in Rust Core.")
-                  return
+                } else {
+                  root.status = "App group is not managed by Rust Core."
                 }
-                root.invoke("group-rename", ["apps", id, name])
               } else {
                 const ca = root.coreAppsInitialized ? root.coreAppForId(id) : null
                 if (ca) {
                   root.runCoreAppMutation("rename", {id: ca.id, revision: ca.revision, label: name}, "Renamed app to \"" + name + "\" in Rust Core.", "Could not rename app in Rust Core.")
-                  return
+                } else {
+                  root.status = "App is not managed by Rust Core."
                 }
-                root.invoke("rename-app", [id, name])
               }
             }
             Layout.fillWidth: true
@@ -2015,9 +1860,9 @@ BarWidget {
               const ca = root.coreAppsInitialized ? root.coreAppForId(id) : null
               if (ca) {
                 root.runCoreAppMutation("group-assign", {id: ca.id, revision: ca.revision, group: group || ""}, "Moved app in Rust Core.", "Could not move app in Rust Core.")
-                return
+              } else {
+                root.status = "App is not managed by Rust Core."
               }
-              root.invoke("group-assign", ["apps", id, group])
             }
           }
           Label {
@@ -2107,7 +1952,7 @@ BarWidget {
                 id: appDetailsContent
                 width: appDetailsScroll.width
                 spacing: Style.space(12)
-                enabled: !worker.running && !!root.selectedApp
+                enabled: !coreAppMutProc.running && !!root.selectedApp
                 Ui.PanelSectionHeader { text: "Routing policy"; foreground: Commons.Color.popups.text }
                 Label {
                   Layout.fillWidth: true
@@ -2134,10 +1979,26 @@ BarWidget {
                 }
                 RowLayout {
                   Layout.fillWidth: true
-                  Action { text: "Automatic"; selected: root.selectedApp?.routing?.configuredMode === "automatic"; onClicked: root.invoke("app-routing-mode", [app.currentValue, "automatic"]) }
-                  Action { text: "Follow System"; selected: root.selectedApp?.routing?.configuredMode === "follow_system"; onClicked: root.invoke("app-routing-mode", [app.currentValue, "follow_system"]) }
+                  Action {
+                    text: "Automatic (inherit group)"
+                    selected: root.selectedApp?.routing?.configuredMode === "automatic" || root.selectedApp?.routing?.configuredMode === "legacy"
+                    onClicked: {
+                      const ca = root.coreAppsInitialized ? root.coreAppForId(app.currentValue) : null
+                      if (ca && ca.individualPolicy) {
+                        root.runCoreAppMutation("clear-rule", {id: ca.id, revision: ca.revision}, "App now inherits its group policy.", "Could not update app policy.")
+                      } else {
+                        root.status = "App already inherits its group policy."
+                      }
+                    }
+                  }
+                  Action {
+                    text: "Follow System"
+                    enabled: false
+                    selected: false
+                    onClicked: {}
+                  }
                 }
-                Label { Layout.fillWidth: true; text: "Direct bypass and Network Proxy are not available yet."; wrapMode: Text.Wrap; opacity: 0.65 }
+                Label { Layout.fillWidth: true; text: "Follow System, direct bypass, and Network Proxy are not available in Rust Core yet."; wrapMode: Text.Wrap; opacity: 0.65 }
                 Ui.PanelSeparator { Layout.fillWidth: true }
                 Ui.PanelSectionHeader { text: "Application connectivity"; foreground: Commons.Color.popups.text }
                 RowLayout {
@@ -2145,7 +2006,7 @@ BarWidget {
                   Action {
                     text: appProbeWorker.running && appProbeWorker.appId === root.selectedApp?.id
                       ? "Checking application route…" : "Check application route"
-                    enabled: !!root.selectedApp && !appProbeWorker.running && !worker.running && !probeWorker.running
+                    enabled: !!root.selectedApp && !appProbeWorker.running && !coreProbeProc.running
                     selected: false
                     onClicked: root.probeSelectedApplication()
                   }
@@ -2239,10 +2100,13 @@ BarWidget {
                   foreground: "#ff7777"
                   accent: "#ff7777"
                   bordered: true
-                  enabled: !coreLauncherProc.running && !worker.running
+                  enabled: !coreLauncherProc.running && !coreAppMutProc.running
                   onClicked: {
                     if (root.selectedCoreLauncher) root.removeCoreLauncher(app.currentValue)
-                    else root.invoke("clear", [app.currentValue])
+                    const ca = root.coreAppsInitialized ? root.coreAppForId(app.currentValue) : null
+                    if (ca && ca.individualPolicy) {
+                      root.runCoreAppMutation("clear-rule", {id: ca.id, revision: ca.revision}, "Cleared individual app policy in Rust Core.", "Could not clear app policy.")
+                    }
                   }
                 }
                 Action {
@@ -2269,9 +2133,9 @@ BarWidget {
                     const ca = root.coreAppsInitialized ? root.coreAppForId(app.currentValue) : null
                     if (ca) {
                       root.runCoreAppMutation("group-assign", {id: ca.id, revision: ca.revision, group: group || ""}, "Updated app group in Rust Core.", "Could not update app group in Rust Core.")
-                      return
+                    } else {
+                      root.status = "App is not managed by Rust Core."
                     }
-                    root.invoke("group-assign", ["apps", app.currentValue, group])
                   }
                 }
                 RowLayout {
@@ -2287,8 +2151,8 @@ BarWidget {
                     iconText: "󰑐"
                     bordered: false
                     tooltipText: "Rescan · " + ((root.selectedApp?.detection?.evidence || []).concat(root.selectedApp?.detection?.warnings || []).join(" · ") || "No reliable runtime signature found")
-                    enabled: !worker.running
-                    onClicked: root.invoke("list", [])
+                    enabled: !coreAppsListProc.running
+                    onClicked: root.refreshCoreApps()
                   }
                 }
                 Ui.Dropdown {
@@ -2349,7 +2213,7 @@ BarWidget {
             foreground: root.savedGroupChoice ? "#8acb88" : Commons.Color.popups.text
             accent: root.savedGroupChoice ? "#8acb88" : Commons.Color.accent
             text: root.savedGroupChoice ? "✓ Always use · Saved" : "Always use for this group"
-            enabled: !worker.running && !coreAppMutProc.running && groupProxy.currentIndex >= 0
+            enabled: !coreAppMutProc.running && groupProxy.currentIndex >= 0
             onClicked: {
               if (root.savedGroupChoice) return
               const grp = root.coreAppGroupForId(root.selectedAppGroup)
@@ -2361,9 +2225,9 @@ BarWidget {
                   "Saved shared connection for group in Rust Core.",
                   "Could not save shared connection in Rust Core."
                 )
-                return
+              } else {
+                root.status = "Select a Core group and Core connection."
               }
-              root.invoke("group-default", [root.selectedAppGroup, groupProxy.currentValue, groupElectron.value])
             }
           }
           Action {
@@ -2372,7 +2236,7 @@ BarWidget {
             foreground: "#ff7777"
             accent: "#ff7777"
             bordered: false
-            enabled: !worker.running && !coreAppMutProc.running
+            enabled: !coreAppMutProc.running
             onClicked: {
               const grp = root.coreAppGroupForId(root.selectedAppGroup)
               if (grp) {
@@ -2382,9 +2246,9 @@ BarWidget {
                   "Cleared shared connection for group in Rust Core.",
                   "Could not clear shared connection in Rust Core."
                 )
-                return
+              } else {
+                root.status = "App group is not managed by Rust Core."
               }
-              root.invoke("group-clear", [root.selectedAppGroup])
             }
           }
           Label {
@@ -2444,7 +2308,7 @@ BarWidget {
               bordered: false
               horizontalPadding: Style.space(6)
               selected: root.manageProxyGroups
-              enabled: !worker.running
+              enabled: !coreGroupMutProc.running
               onClicked: {
                 root.manageProxyGroups = !root.manageProxyGroups
                 if (root.manageProxyGroups) proxyGroupName.forceActiveFocus()
@@ -2460,7 +2324,7 @@ BarWidget {
               Layout.fillWidth: true
               Action {
                 text: "Create group"
-                enabled: !worker.running && !coreGroupMutProc.running && proxyGroupName.text.trim().length > 0
+                enabled: !coreGroupMutProc.running && proxyGroupName.text.trim().length > 0
                 onClicked: {
                   const label = proxyGroupName.text.trim()
                   if (!label) return
@@ -2477,8 +2341,8 @@ BarWidget {
           }
 
           GroupTree {
-            enabled: !worker.running && !coreDeleteProc.running && !coreGroupMutProc.running && !coreRenameProc.running
-            deletionEnabled: !worker.running && !coreDeleteProc.running && !coreGroupMutProc.running && !coreRenameProc.running && !probeWorker.running
+            enabled: !coreDeleteProc.running && !coreGroupMutProc.running && !coreRenameProc.running
+            deletionEnabled: !coreDeleteProc.running && !coreGroupMutProc.running && !coreRenameProc.running
             onDeleteRequested: function(kind, id, anchor) { root.requestListDeletion("profiles", kind, id, anchor) }
             onRenameRequested: function(kind, id, name) {
               deletionPopover.close()
@@ -2493,16 +2357,16 @@ BarWidget {
                       "Could not rename group in Rust Core."
                     )
                   }
-                  return
+                } else {
+                  root.status = "Group is not managed by Rust Core."
                 }
-                root.invoke("group-rename", ["profiles", id, name])
               } else {
                 const coreItem = root.coreOnlyProfiles.find(item => item.id === id)
                 if (coreItem) {
                   root.renameCoreProfile(coreItem, name)
-                  return
+                } else {
+                  root.status = "Connection is not managed by Rust Core."
                 }
-                root.invoke("rename-proxy", [id, name])
               }
             }
             Layout.fillWidth: true
@@ -2511,7 +2375,7 @@ BarWidget {
             groups: root.connectionListGroups
             collection: "profiles"
             lastProbes: root.lastProbes
-            checkingId: coreProbeProc.running ? coreProbeProc.targetId : (probeWorker.running ? probeWorker.profileId : "")
+            checkingId: coreProbeProc.running ? coreProbeProc.targetId : ""
             search: proxySearch.text
             selectedItem: root.selectedProxyGroup ? "" : root.selectedProxyId
             selectedGroup: root.selectedProxyGroup || "__none"
@@ -2527,7 +2391,7 @@ BarWidget {
                 }
                 root.assignCoreProfileToGroup(coreItem, targetCoreGroupId)
               } else {
-                root.invoke("group-assign", ["profiles", id, group])
+                root.status = "Connection is not managed by Rust Core."
               }
             }
           }
@@ -2730,7 +2594,7 @@ BarWidget {
               }
               Label {
                 Layout.fillWidth: true
-                text: probeWorker.running && probeWorker.profileId === root.selectedProxyId ? "Checking connection…" :
+                text: coreProbeProc.running && coreProbeProc.targetId === root.selectedProxyId ? "Checking connection…" :
                   root.lastSample ? (root.lastSample.success ? "Connection works" : "Connection check failed") : "Not checked yet"
               }
               Label {
@@ -2756,7 +2620,7 @@ BarWidget {
               Action {
                 Layout.fillWidth: false
                 text: "Test connection"
-                enabled: !!root.selectedProxy && !probeWorker.running && !coreProbeProc.running && !worker.running
+                enabled: !!root.selectedProxy && !coreProbeProc.running
                 onClicked: root.probe()
               }
             }
@@ -2868,60 +2732,18 @@ BarWidget {
           }
 
           ColumnLayout {
-            visible: root.proxyPage === 1 && !root.selectedProxyGroup
+            visible: root.proxyPage === 1 && !root.selectedProxyGroup && !!root.selectedProxy
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: Style.space(10)
-            RowLayout {
-              Layout.fillWidth: true
-              Field { id: renameField; placeholderText: "Profile name" }
-              Action {
-                Layout.fillWidth: false
-                text: "Rename"
-                enabled: !!root.selectedProxy && !worker.running && renameField.length > 0
-                onClicked: root.invoke("rename-proxy", [root.selectedProxyId, renameField.text])
-              }
-            }
-            Ui.Dropdown {
-              Layout.fillWidth: true
-              label: "Proxy group"
-              options: root.groupOptions("profiles", false)
-              value: root.selectedProxy?.group || ""
-              enabled: !!root.selectedProxy && !worker.running
-              onChanged: function(group) { root.invoke("group-assign", ["profiles", root.selectedProxyId, group]) }
-            }
             Label {
               Layout.fillWidth: true
-              text: "The configuration may contain passwords and private keys."
+              text: "Manage connection details directly from the main card in Rust Core."
               font.pixelSize: Style.font.caption
-              opacity: 0.65
+              opacity: 0.72
+              wrapMode: Text.Wrap
             }
-            Action {
-              text: root.configText ? "Hide configuration" : "Show configuration"
-              enabled: !!root.selectedProxy && !worker.running
-              onClicked: {
-                if (root.configText) root.configText = ""
-                else root.invoke("get-config", [root.selectedProxyId])
-              }
-            }
-            Controls.ScrollView {
-              Layout.fillWidth: true
-              Layout.fillHeight: true
-              clip: true
-              visible: root.configText !== ""
-              contentWidth: availableWidth
-              Controls.TextArea {
-                text: root.configText
-                readOnly: true
-                textFormat: TextEdit.PlainText
-                wrapMode: TextEdit.WrapAnywhere
-                color: Commons.Color.popups.text
-                font.family: Style.font.family
-                font.pixelSize: Style.font.caption
-                background: Rectangle { color: "transparent" }
-              }
-            }
-            Item { Layout.fillHeight: true; visible: root.configText === "" }
+            Item { Layout.fillHeight: true }
           }
 
           ColumnLayout {
@@ -2930,25 +2752,13 @@ BarWidget {
             spacing: Style.space(12)
             Label {
               Layout.fillWidth: true
-              text: "Drag proxies onto this group to organize them."
+              text: "Drag connections onto this group to organize them."
               opacity: 0.7
             }
             Label {
               Layout.fillWidth: true
               visible: !!root.selectedProxyGroup
               text: (root.connectionListItems.filter(p => p.group === root.selectedProxyGroup).length) + " connections"
-            }
-            Action {
-              text: "Refresh subscription"
-              visible: !!root.subscriptions[root.selectedProxyGroup]
-              enabled: !worker.running
-              onClicked: root.invoke("refresh-subscription", [root.selectedProxyGroup])
-            }
-            Label {
-              visible: !!root.subscriptions[root.selectedProxyGroup]
-              text: "Subscription group"
-              font.pixelSize: Style.font.caption
-              opacity: 0.65
             }
           }
 
@@ -2958,7 +2768,7 @@ BarWidget {
             Layout.fillHeight: true
             contentWidth: availableWidth
             clip: true
-            enabled: !worker.running
+            enabled: !coreLinkImportProc.running
             ColumnLayout {
               width: parent.width
             spacing: Style.space(10)
@@ -3013,31 +2823,6 @@ BarWidget {
                 bridge:nativeSubscriptionImport
                 profileBridge:nativeImportProfiles
                 expanded:true
-              }
-              Ui.PanelSeparator {Layout.fillWidth:true}
-              Label {
-                Layout.fillWidth:true
-                text:strings.t("subscriptionImport.legacyNotice")
-                font.pixelSize:Style.font.caption
-                opacity:0.72
-                wrapMode:Text.Wrap
-              }
-              Action {
-                Layout.fillWidth:true
-                text:root.legacySubscriptionOpen?strings.t("subscriptionImport.hideLegacy"):strings.t("subscriptionImport.showLegacy")
-                onClicked:root.legacySubscriptionOpen=!root.legacySubscriptionOpen
-              }
-              ColumnLayout {
-                Layout.fillWidth:true
-                visible:root.legacySubscriptionOpen
-                Field {id:subscriptionName;placeholderText:strings.t("subscriptionImport.legacyGroup")}
-                Field {id:subscriptionUrl;placeholderText:strings.t("subscriptionImport.legacyUrl");password:true}
-                Action {
-                  selected:true
-                  text:strings.t("subscriptionImport.legacyApply")
-                  enabled:subscriptionUrl.length>0&&!worker.running
-                  onClicked:{root.invoke("subscription",[subscriptionName.text],subscriptionUrl.text);subscriptionUrl.clear()}
-                }
               }
             }
             Action {
@@ -3171,18 +2956,16 @@ BarWidget {
                 status:root.deviceStatus
                 mode:root.deviceMode
                 busy:root.deviceBusy
-                operation:root.connectAfterSave || worker.running ? root.operation : ""
+                operation:root.connectAfterSave ? root.operation : ""
                 error:root.deviceError || (root.deviceMode==="desktop"?root.effectiveDesktopProxy.error:"")
-                canConnect:!root.deviceHint && root.deviceStatus.known===true
+                canConnect:!root.deviceHint && root.deviceStatus.known===true && root.deviceMode==="desktop"
                 connectHint:root.deviceHint
                 onConnectRequested:root.saveDeviceConnection(true)
                 onDisconnectRequested:{
-                  if (root.deviceMode === "tun") root.invoke("tun-off", [])
-                  else if (root.coreDesktopProxy.managed) root.coreDesktopProxyAction("off", null)
-                  else root.invoke("desktop-off", [])
+                  if (root.deviceMode === "desktop" && root.coreDesktopProxy.managed) root.coreDesktopProxyAction("off", null)
                 }
-                onSetupRequested:root.invoke("tun-setup", [])
-                onRefreshRequested:{root.deviceError="";root.refreshCoreDesktopProxyStatus();root.refreshCoreProfiles();root.invoke("list", [])}
+                onSetupRequested:{root.status="System-wide TUN routing requires operator-consented privileged helper activation."}
+                onRefreshRequested:{root.deviceError="";root.refreshCoreDesktopProxyStatus();root.refreshCoreProfiles();root.refreshCoreGroups();root.refreshCorePolicyStatus()}
               }
             Rectangle {
               Layout.fillWidth:true
@@ -3235,7 +3018,7 @@ BarWidget {
                       font.pixelSize:Style.font.caption
                       opacity:0.8
                     }
-                    Action {Layout.fillWidth:false;text:(probeWorker.running||coreProbeProc.running)?"Testing…":"Test connection";enabled:!root.deviceBusy&&systemProxy.currentIndex>=0;onClicked:root.probeDevice()}
+                    Action {Layout.fillWidth:false;text:coreProbeProc.running?"Testing…":"Test connection";enabled:!root.deviceBusy&&systemProxy.currentIndex>=0;onClicked:root.probeDevice()}
                   }
                   Label {Layout.fillWidth:true;visible:root.deviceAuto;text:"Auto uses successful probes from the last 5 minutes.";font.pixelSize:Style.font.caption;opacity:0.7}
                   Ui.PanelSeparator { Layout.fillWidth: true }
@@ -3286,123 +3069,14 @@ BarWidget {
           ColumnLayout {
             Layout.fillWidth:true
             visible:root.deviceMode==="tun"&&root.deviceAdvanced
-            enabled:!root.deviceBusy
             spacing:Style.space(8)
-            Action {
-              visible:root.tunStatus.installed
-              text:"Update TUN support"
-              onClicked:root.invoke("tun-setup", [])
-            }
-            Label {Layout.fillWidth:true;text:"Local networks bypass the proxy by default. Include rules override exclusions.";font.pixelSize:Style.font.caption;opacity:0.7}
-          Ui.Toggle {
-            id: bypassIran
-            Layout.fillWidth: true
-            label: "Bypass Iranian websites and IPs"
-            description: "Chocolate4U lists used by v2rayN, plus .ir domains"
-            foreground: Commons.Color.popups.text
-            onClicked: checked = !checked
-          }
-          RowLayout {
-            Layout.fillWidth: true
-            Action {
-              text: "Update Iran lists"
-              enabled: !worker.running
-              onClicked: root.invoke("iran-update", [])
-            }
             Label {
-              Layout.fillWidth: true
-              text: root.tunStatus.rulesUpdated
-                ? "Updated " + Qt.formatDateTime(new Date(root.tunStatus.rulesUpdated * 1000), "yyyy-MM-dd HH:mm")
-                : "Lists have not been downloaded"
-              font.pixelSize: Style.font.caption
-              opacity: 0.65
+              Layout.fillWidth:true
+              text:"System-wide TUN routing in Rust Core requires operator-consented privileged helper activation. Configure domain/IP rules in Advanced → Core status & route rules."
+              font.pixelSize:Style.font.caption
+              opacity:0.75
+              wrapMode:Text.Wrap
             }
-          }
-          Ui.PanelSeparator { Layout.fillWidth: true }
-          Label {
-            Layout.fillWidth: true
-            text: "One domain, URL, IP or CIDR per line. URLs apply to the whole domain. Include rules take priority over Exclude and Iran bypass."
-            font.pixelSize: Style.font.caption
-            opacity: 0.7
-          }
-          RowLayout {
-            Layout.fillWidth: true
-            spacing: Style.space(12)
-            ColumnLayout {
-              Layout.fillWidth: true
-              Label { text: "Include · use proxy"; font.pixelSize: Style.font.caption }
-              Controls.ScrollView {
-                Layout.fillWidth: true
-                Layout.preferredHeight: Style.space(115)
-                contentWidth: availableWidth
-                clip: true
-                Editor { id: includeEditor; placeholderText: "example.com\nhttps://example.org\n192.0.2.0/24" }
-              }
-            }
-            ColumnLayout {
-              Layout.fillWidth: true
-              Label { text: "Exclude · connect directly"; font.pixelSize: Style.font.caption }
-              Controls.ScrollView {
-                Layout.fillWidth: true
-                Layout.preferredHeight: Style.space(115)
-                contentWidth: availableWidth
-                clip: true
-                Editor { id: excludeEditor; placeholderText: "bank.ir\nhttps://example.ir\n198.51.100.0/24" }
-              }
-            }
-          }
-          Action {
-            text: "Save settings without connecting"
-            enabled: !root.deviceBusy && !!root.deviceChoice
-            onClicked: root.saveDeviceConnection(false)
-          }
-          Ui.PanelSeparator { Layout.fillWidth: true }
-          Action {
-            text: root.legacyRoutingOpen ? "Hide per-app executable rules" : "Per-app executable rules"
-            onClicked: root.legacyRoutingOpen = !root.legacyRoutingOpen
-          }
-      ColumnLayout {
-        spacing: Style.space(10)
-        Layout.fillWidth: true
-        enabled: !worker.running
-        visible: root.legacyRoutingOpen
-        Label {
-          Layout.fillWidth: true
-          text: strings.t("systemHelp")
-          font.pixelSize: Style.font.caption
-          opacity: 0.7
-        }
-        Label {
-          Layout.fillWidth: true
-          text: root.selectedApp ? strings.t("target").arg(root.isolateBidi(root.selectedApp.label)).arg(root.isolateBidi(profile.currentText)) : strings.t("selectFirst")
-          horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
-        }
-        Label {
-          Layout.fillWidth: true
-          visible: !!root.selectedApp?.path
-          text: root.selectedApp?.path || ""
-        }
-        Field {
-          id: binary
-          Layout.fillWidth: true
-          placeholderText: strings.t("binary")
-        }
-        RowLayout {
-          Layout.fillWidth: true
-          spacing: Style.space(8)
-          Action {
-            text: strings.t("saveRule")
-            enabled: root.hasPair && binary.length > 0
-            onClicked: root.invoke("system", [app.currentValue, profile.currentValue, binary.text])
-          }
-          Action {
-            text: strings.t("removeRule")
-            enabled: !!root.selectedApp?.path
-            onClicked: root.invoke("clear-system", [app.currentValue])
-          }
-        }
-        Action { text: strings.t("exportSystem"); onClicked: root.invoke("export-system", []) }
-      }
           }
         }
       }
@@ -3426,79 +3100,6 @@ BarWidget {
           onDetailsOpened: Qt.callLater(() => { if (engineScroll.contentItem) engineScroll.contentItem.contentY = 0 })
         }
         Action {
-          id: legacyEngineToggle
-          property bool expanded: false
-          text: expanded ? "Hide legacy engine tools" : "Legacy engine tools…"
-          onClicked: { expanded = !expanded; if (expanded && !worker.running && !nativeEngines.busy) root.invoke("list", []) }
-        }
-        ColumnLayout {
-        Layout.fillWidth: true
-        visible: legacyEngineToggle.expanded
-        spacing: Style.space(14)
-        Label {
-          Layout.fillWidth: true
-          text: "Connection engines"
-          font.pixelSize: Style.font.subtitle
-          font.bold: true
-        }
-        Label {
-          Layout.fillWidth: true
-          text: "Optional tools for supported connections. Most users do not need to change these settings."
-          font.pixelSize: Style.font.caption
-          opacity: 0.7
-        }
-        Repeater {
-          model: root.cores
-          ColumnLayout {
-            required property var modelData
-            Layout.fillWidth: true
-            spacing: Style.space(6)
-            RowLayout {
-              Layout.fillWidth: true
-              Label {
-                text: modelData.engine
-                font.bold: true
-                Layout.fillWidth: true
-              }
-              Label {
-                text: !root.engineRuntime.known ? "Status unknown" : (root.engineRuntime.engines[modelData.engine] || 0) > 0
-                  ? "Running · " + root.engineRuntime.engines[modelData.engine] + " connections" : (modelData.path ? "Ready · starts on demand" : "Not installed")
-                opacity: 0.8
-              }
-              Action {
-                Layout.fillWidth: false
-                text: "Choose executable…"
-                enabled: !worker.running && !nativeEngines.busy
-                onClicked: root.openFilePicker("core", modelData.engine)
-              }
-              Action {
-                Layout.fillWidth: false
-                text: modelData.path ? "Install system package" : "Install"
-                enabled: !worker.running && !nativeEngines.busy
-                onClicked: root.invoke("core-install", [modelData.engine])
-              }
-            }
-            Label {
-              Layout.fillWidth: true
-              text: modelData.version || "No core found"
-              font.pixelSize: Style.font.caption
-              opacity: 0.7
-            }
-            Label {
-              Layout.fillWidth: true
-              text: modelData.path
-              font.pixelSize: Style.font.caption
-              elide: Text.ElideMiddle
-              wrapMode: Text.NoWrap
-              opacity: 0.5
-            }
-            Ui.PanelSeparator { Layout.fillWidth: true }
-          }
-        }
-        Item { Layout.fillHeight: true }
-        Action { text: "Refresh installed tools"; enabled: !worker.running && !nativeEngines.busy; onClicked: root.invoke("list", []) }
-      }
-        Action {
           id: coreStatusToggle
           property bool expanded: false
           text: expanded ? "Hide Core status & rules" : "Core status & route rules…"
@@ -3518,8 +3119,8 @@ BarWidget {
       }
       Label {
         Layout.fillWidth: true
-        visible: worker.running || root.status !== ""
-        text: worker.running ? strings.t("working") : root.status
+        visible: root.status !== ""
+        text: root.status
       }
     }
   }
