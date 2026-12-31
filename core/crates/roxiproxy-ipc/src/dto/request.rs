@@ -50,6 +50,11 @@ pub enum Method {
         limit: u16,
         after: Option<String>,
     },
+    ProbeProfile {
+        profile_id: String,
+        revision: u64,
+        consent: bool,
+    },
     StopInstance {
         instance_id: String,
     },

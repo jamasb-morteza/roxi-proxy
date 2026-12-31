@@ -130,6 +130,15 @@ pub enum Command {
     /// List actual daemon-owned engine instances (IPC v3).
     #[cfg(target_os = "linux")]
     Instances,
+    /// Run a real bounded HTTPS probe for a saved Core profile (Native, OpenSSH, or external engine; IPC v8).
+    #[cfg(target_os = "linux")]
+    ProbeProfile {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        consent: bool,
+    },
     /// Request termination of an owned instance; poll list to confirm exit.
     #[cfg(target_os = "linux")]
     StopInstance {

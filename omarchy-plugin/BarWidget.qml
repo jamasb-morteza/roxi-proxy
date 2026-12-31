@@ -296,6 +296,15 @@ BarWidget {
       "profile", "delete", item.id, "--revision", String(item.revision), "--consent", "--json"]
     coreDeleteProc.running = true
   }
+  function probeCoreProfile(item) {
+    if (!item || coreProbeProc.running || coreDeleteProc.running) return
+    const home = Quickshell.env("HOME") ?? ""
+    if (!home.startsWith("/")) return
+    coreProbeProc.targetId = item.id
+    coreProbeProc.command = [home.replace(/\/$/, "") + "/.local/bin/roxiproxy",
+      "probe-profile", item.id, "--revision", String(item.revision), "--consent", "--json"]
+    coreProbeProc.running = true
+  }
   property int proxyPage: 0
   property var pendingListDeletion: null
   function requestListDeletion(collection, kind, id, anchor) {
@@ -570,6 +579,41 @@ BarWidget {
         root.status = "Could not delete connection from Rust Core."
       }
       targetId = ""
+    }
+  }
+
+  Process {
+    id: coreProbeProc
+    property string targetId: ""
+    stdout: StdioCollector { id: coreProbeOut; waitForEnd: true }
+    onExited: function(code, status) {
+      const id = targetId
+      targetId = ""
+      let parsed = null
+      try { parsed = JSON.parse(String(coreProbeOut.text || "")) } catch (_) {}
+      if (status === 0 && code === 0 && parsed?.ok === true && parsed?.data) {
+        const r = parsed.data
+        const sample = {
+          success: r.success === true,
+          latency_ms: r.latency_ms,
+          checked_at: Math.floor((r.checked_at_ms || Date.now()) / 1000),
+          message: r.error_code || (r.status ? "HTTP " + r.status : "")
+        }
+        root.lastProbes = Object.assign({}, root.lastProbes, {[id]: sample})
+        root.status = sample.success
+          ? "Connection works (" + sample.latency_ms + " ms via Rust Core)."
+          : "Connection failed (" + (r.error_code || "unknown error") + ")."
+      } else {
+        const errCode = parsed?.error?.code || "PROBE_FAILED"
+        const sample = {
+          success: false,
+          latency_ms: null,
+          checked_at: Math.floor(Date.now() / 1000),
+          message: errCode
+        }
+        root.lastProbes = Object.assign({}, root.lastProbes, {[id]: sample})
+        root.status = "Connection test failed (" + errCode + ")."
+      }
     }
   }
 
@@ -1507,7 +1551,7 @@ BarWidget {
             groups: root.connectionListGroups
             collection: "profiles"
             lastProbes: root.lastProbes
-            checkingId: probeWorker.running ? probeWorker.profileId : ""
+            checkingId: coreProbeProc.running ? coreProbeProc.targetId : (probeWorker.running ? probeWorker.profileId : "")
             search: proxySearch.text
             selectedItem: root.selectedProxyGroup ? "" : root.selectedProxyId
             selectedGroup: root.selectedProxyGroup || "__none"
@@ -1609,9 +1653,18 @@ BarWidget {
                 }
                 Label {
                   Layout.fillWidth: true
-                  text: "Saved in Rust Core (ID: " + (root.selectedCoreProfile ? root.selectedCoreProfile.id.slice(0, 8) : "") + "…). Connection testing and live routing from Rust Core are not enabled yet; active desktop routing still uses the legacy engine."
+                  text: coreProbeProc.running && coreProbeProc.targetId === root.selectedCoreProfile?.id
+                    ? "Checking connection through Rust Core…"
+                    : root.selectedCoreProfile && root.lastProbes[root.selectedCoreProfile.id]
+                      ? (root.lastProbes[root.selectedCoreProfile.id].success
+                        ? "Connection works · " + root.lastProbes[root.selectedCoreProfile.id].latency_ms + " ms"
+                        : "Connection failed · " + (root.lastProbes[root.selectedCoreProfile.id].message || "error"))
+                      : "Saved in Rust Core (ID: " + (root.selectedCoreProfile ? root.selectedCoreProfile.id.slice(0, 8) : "") + "…). Click Test connection to check through Rust Core."
                   font.pixelSize: Style.font.caption
-                  opacity: 0.72
+                  color: root.selectedCoreProfile && root.lastProbes[root.selectedCoreProfile.id]
+                    ? (root.lastProbes[root.selectedCoreProfile.id].success ? "#8acb88" : "#ff7777")
+                    : Commons.Color.popups.text
+                  opacity: root.selectedCoreProfile && root.lastProbes[root.selectedCoreProfile.id] ? 1 : 0.72
                   wrapMode: Text.Wrap
                 }
               }
@@ -1620,10 +1673,18 @@ BarWidget {
               Layout.fillWidth: true
               spacing: Style.space(8)
               Action {
+                Layout.fillWidth: false
+                selected: true
+                text: coreProbeProc.running && coreProbeProc.targetId === root.selectedCoreProfile?.id
+                  ? "Checking…" : "Test connection"
+                enabled: !coreProbeProc.running && !coreDeleteProc.running && !!root.selectedCoreProfile
+                onClicked: if (root.selectedCoreProfile) root.probeCoreProfile(root.selectedCoreProfile)
+              }
+              Action {
                 id: coreDeleteBtn
                 Layout.fillWidth: false
                 text: "Delete from Core"
-                enabled: !coreDeleteProc.running && !!root.selectedCoreProfile
+                enabled: !coreDeleteProc.running && !coreProbeProc.running && !!root.selectedCoreProfile
                 onClicked: if (root.selectedCoreProfile)
                   root.requestListDeletion("profiles", "item", root.selectedCoreProfile.id, coreDeleteBtn)
               }

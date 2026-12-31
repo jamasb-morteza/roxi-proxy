@@ -219,6 +219,24 @@ impl InstanceControl for DaemonInstanceControl {
             crate::engines::actions::stop_connection(&mut supervisor, identity)
         })
     }
+    fn profile_probe_supported(&self) -> bool {
+        self.profile_data.is_some()
+    }
+    fn probe_profile<'a>(
+        &'a self,
+        profile_id: &'a str,
+        revision: u64,
+    ) -> Pin<
+        Box<
+            dyn Future<Output = Result<roxiproxy_ipc::dto::ProfileProbeReport, RemoteErrorCode>>
+                + Send
+                + 'a,
+        >,
+    > {
+        Box::pin(crate::engines::actions::probe_saved_profile(
+            self, profile_id, revision,
+        ))
+    }
     fn profile_inventory_supported(&self) -> bool {
         self.profile_data.is_some()
     }

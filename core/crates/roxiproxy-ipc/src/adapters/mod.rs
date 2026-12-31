@@ -17,6 +17,8 @@ mod instance_client;
 pub use instance_client::{list_instances, stop_instance};
 mod profile_client;
 pub use profile_client::list_profiles;
+mod profile_probe_client;
+pub use profile_probe_client::probe_profile;
 mod connection_client;
 pub use connection_client::{list_connections, stop_connection};
 mod native_diagnostic_client;

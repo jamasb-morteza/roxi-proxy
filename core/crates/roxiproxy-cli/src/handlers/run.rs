@@ -107,6 +107,15 @@ pub fn run() -> ExitCode {
             cli.json,
         ),
         #[cfg(target_os = "linux")]
+        Command::ProbeProfile {
+            id,
+            revision,
+            consent,
+        } => run_async(
+            actions::profiles::probe_profile(&paths, &id, revision, consent),
+            cli.json,
+        ),
+        #[cfg(target_os = "linux")]
         Command::Profile { command } => {
             emit(actions::profile_admin::run(&paths, command), cli.json)
         }

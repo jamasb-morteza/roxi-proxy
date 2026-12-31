@@ -1,6 +1,7 @@
 use crate::{
     CONNECTION_PROTOCOL_VERSION, EVENT_PROTOCOL_VERSION, INSTANCE_PROTOCOL_VERSION,
-    MONITOR_PROTOCOL_VERSION, NATIVE_DIAGNOSTIC_PROTOCOL_VERSION, PROFILE_PROTOCOL_VERSION,
+    MONITOR_PROTOCOL_VERSION, NATIVE_DIAGNOSTIC_PROTOCOL_VERSION, PROFILE_PROBE_PROTOCOL_VERSION,
+    PROFILE_PROTOCOL_VERSION,
     actions::negotiate_version,
     adapters::{read_frame, verify_peer, write_frame},
     dto::{Capability, Method, RemoteErrorCode, Reply, Request, Response},
@@ -47,7 +48,15 @@ async fn serve(
                 min_version,
                 max_version,
             } if request.id != 0 && request.version == 0 => {
-                if control.as_ref().is_some_and(|c| c.monitoring_supported())
+                if control
+                    .as_ref()
+                    .is_some_and(|c| c.profile_probe_supported())
+                    && min_version != 0
+                    && min_version <= PROFILE_PROBE_PROTOCOL_VERSION
+                    && max_version >= PROFILE_PROBE_PROTOCOL_VERSION
+                {
+                    Ok(PROFILE_PROBE_PROTOCOL_VERSION)
+                } else if control.as_ref().is_some_and(|c| c.monitoring_supported())
                     && min_version != 0
                     && min_version <= MONITOR_PROTOCOL_VERSION
                     && max_version >= MONITOR_PROTOCOL_VERSION
@@ -111,7 +120,9 @@ async fn serve(
                 return Ok(None);
             }
         };
-        let capabilities = if version == MONITOR_PROTOCOL_VERSION {
+        let capabilities = if version == PROFILE_PROBE_PROTOCOL_VERSION {
+            vec![Capability::Ping, Capability::ProfileProbe]
+        } else if version == MONITOR_PROTOCOL_VERSION {
             vec![Capability::Ping, Capability::NativeMonitoring]
         } else if version == NATIVE_DIAGNOSTIC_PROTOCOL_VERSION {
             vec![Capability::Ping, Capability::NativeDiagnostics]
@@ -151,6 +162,26 @@ async fn serve(
             }
         } else if next.body == Method::Ping {
             Reply::Pong
+        } else if version == PROFILE_PROBE_PROTOCOL_VERSION {
+            match &next.body {
+                Method::ProbeProfile {
+                    profile_id,
+                    revision,
+                    consent: true,
+                } if crate::dto::valid_instance_id(profile_id) && *revision > 0 => {
+                    return Ok(Some(PendingPostHandshake::Probe {
+                        id: next.id,
+                        profile_id: profile_id.clone(),
+                        revision: *revision,
+                    }));
+                }
+                Method::ProbeProfile { consent: false, .. } => Reply::Error {
+                    code: RemoteErrorCode::ConsentRequired,
+                },
+                _ => Reply::Error {
+                    code: RemoteErrorCode::InvalidRequest,
+                },
+            }
         } else if version == MONITOR_PROTOCOL_VERSION {
             let control = control.as_ref().expect("v7 requires monitoring controller");
             match &next.body {
@@ -288,7 +319,10 @@ async fn serve(
                 },
             }
         } else if next.body == Method::Subscribe && version == EVENT_PROTOCOL_VERSION {
-            return Ok(Some((next.id, request.id)));
+            return Ok(Some(PendingPostHandshake::Subscribe {
+                id: next.id,
+                hello_id: request.id,
+            }));
         } else {
             Reply::Error {
                 code: RemoteErrorCode::InvalidRequest,
@@ -299,15 +333,47 @@ async fn serve(
     })
     .await
     .map_err(|_| IpcError::Timeout)??;
-    if let Some((id, hello_id)) = initial {
-        super::serve_subscription::serve_subscription(
-            stream,
-            deadline,
+    match initial {
+        Some(PendingPostHandshake::Subscribe { id, hello_id }) => {
+            super::serve_subscription::serve_subscription(
+                stream,
+                deadline,
+                id,
+                hello_id,
+                bus.expect("v2 requires event bus"),
+            )
+            .await?;
+        }
+        Some(PendingPostHandshake::Probe {
             id,
-            hello_id,
-            bus.expect("v2 requires event bus"),
-        )
-        .await?;
+            profile_id,
+            revision,
+        }) => {
+            let control = control.expect("v8 requires profile probe controller");
+            let probe_budget = Duration::from_secs(20);
+            let body =
+                match timeout(probe_budget, control.probe_profile(&profile_id, revision)).await {
+                    Ok(Ok(report)) => Reply::ProfileProbe { report },
+                    Ok(Err(code)) => Reply::Error { code },
+                    Err(_) => Reply::Error {
+                        code: RemoteErrorCode::DiagnosticNotReady,
+                    },
+                };
+            write_frame(&mut stream, &Response { id, body }, deadline).await?;
+        }
+        None => {}
     }
     Ok(())
+}
+
+enum PendingPostHandshake {
+    Subscribe {
+        id: u64,
+        hello_id: u64,
+    },
+    Probe {
+        id: u64,
+        profile_id: String,
+        revision: u64,
+    },
 }
