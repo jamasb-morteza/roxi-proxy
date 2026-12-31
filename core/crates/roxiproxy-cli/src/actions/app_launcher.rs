@@ -251,7 +251,7 @@ pub fn install(
         (false, None)
     };
 
-    // Pick clean source metadata (skipping managed or legacy proxyctl wrappers).
+    // Pick clean source metadata (skipping or unwrapping legacy proxyctl wrappers).
     let sys_path = Path::new("/usr/share/applications").join(&filename);
     let source_content = if let Some(ref prev) = previous_content
         && !prev.contains("# Managed by jamasb.app-proxy")
@@ -259,6 +259,11 @@ pub fn install(
         && !prev.starts_with(MANAGED_HEADER)
     {
         prev.clone()
+    } else if let Some(ref prev) = previous_content
+        && let Some(unwrapped) = unwrap_legacy_desktop(prev)
+        && !unwrapped.contains("antigravity-smart-launcher.sh")
+    {
+        unwrapped
     } else if let Ok(sys) = fs::read_to_string(&sys_path) {
         sys
     } else {
@@ -307,6 +312,80 @@ pub fn install(
         desktop_path: target_path,
         on_disk_matches: true,
     })
+}
+
+pub(crate) fn stored_unwrapped_desktop(paths: &AppPaths, filename: &str) -> Option<String> {
+    let rec = read_record(&record_path(paths, filename)).ok()??;
+    let prev = rec.previous_content?;
+    if !prev.contains("proxyctl") && !prev.starts_with(MANAGED_HEADER) {
+        return Some(prev);
+    }
+    let unwrapped = unwrap_legacy_desktop(&prev)?;
+    (!unwrapped.contains("antigravity-smart-launcher.sh")).then_some(unwrapped)
+}
+
+pub(crate) fn unwrap_legacy_desktop(content: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut in_entry = false;
+    let mut found_exec = false;
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            if in_entry {
+                break;
+            }
+            if trimmed == "[Desktop Entry]" {
+                in_entry = true;
+                out.push_str("[Desktop Entry]\n");
+            }
+            continue;
+        }
+        if !in_entry {
+            continue;
+        }
+        if trimmed.starts_with("Exec=") {
+            if trimmed.contains("proxyctl") {
+                let val = trimmed.strip_prefix("Exec=")?.trim();
+                let idx = val.find("proxyctl")?;
+                let after = val[idx + "proxyctl".len()..].trim_start();
+                let after = after
+                    .strip_prefix('"')
+                    .or_else(|| after.strip_prefix('\''))
+                    .unwrap_or(after)
+                    .trim_start();
+                let after = after.strip_prefix("default-run")?.trim_start();
+                let mut quote: Option<char> = None;
+                let mut split_at = after.len();
+                for (i, ch) in after.char_indices() {
+                    match quote {
+                        Some(q) if ch == q => quote = None,
+                        Some(_) => {}
+                        None if ch == '"' || ch == '\'' => quote = Some(ch),
+                        None if ch.is_whitespace() => {
+                            split_at = i;
+                            break;
+                        }
+                        None => {}
+                    }
+                }
+                let rest = after[split_at..].trim();
+                if rest.is_empty() || rest.contains("proxyctl") {
+                    return None;
+                }
+                out.push_str(&format!("Exec={rest}\n"));
+            } else {
+                out.push_str(line);
+                out.push('\n');
+            }
+            found_exec = true;
+        } else if trimmed.starts_with("DBusActivatable=") || trimmed.starts_with("Actions=") {
+            continue;
+        } else if !trimmed.starts_with('#') {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    found_exec.then_some(out)
 }
 
 pub fn remove(

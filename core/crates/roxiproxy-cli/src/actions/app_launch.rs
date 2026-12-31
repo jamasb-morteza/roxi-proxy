@@ -97,10 +97,25 @@ fn resolve_desktop_exec(paths: &AppPaths, filename: &str) -> Result<String, Erro
         let Some(exec) = find_exec_line(&content) else {
             continue;
         };
-        // Never recurse into a legacy proxyctl wrapper.
-        if content.contains("# Managed by jamasb.app-proxy") || exec.contains("proxyctl") {
+        if exec.contains("roxiproxy") && exec.contains("app-launch") {
             continue;
         }
+        if exec.contains("proxyctl") {
+            if let Some(unwrapped) = super::app_launcher::unwrap_legacy_desktop(&content)
+                && let Some(clean_exec) = find_exec_line(&unwrapped)
+                && !clean_exec.contains("antigravity-smart-launcher.sh")
+            {
+                return Ok(clean_exec);
+            }
+            continue;
+        }
+        return Ok(exec);
+    }
+    if let Some(prev) = super::app_launcher::stored_unwrapped_desktop(paths, filename)
+        && let Some(exec) = find_exec_line(&prev)
+        && !exec.contains("proxyctl")
+        && !exec.contains("roxiproxy")
+    {
         return Ok(exec);
     }
     Err(err(
@@ -358,6 +373,12 @@ mod tests {
         assert_eq!(
             normalize_desktop_filename("desktop:chatgpt.desktop").ok(),
             Some("chatgpt.desktop".to_owned())
+        );
+        let legacy = "[Desktop Entry]\nName=T3 Code\nExec=\"/home/u/.config/omarchy/plugins/jamasb.app-proxy/proxyctl\" default-run t3code.desktop \"/home/u/T3-Code.AppImage\" %U\n";
+        let unwrapped = crate::actions::app_launcher::unwrap_legacy_desktop(legacy).unwrap();
+        assert_eq!(
+            find_exec_line(&unwrapped).as_deref(),
+            Some("\"/home/u/T3-Code.AppImage\" %U")
         );
     }
 }
