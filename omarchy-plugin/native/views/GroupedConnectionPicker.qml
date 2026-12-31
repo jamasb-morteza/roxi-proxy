@@ -171,17 +171,19 @@ Item {
     }
   }
 
-  BorderSurface {
+  Rectangle {
     id: trigger
     anchors.fill: parent
-    radius: Style.cornerRadius
+    radius: Style.space(8)
     activeFocusOnTab: true
     enabled: root.enabled
 
     readonly property bool _focused: trigger.activeFocus || popup.opened
     readonly property bool _hot: triggerHover.hovered
-    color: Style.controlFill(trigger._focused, trigger._hot, Commons.Color.popups.text, Commons.Color.accent)
-    borderSpec: Border.controlSpec(trigger._focused ? "focus" : (trigger._hot ? "hover-cursor" : "normal"), Commons.Color.popups.text, Commons.Color.accent)
+    color: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, trigger._focused ? 0.11 : (trigger._hot ? 0.085 : 0.06))
+    border.width: trigger.activeFocus ? 1.5 : 0
+    border.color: Commons.Color.accent
+    Behavior on color { ColorAnimation { duration: 110 } }
 
     HoverHandler { id: triggerHover }
 
@@ -206,8 +208,8 @@ Item {
 
     RowLayout {
       anchors.fill: parent
-      anchors.leftMargin: trigger.borderLeft + Style.spacing.controlPaddingX
-      anchors.rightMargin: trigger.borderRight + Style.spacing.controlGap
+      anchors.leftMargin: Style.spacing.controlPaddingX
+      anchors.rightMargin: Style.spacing.controlGap
       spacing: Style.space(6)
 
       Text {
@@ -249,8 +251,8 @@ Item {
     x: LayoutMirroring.enabled ? Math.min(0, trigger.width - width) : 0
     y: trigger.height + 4
     width: Math.max(trigger.width, Style.space(320))
-    height: Math.min(Style.space(340), popupColumn.implicitHeight + 12)
-    padding: 6
+    height: Math.min(Style.space(340), popupColumn.implicitHeight + 16)
+    padding: 8
     closePolicy: Controls.Popup.CloseOnEscape | Controls.Popup.CloseOnPressOutside
 
     onOpened: {
@@ -264,15 +266,16 @@ Item {
       searchField.text = ""
     }
 
-    background: BorderSurface {
+    background: Rectangle {
       color: Commons.Color.popups.background
-      borderSpec: Border.localOrSurfaceSpec("popups", "border", Commons.Color.popups.border, Commons.Color.popups.border, Style.normalBorderWidth)
-      radius: Style.cornerRadius
+      border.width: 1
+      border.color: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.10)
+      radius: Style.space(12)
     }
 
     contentItem: ColumnLayout {
       id: popupColumn
-      spacing: 6
+      spacing: 8
 
       Controls.TextField {
         id: searchField
@@ -286,12 +289,13 @@ Item {
         horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
         leftPadding: Style.spacing.controlPaddingX
         rightPadding: Style.spacing.controlPaddingX
-        topPadding: 6
-        bottomPadding: 6
-        background: BorderSurface {
-          color: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.05)
-          borderSpec: Border.controlSpec(parent.activeFocus ? "focus" : "normal", Commons.Color.popups.text, Commons.Color.accent)
-          radius: Style.cornerRadius
+        topPadding: 7
+        bottomPadding: 7
+        background: Rectangle {
+          color: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, parent.activeFocus ? 0.09 : 0.055)
+          border.width: parent.activeFocus ? 1.5 : 0
+          border.color: Commons.Color.accent
+          radius: Style.space(8)
         }
         Keys.onDownPressed: function(event) { root.moveHighlight(1); event.accepted = true }
         Keys.onUpPressed: function(event) { root.moveHighlight(-1); event.accepted = true }

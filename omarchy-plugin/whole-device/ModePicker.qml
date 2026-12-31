@@ -27,24 +27,29 @@ ColumnLayout {
                 Layout.fillWidth:true;Layout.minimumWidth:0
                 implicitHeight:Math.max(84,detail.implicitHeight+24)
                 enabled:!root.locked
-                padding:12
+                padding:14
                 hoverEnabled:true
                 Accessible.name:modelData.title
                 Accessible.description:modelData.description
                 onClicked:root.modeRequested(modelData.id)
                 background:Rectangle{
-                    radius:10
-                    color:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,option.chosen?0.09:0.035)
-                    border.width:option.chosen?2:1
-                    border.color:option.chosen?root.accent:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.18)
+                    radius:12
+                    color:option.chosen
+                        ? Qt.rgba(root.accent.r,root.accent.g,root.accent.b,option.hovered?0.17:0.13)
+                        : Qt.rgba(root.ink.r,root.ink.g,root.ink.b,option.hovered?0.08:0.045)
+                    border.width:option.activeFocus?1.5:0
+                    border.color:root.accent
+                    Behavior on color { ColorAnimation { duration:120 } }
                 }
                 contentItem:RowLayout{
-                    spacing:10
+                    spacing:12
                     Rectangle {
-                        Layout.preferredWidth:36;Layout.preferredHeight:36
+                        Layout.preferredWidth:38;Layout.preferredHeight:38
                         Layout.alignment:Qt.AlignVCenter
-                        radius:9
-                        color:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.07)
+                        radius:10
+                        color:option.chosen
+                            ? Qt.rgba(root.accent.r,root.accent.g,root.accent.b,0.18)
+                            : Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.065)
                         DeviceIcon {
                             anchors.centerIn:parent
                             width:22;height:22

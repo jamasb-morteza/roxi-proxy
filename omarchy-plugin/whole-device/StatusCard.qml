@@ -29,16 +29,16 @@ Rectangle {
     readonly property color blue: dark?"#93c5fd":"#235ba1"
     readonly property color tone: phase==="active"?green:phase==="failed"?red:["connecting","disconnecting","setup"].includes(phase)?blue:phase==="missing"||phase==="unknown"?amber:foreground
     Layout.fillWidth:true
-    implicitHeight: body.implicitHeight+28
+    implicitHeight: body.implicitHeight+32
     Component.onCompleted: console.log("RoxiProxy Whole Device circular power v4 loaded")
-    radius:12
-    color:Qt.rgba(foreground.r,foreground.g,foreground.b,0.045)
-    border.color:Qt.rgba(tone.r,tone.g,tone.b,0.25)
+    radius:14
+    color:phase==="active"?Qt.rgba(green.r,green.g,green.b,0.075):phase==="failed"?Qt.rgba(red.r,red.g,red.b,0.075):Qt.rgba(foreground.r,foreground.g,foreground.b,0.045)
+    border.width:0
     ColumnLayout {
         id:body
         anchors.fill:parent
-        anchors.margins:14
-        spacing:10
+        anchors.margins:16
+        spacing:12
         RowLayout {
             Layout.fillWidth:true
             Text {text:root.mode==="desktop"?qsTr("BROWSER & APPS"):qsTr("ENTIRE DEVICE");color:root.foreground;font.bold:true;font.pixelSize:11;opacity:0.65;Layout.fillWidth:true}
@@ -54,9 +54,10 @@ Rectangle {
                     DeviceIcon {anchors.centerIn:parent;width:17;height:17;name:"refresh";ink:root.foreground}
                 }
                 background:Rectangle {
-                    radius:7
-                    color:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,refresh.hovered?0.12:0.035)
-                    border.color:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,refresh.activeFocus?0.8:0.22)
+                    radius:8
+                    color:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,refresh.hovered?0.12:0.06)
+                    border.width:refresh.activeFocus?1.5:0
+                    border.color:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.75)
                 }
                 onClicked:root.refreshRequested()
             }
@@ -143,16 +144,28 @@ Rectangle {
         Text {
             Layout.fillWidth:true;visible:!!root.error;text:root.error;color:root.red;wrapMode:Text.Wrap;textFormat:Text.PlainText
         }
-        Rectangle {Layout.fillWidth:true;implicitHeight:1;color:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.12)}
-        RowLayout {
+        Rectangle {
             Layout.fillWidth:true
-            Text {Layout.fillWidth:true;text:qsTr("Connection type");color:root.foreground;opacity:0.7}
-            Text {text:root.mode==="desktop"?qsTr("Desktop proxy"):qsTr("Device tunnel");color:root.foreground}
-        }
-        RowLayout {
-            Layout.fillWidth:true
-            Text {Layout.fillWidth:true;text:root.mode==="desktop"?qsTr("Proxy settings"):qsTr("Device route");color:root.foreground;opacity:0.7}
-            Text {text:root.status.known!==true?qsTr("Unknown"):root.status.interfaceUp?qsTr("Active"):qsTr("Inactive");color:root.status.interfaceUp?root.green:root.foreground}
+            Layout.topMargin:4
+            radius:10
+            color:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.045)
+            implicitHeight:metaRows.implicitHeight+20
+            ColumnLayout {
+                id:metaRows
+                anchors.fill:parent
+                anchors.margins:10
+                spacing:6
+                RowLayout {
+                    Layout.fillWidth:true
+                    Text {Layout.fillWidth:true;text:qsTr("Connection type");color:root.foreground;opacity:0.68}
+                    Text {text:root.mode==="desktop"?qsTr("Desktop proxy"):qsTr("Device tunnel");color:root.foreground;font.bold:true}
+                }
+                RowLayout {
+                    Layout.fillWidth:true
+                    Text {Layout.fillWidth:true;text:root.mode==="desktop"?qsTr("Proxy settings"):qsTr("Device route");color:root.foreground;opacity:0.68}
+                    Text {text:root.status.known!==true?qsTr("Unknown"):root.status.interfaceUp?qsTr("Active"):qsTr("Inactive");color:root.status.interfaceUp?root.green:root.foreground;font.bold:!!root.status.interfaceUp}
+                }
+            }
         }
     }
 }

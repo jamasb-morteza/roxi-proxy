@@ -1515,7 +1515,8 @@ BarWidget {
 
   component Action: Ui.Button {
     Layout.fillWidth: true
-    bordered: true
+    bordered: false
+    background: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.065)
     focusable: true
     foreground: Commons.Color.popups.text
     opacity: enabled ? 1 : 0.4
@@ -1535,10 +1536,11 @@ BarWidget {
     wrapMode: TextEdit.WrapAnywhere
     selectByMouse: true
     selectionColor: Style.selectionFillFor(Commons.Color.popups.text, Commons.Color.accent)
-    background: Ui.BorderSurface {
-      color: Style.controlFill(parent.activeFocus, parent.hovered, Commons.Color.popups.text, Commons.Color.accent)
-      borderSpec: Border.controlSpec(parent.activeFocus ? "focus" : "normal", Commons.Color.popups.text, Commons.Color.accent)
-      radius: Style.cornerRadius
+    background: Rectangle {
+      color: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, parent.activeFocus ? 0.08 : 0.05)
+      border.width: parent.activeFocus ? 1.5 : 0
+      border.color: Commons.Color.accent
+      radius: Style.space(8)
     }
   }
 
@@ -1573,7 +1575,7 @@ BarWidget {
     ColumnLayout {
       id: body
       width: parent.width
-      spacing: Style.space(12)
+      spacing: Style.space(14)
       clip: true
       LayoutMirroring.enabled: Commons.I18n.rightToLeft
       LayoutMirroring.childrenInherit: true
@@ -1606,6 +1608,7 @@ BarWidget {
             iconText: ["󰀻", "󰌘", "󰖟", "󰒓"][index]
             selected: root.activeTab === index
             bordered: false
+            background: "transparent"
             onClicked: root.activeTab = index
           }
         }
@@ -1623,10 +1626,10 @@ BarWidget {
         onClosed: root.pendingListDeletion = null
         onOpened: cancelDeletion.forceActiveFocus()
         background: Rectangle {
-          radius: Style.cornerRadius
+          radius: Style.space(12)
           color: Commons.Color.popups.background
           border.width: 1
-          border.color: Commons.Color.popups.border
+          border.color: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.10)
         }
         contentItem: ColumnLayout {
           spacing: Style.space(8)
@@ -1691,13 +1694,13 @@ BarWidget {
         onOpened: { addAppSearch.clear(); appResults.currentIndex = 0; addAppSearch.forceActiveFocus() }
         onClosed: addAppSearch.clear()
         background: Rectangle {
-          radius: Style.cornerRadius
+          radius: Style.space(12)
           color: Commons.Color.popups.background
           border.width: 1
-          border.color: Commons.Color.popups.border
+          border.color: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.10)
         }
         contentItem: ColumnLayout {
-          spacing: Style.space(6)
+          spacing: Style.space(8)
           Field {
             id: addAppSearch
             placeholderText: "Search installed applications…"
@@ -1757,6 +1760,7 @@ BarWidget {
               }
               leftAlign: true
               bordered: false
+              background: "transparent"
               focusable: false
               selected: appResults.activeFocus && appResults.currentIndex === index
               enabled: !coreAppMutProc.running
@@ -1772,7 +1776,7 @@ BarWidget {
           }
         }
       }
-      Ui.PanelSeparator { Layout.fillWidth: true }
+      Item { Layout.fillWidth: true; implicitHeight: Style.space(2) }
       RowLayout {
         id: appsRow
         Layout.fillWidth: true
@@ -1800,6 +1804,7 @@ BarWidget {
               iconText: "󰐕"
               tooltipText: "Add application"
               bordered: false
+              background: "transparent"
               horizontalPadding: Style.space(6)
               enabled: !coreAppMutProc.running
               onClicked: addAppPopover.showPicker()
@@ -1809,6 +1814,7 @@ BarWidget {
               iconText: "󰉗"
               tooltipText: "Create group"
               bordered: false
+              background: "transparent"
               horizontalPadding: Style.space(6)
               selected: root.manageAppGroups
               enabled: !coreAppMutProc.running
@@ -1910,7 +1916,7 @@ BarWidget {
           Layout.fillHeight: true
           Layout.minimumHeight: 0
           Layout.maximumHeight: Math.min(Style.space(490), Math.max(0, Screen.height - Style.space(220)))
-          spacing: Style.space(12)
+          spacing: Style.space(14)
           visible: !root.selectedAppGroup
 
           // Retain the selected ID across refreshes and keep it available to System routing.
@@ -1918,7 +1924,7 @@ BarWidget {
 
           RowLayout {
             Layout.fillWidth: true
-            spacing: Style.space(12)
+            spacing: Style.space(14)
             Image {
               Layout.preferredWidth: Style.space(42)
               Layout.preferredHeight: Style.space(42)
@@ -1946,7 +1952,7 @@ BarWidget {
               }
             }
           }
-          Ui.PanelSeparator { Layout.fillWidth: true }
+          Item { Layout.fillWidth: true; implicitHeight: Style.space(4) }
           Item {
             id: appDetailsViewport
             Layout.fillWidth: true
@@ -1971,7 +1977,7 @@ BarWidget {
               ColumnLayout {
                 id: appDetailsContent
                 width: appDetailsScroll.width
-                spacing: Style.space(12)
+                spacing: Style.space(14)
                 enabled: !coreAppMutProc.running && !!root.selectedApp
                 Ui.PanelSectionHeader { text: "Routing policy"; foreground: Commons.Color.popups.text }
                 Label {
@@ -2019,7 +2025,7 @@ BarWidget {
                   }
                 }
                 Label { Layout.fillWidth: true; text: "Follow System, direct bypass, and Network Proxy are not available in Rust Core yet."; wrapMode: Text.Wrap; opacity: 0.65 }
-                Ui.PanelSeparator { Layout.fillWidth: true }
+                Item { Layout.fillWidth: true; implicitHeight: Style.space(6) }
                 Ui.PanelSectionHeader { text: "Application connectivity"; foreground: Commons.Color.popups.text }
                 RowLayout {
                   Layout.fillWidth: true
@@ -2079,7 +2085,7 @@ BarWidget {
                   font.pixelSize: Style.font.caption
                   opacity: 0.6
                 }
-                Ui.PanelSeparator { Layout.fillWidth: true }
+                Item { Layout.fillWidth: true; implicitHeight: Style.space(6) }
                 Ui.PanelSectionHeader { text: "Choose a connection"; foreground: Commons.Color.popups.text }
                 NativeViews.GroupedConnectionPicker {
                   id: profile
@@ -2129,7 +2135,8 @@ BarWidget {
                   iconText: "󰆴"
                   foreground: "#ff7777"
                   accent: "#ff7777"
-                  bordered: true
+                  bordered: false
+                  background: Qt.rgba(1.0, 0.467, 0.467, 0.10)
                   enabled: !coreLauncherProc.running && !coreAppMutProc.running
                   onClicked: {
                     if (root.selectedCoreLauncher) root.removeCoreLauncher(app.currentValue)
@@ -2142,6 +2149,7 @@ BarWidget {
                 Action {
                   text: root.appAdvanced ? "▾ App settings" : "▸ App settings"
                   bordered: false
+                  background: "transparent"
                   leftAlign: true
                   onClicked: root.appAdvanced = !root.appAdvanced
                 }
@@ -2180,6 +2188,7 @@ BarWidget {
                     Layout.fillWidth: false
                     iconText: "󰑐"
                     bordered: false
+                    background: "transparent"
                     tooltipText: "Rescan · " + ((root.selectedApp?.detection?.evidence || []).concat(root.selectedApp?.detection?.warnings || []).join(" · ") || "No reliable runtime signature found")
                     enabled: !coreAppsListProc.running
                     onClicked: root.refreshCoreApps()
@@ -2210,7 +2219,7 @@ BarWidget {
           Layout.fillWidth: true
           Layout.fillHeight: true
           visible: !!root.selectedAppGroup
-          spacing: Style.space(12)
+          spacing: Style.space(14)
           Label {
             text: root.effectiveAppGroups[root.selectedAppGroup] || ""
             font.pixelSize: Style.font.subtitle
@@ -2222,7 +2231,7 @@ BarWidget {
             font.pixelSize: Style.font.caption
             opacity: 0.7
           }
-          Ui.PanelSeparator { Layout.fillWidth: true }
+          Item { Layout.fillWidth: true; implicitHeight: Style.space(4) }
           Label {
             Layout.fillWidth: true
             text: root.effectiveAppGroupSettings[root.selectedAppGroup]?.profile
@@ -2272,6 +2281,7 @@ BarWidget {
             foreground: "#ff7777"
             accent: "#ff7777"
             bordered: false
+            background: Qt.rgba(1.0, 0.467, 0.467, 0.08)
             enabled: !coreAppMutProc.running
             onClicked: {
               const grp = root.coreAppGroupForId(root.selectedAppGroup)
@@ -2297,6 +2307,7 @@ BarWidget {
             text: root.groupAdvanced ? "▾ Group settings" : "▸ Group settings"
             leftAlign: true
             bordered: false
+            background: "transparent"
             onClicked: root.groupAdvanced = !root.groupAdvanced
           }
           Ui.Dropdown {
@@ -2334,6 +2345,7 @@ BarWidget {
               iconText: "󰐕"
               tooltipText: "Add connection"
               bordered: false
+              background: "transparent"
               horizontalPadding: Style.space(6)
               onClicked: { root.proxyPage = 2; root.importMethod = "link" }
             }
@@ -2342,6 +2354,7 @@ BarWidget {
               iconText: "󰉗"
               tooltipText: "Create group"
               bordered: false
+              background: "transparent"
               horizontalPadding: Style.space(6)
               selected: root.manageProxyGroups
               enabled: !coreGroupMutProc.running
@@ -2462,6 +2475,7 @@ BarWidget {
               visible: root.proxyPage === 2
               text: "Back"
               bordered: false
+              background: "transparent"
               onClicked: root.proxyPage = 0
             }
           }
@@ -2482,7 +2496,7 @@ BarWidget {
               onClicked: root.proxyPage = 1
             }
           }
-          Ui.PanelSeparator { Layout.fillWidth: true }
+          Item { Layout.fillWidth: true; implicitHeight: Style.space(4) }
 
           ColumnLayout {
             id: coreProfileCard
@@ -2491,15 +2505,14 @@ BarWidget {
             spacing: Style.space(10)
             Rectangle {
               Layout.fillWidth: true
-              implicitHeight: coreProfileBody.implicitHeight + Style.space(20)
-              radius: Style.cornerRadius
+              implicitHeight: coreProfileBody.implicitHeight + Style.space(24)
+              radius: Style.space(10)
               color: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.05)
-              border.color: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.14)
               ColumnLayout {
                 id: coreProfileBody
                 anchors.fill: parent
-                anchors.margins: Style.space(10)
-                spacing: Style.space(6)
+                anchors.margins: Style.space(12)
+                spacing: Style.space(7)
                 Label {
                   Layout.fillWidth: true
                   text: root.selectedCoreProfile
@@ -2542,6 +2555,7 @@ BarWidget {
                 Action {
                   text: root.coreProfileDetailsExpanded ? "▾ Technical details" : "▸ Technical details"
                   bordered: false
+                  background: "transparent"
                   leftAlign: true
                   onClicked: root.coreProfileDetailsExpanded = !root.coreProfileDetailsExpanded
                 }
@@ -2733,7 +2747,7 @@ BarWidget {
               font.pixelSize: Style.font.caption
               opacity: 0.6
             }
-            Ui.PanelSeparator { Layout.fillWidth: true }
+            Item { Layout.fillWidth: true; implicitHeight: Style.space(4) }
             GridLayout {
               columns: 2
               Layout.fillWidth: true
@@ -2785,7 +2799,7 @@ BarWidget {
           ColumnLayout {
             visible: !!root.selectedProxyGroup && root.proxyPage !== 2
             Layout.fillWidth: true
-            spacing: Style.space(12)
+            spacing: Style.space(14)
             Label {
               Layout.fillWidth: true
               text: "Drag connections onto this group to organize them."
@@ -2901,15 +2915,14 @@ BarWidget {
             Rectangle {
               Layout.fillWidth: true
               visible: !!root.linkImportPreview
-              implicitHeight: linkReviewCol.implicitHeight + Style.space(16)
-              radius: Style.cornerRadius
+              implicitHeight: linkReviewCol.implicitHeight + Style.space(24)
+              radius: Style.space(10)
               color: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.05)
-              border.color: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.16)
               ColumnLayout {
                 id: linkReviewCol
                 anchors.fill: parent
-                anchors.margins: Style.space(8)
-                spacing: Style.space(6)
+                anchors.margins: Style.space(12)
+                spacing: Style.space(8)
                 Label {
                   Layout.fillWidth: true
                   font.bold: true
@@ -2973,7 +2986,7 @@ BarWidget {
         clip: true
         ColumnLayout {
           width: parent.width
-          spacing: Style.space(12)
+          spacing: Style.space(14)
           Device.ModePicker {
             Layout.fillWidth:true
             mode:root.deviceMode
@@ -3008,15 +3021,14 @@ BarWidget {
               Layout.preferredWidth:480
               Layout.minimumWidth:0
               Layout.alignment:Qt.AlignTop
-              implicitHeight:deviceControls.implicitHeight+28
-              radius:12
-              color:Qt.rgba(Commons.Color.popups.text.r,Commons.Color.popups.text.g,Commons.Color.popups.text.b,0.035)
-              border.color:Qt.rgba(Commons.Color.popups.text.r,Commons.Color.popups.text.g,Commons.Color.popups.text.b,0.12)
+              implicitHeight:deviceControls.implicitHeight+32
+              radius:14
+              color:Qt.rgba(Commons.Color.popups.text.r,Commons.Color.popups.text.g,Commons.Color.popups.text.b,0.045)
               ColumnLayout {
                 id:deviceControls
                 anchors.fill:parent
-                anchors.margins:14
-                spacing:10
+                anchors.margins:16
+                spacing:12
                   Label {text:"Connection";font.bold:true;font.pixelSize:Style.font.subtitle}
                   RowLayout {
                     Layout.fillWidth:true
@@ -3059,7 +3071,7 @@ BarWidget {
                     Action {Layout.fillWidth:false;text:coreProbeProc.running?"Testing…":"Test connection";enabled:!root.deviceBusy&&systemProxy.currentIndex>=0;onClicked:root.probeDevice()}
                   }
                   Label {Layout.fillWidth:true;visible:root.deviceAuto;text:"Auto uses successful probes from the last 5 minutes.";font.pixelSize:Style.font.caption;opacity:0.7}
-                  Ui.PanelSeparator { Layout.fillWidth: true }
+                  Item { Layout.fillWidth: true; implicitHeight: Style.space(6) }
                   Ui.Dropdown {
                     id:routingMode
                     Layout.fillWidth:true

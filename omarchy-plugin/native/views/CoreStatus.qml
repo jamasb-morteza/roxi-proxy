@@ -128,17 +128,16 @@ ColumnLayout {
     // Minimal primary status card.
     Rectangle {
         Layout.fillWidth: true
-        radius: Commons.Style.space(8)
+        radius: Commons.Style.space(10)
         color: root.cardFill
-        border.width: 1
-        border.color: root.subtleBorder
-        implicitHeight: statusCol.implicitHeight + Commons.Style.space(20)
+        border.width: 0
+        implicitHeight: statusCol.implicitHeight + Commons.Style.space(24)
 
         ColumnLayout {
             id: statusCol
             anchors.fill: parent
-            anchors.margins: Commons.Style.space(10)
-            spacing: Commons.Style.space(6)
+            anchors.margins: Commons.Style.space(12)
+            spacing: Commons.Style.space(8)
 
             RowLayout {
                 Layout.fillWidth: true
@@ -214,7 +213,8 @@ ColumnLayout {
             Ui.Button {
                 Layout.fillWidth: true
                 text: root.bridge.installError ? strings.t("coreStatus.refreshAndReview") : strings.t("coreStatus.refresh")
-                bordered: true
+                bordered: false
+                background: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.07)
                 focusable: true
                 foreground: root.ink
                 enabled: !root.bridge.busy
@@ -254,16 +254,14 @@ ColumnLayout {
     }
 
     // Progressive disclosure for technical service, storage, and diagnostic tools.
-    Ui.PanelSeparator {
-        Layout.fillWidth: true
-        foreground: root.ink
-    }
+    Item { Layout.fillWidth: true; implicitHeight: Commons.Style.space(4) }
     Ui.Button {
         Layout.fillWidth: true
         text: root.advancedExpanded
             ? strings.t("coreStatus.advancedHide")
             : strings.t("coreStatus.advancedShow")
         bordered: false
+        background: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.045)
         focusable: true
         foreground: root.muted
         onClicked: root.advancedExpanded = !root.advancedExpanded
@@ -295,11 +293,7 @@ ColumnLayout {
             bridge: root.bridge
         }
 
-        Ui.PanelSeparator {
-            Layout.fillWidth: true
-            visible: root.showProfiles
-            foreground: root.ink
-        }
+        Item { Layout.fillWidth: true; visible: root.showProfiles; implicitHeight: Commons.Style.space(6) }
         Ui.PanelSectionHeader {
             Layout.fillWidth: true
             visible: root.showProfiles
@@ -338,11 +332,7 @@ ColumnLayout {
             bridge: routeRules
         }
 
-        Ui.PanelSeparator {
-            Layout.fillWidth: true
-            visible: root.showProfiles
-            foreground: root.ink
-        }
+        Item { Layout.fillWidth: true; visible: root.showProfiles; implicitHeight: Commons.Style.space(6) }
         Ui.PanelSectionHeader {
             Layout.fillWidth: true
             visible: root.showProfiles

@@ -196,7 +196,8 @@ ColumnLayout {
                 Layout.fillWidth: true
                 text: strings.t("routeRules.saveSettings")
                 foreground: root.ink
-                bordered: true
+                bordered: false
+                background: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.07)
                 enabled: root.bridge.allowed && !root.bridge.busy
                 opacity: enabled ? 1.0 : 0.45
                 onClicked: { root.pendingConfirm = "settings"; root.pendingRuleId = "" }
@@ -205,15 +206,13 @@ ColumnLayout {
             Rectangle {
                 Layout.fillWidth: true
                 visible: root.conflicts.length > 0
-                radius: 6
-                color: Qt.rgba(root.warn.r, root.warn.g, root.warn.b, 0.12)
-                border.width: 1
-                border.color: root.warn
-                implicitHeight: conflictText.implicitHeight + 12
+                radius: 8
+                color: Qt.rgba(root.warn.r, root.warn.g, root.warn.b, 0.11)
+                implicitHeight: conflictText.implicitHeight + 16
                 Text {
                     id: conflictText
                     anchors.fill: parent
-                    anchors.margins: 6
+                    anchors.margins: 8
                     text: strings.t("routeRules.conflicts").arg(root.conflicts.length) + "\n" +
                         root.conflicts.slice(0, 3).map(c => "• " + root.isolateBidi(c.summary)).join("\n")
                     textFormat: Text.PlainText
@@ -244,7 +243,7 @@ ColumnLayout {
                     color: root.ink
                     placeholderTextColor: root.muted
                     enabled: !root.bridge.busy
-                    background: Rectangle { radius: 6; color: root.fieldFill; border.color: root.stroke }
+                    background: Rectangle { radius: 8; color: root.fieldFill; border.width: parent.activeFocus ? 1.5 : 0; border.color: root.accent }
                 }
                 Controls.TextField {
                     Layout.preferredWidth: 64
@@ -254,7 +253,7 @@ ColumnLayout {
                     color: root.ink
                     placeholderTextColor: root.muted
                     enabled: !root.bridge.busy
-                    background: Rectangle { radius: 6; color: root.fieldFill; border.color: root.stroke }
+                    background: Rectangle { radius: 8; color: root.fieldFill; border.width: parent.activeFocus ? 1.5 : 0; border.color: root.accent }
                 }
             }
 
@@ -262,7 +261,8 @@ ColumnLayout {
                 Layout.fillWidth: true
                 text: strings.t("routeRules.addRule")
                 foreground: root.ink
-                bordered: true
+                bordered: false
+                background: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.07)
                 enabled: root.bridge.allowed && !root.bridge.busy && root.draftMatcher.trim().length > 0
                 opacity: enabled ? 1.0 : 0.45
                 onClicked: { root.pendingConfirm = "add"; root.pendingRuleId = "" }
@@ -279,19 +279,17 @@ ColumnLayout {
 
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(180, Math.max(44, rulesList.contentHeight + 12))
+                Layout.preferredHeight: Math.min(180, Math.max(44, rulesList.contentHeight + 16))
                 visible: root.rules.length > 0
-                radius: 6
+                radius: 10
                 color: root.fieldFill
-                border.width: 1
-                border.color: root.stroke
 
                 ListView {
                     id: rulesList
                     anchors.fill: parent
-                    anchors.margins: 6
+                    anchors.margins: 8
                     clip: true
-                    spacing: 4
+                    spacing: 6
                     model: root.rules
                     Controls.ScrollBar.vertical: Controls.ScrollBar {}
                     delegate: RowLayout {
@@ -308,7 +306,8 @@ ColumnLayout {
                         Ui.Button {
                             text: strings.t("routeRules.remove")
                             foreground: root.danger
-                            bordered: true
+                            bordered: false
+                            background: Qt.rgba(root.danger.r, root.danger.g, root.danger.b, 0.10)
                             enabled: root.bridge.allowed && !root.bridge.busy
                             opacity: enabled ? 1.0 : 0.45
                             onClicked: {
@@ -321,7 +320,7 @@ ColumnLayout {
             }
 
             // Destination simulator.
-            Ui.PanelSeparator { Layout.fillWidth: true; foreground: root.ink }
+            Item { Layout.fillWidth: true; implicitHeight: 4 }
             Text {
                 Layout.fillWidth: true
                 text: strings.t("routeRules.simulatorTitle")
@@ -339,12 +338,13 @@ ColumnLayout {
                     color: root.ink
                     placeholderTextColor: root.muted
                     enabled: !root.bridge.busy
-                    background: Rectangle { radius: 6; color: root.fieldFill; border.color: root.stroke }
+                    background: Rectangle { radius: 8; color: root.fieldFill; border.width: parent.activeFocus ? 1.5 : 0; border.color: root.accent }
                 }
                 Ui.Button {
                     text: strings.t("routeRules.simulate")
                     foreground: root.ink
-                    bordered: true
+                    bordered: false
+                    background: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.07)
                     enabled: root.bridge.allowed && !root.bridge.busy && root.queryText.trim().length > 0
                     opacity: enabled ? 1.0 : 0.45
                     onClicked: root.bridge.evaluate(
@@ -374,16 +374,14 @@ ColumnLayout {
         Rectangle {
             Layout.fillWidth: true
             visible: root.pendingConfirm !== ""
-            radius: 6
+            radius: 10
             color: root.fieldFill
-            border.width: 1
-            border.color: root.stroke
-            implicitHeight: confirmCol.implicitHeight + 14
+            implicitHeight: confirmCol.implicitHeight + 18
             ColumnLayout {
                 id: confirmCol
                 anchors.fill: parent
-                anchors.margins: 7
-                spacing: 6
+                anchors.margins: 9
+                spacing: 8
                 Text {
                     Layout.fillWidth: true
                     text: root.pendingConfirm === "init" ? strings.t("routeRules.confirmInit")
@@ -400,14 +398,18 @@ ColumnLayout {
                         Layout.fillWidth: true
                         text: strings.t("routeRules.cancel")
                         foreground: root.ink
-                        bordered: true
+                        bordered: false
+                        background: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.065)
                         onClicked: { root.pendingConfirm = ""; root.pendingRuleId = "" }
                     }
                     Ui.Button {
                         Layout.fillWidth: true
                         text: strings.t("routeRules.confirm")
                         foreground: root.pendingConfirm === "remove" ? root.danger : root.ink
-                        bordered: true
+                        bordered: false
+                        background: root.pendingConfirm === "remove"
+                            ? Qt.rgba(root.danger.r, root.danger.g, root.danger.b, 0.12)
+                            : Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.18)
                         enabled: root.bridge.allowed && !root.bridge.busy
                         opacity: enabled ? 1.0 : 0.45
                         onClicked: {

@@ -797,15 +797,14 @@ ColumnLayout {
         Rectangle {
             Layout.fillWidth: true
             visible: !!root.bridge.preview
-            implicitHeight: previewBody.implicitHeight + 16
-            radius: 9
+            implicitHeight: previewBody.implicitHeight + 22
+            radius: 10
             color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.055)
-            border.color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.17)
             ColumnLayout {
                 id: previewBody
                 anchors.fill: parent
-                anchors.margins: 8
-                spacing: 4
+                anchors.margins: 11
+                spacing: 6
                 Text {
                     Layout.fillWidth: true
                     textFormat: Text.PlainText

@@ -143,10 +143,10 @@ Item {
         anchors.centerIn: parent
         width: Math.min(Style.space(760), Math.max(Style.space(420), parent.width - Style.space(48)))
         height: Math.min(Style.space(690), parent.height - Style.space(48))
-        radius: Style.cornerRadius * 1.4
+        radius: Style.space(14)
         color: Commons.Color.popups.background
         border.width: 1
-        border.color: Commons.Color.popups.border
+        border.color: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.10)
 
         MouseArea { anchors.fill: parent; onClicked: {} }
 
@@ -191,14 +191,13 @@ Item {
 
           Rectangle {
             Layout.fillWidth: true
-            implicitHeight: failureText.implicitHeight + Style.space(20)
-            radius: Style.cornerRadius
-            color: Qt.rgba(Commons.Color.urgent.r, Commons.Color.urgent.g, Commons.Color.urgent.b, 0.10)
-            border.color: Qt.rgba(Commons.Color.urgent.r, Commons.Color.urgent.g, Commons.Color.urgent.b, 0.32)
+            implicitHeight: failureText.implicitHeight + Style.space(24)
+            radius: Style.space(10)
+            color: Qt.rgba(Commons.Color.urgent.r, Commons.Color.urgent.g, Commons.Color.urgent.b, 0.11)
             Text {
               id: failureText
               anchors.fill: parent
-              anchors.margins: Style.space(10)
+              anchors.margins: Style.space(12)
               text: String(root.request.reason || "The selected connection failed its HTTPS connectivity check.")
               color: Commons.Color.popups.text
               font.family: Style.font.family
@@ -251,12 +250,10 @@ Item {
               required property int index
               width: ListView.view.width
               height: Style.space(66)
-              radius: Style.cornerRadius
+              radius: Style.space(10)
               color: root.selectedProfileId === modelData.id
                 ? Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.16)
                 : Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.045)
-              border.width: root.selectedProfileId === modelData.id ? 1 : 0
-              border.color: Commons.Color.accent
 
               MouseArea {
                 anchors.fill: parent
@@ -365,7 +362,8 @@ Item {
               Layout.fillWidth: true
               text: "Cancel launch"
               foreground: Commons.Color.popups.text
-              bordered: true
+              bordered: false
+              background: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.065)
               enabled: !root.busy
               onClicked: root.resolve("cancel")
             }
@@ -373,7 +371,8 @@ Item {
               Layout.fillWidth: true
               text: "Use system routing"
               foreground: Commons.Color.popups.text
-              bordered: true
+              bordered: false
+              background: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.065)
               enabled: !root.busy && !root.expired
               onClicked: root.resolve("direct")
             }
