@@ -152,7 +152,8 @@ Controls.ScrollView {
             id: groupRow
             width: parent.width
             height: groupButton.implicitHeight
-            readonly property bool editing: tree.isEditing("group", section.modelData.id)
+            readonly property bool isVirtualGroup: section.modelData.id === "__rust_core" || section.modelData.id.startsWith("__core_grp:")
+            readonly property bool editing: !isVirtualGroup && tree.isEditing("group", section.modelData.id)
             Ui.Button {
               id: groupButton
               implicitHeight: Style.space(34)
@@ -175,7 +176,7 @@ Controls.ScrollView {
                 anchors.left: parent.left
                 anchors.leftMargin: Style.space(8)
                 anchors.right: parent.right
-                anchors.rightMargin: section.modelData.id ? groupActions.width + Style.space(10) : Style.space(8)
+                anchors.rightMargin: (section.modelData.id && !groupRow.isVirtualGroup) ? groupActions.width + Style.space(10) : Style.space(8)
                 anchors.verticalCenter: parent.verticalCenter
                 visible: !groupRow.editing
                 text: (tree.collapsed[section.modelData.id] ? "▸ " : "▾ ") + tree.isolateBidi(section.modelData.label) + " (" + tree.members(section.modelData.id).length + ")"
@@ -196,7 +197,7 @@ Controls.ScrollView {
               anchors.verticalCenter: parent.verticalCenter
               height: Style.space(30)
               z: 2
-              visible: !!section.modelData.id && groupRow.editing
+              visible: !!section.modelData.id && !groupRow.isVirtualGroup && groupRow.editing
               originalName: section.modelData.label
               kind: "group"
               targetId: section.modelData.id
@@ -207,7 +208,7 @@ Controls.ScrollView {
               anchors.rightMargin: Style.space(4)
               anchors.verticalCenter: parent.verticalCenter
               z: 3
-              visible: !!section.modelData.id
+              visible: !!section.modelData.id && !groupRow.isVirtualGroup
               kind: "group"
               targetId: section.modelData.id
               targetName: section.modelData.label
@@ -307,7 +308,7 @@ Controls.ScrollView {
                   onClicked: { if (!itemRow.editing) { tree.cancelEdit(); tree.itemSelected(modelData.id) } }
                   DragHandler {
                     id: handler
-                    enabled: !itemRow.editing && itemRow.modelData.coreOnly !== true
+                    enabled: !itemRow.editing
                     target: ghost
                     onActiveChanged: {
                       if (active) {

@@ -11,6 +11,11 @@ import "native/handlers" as NativeHandlers
 import "native/views" as NativeViews
 import "native/actions/ReadProfiles.js" as ReadProfilesAction
 import "native/dto/ProfileInventory.js" as ProfileInventoryDto
+import "native/actions/ReadGroups.js" as ReadGroupsAction
+import "native/actions/ManageGroups.js" as ManageGroupsAction
+import "native/dto/GroupInventory.js" as GroupInventoryDto
+import "native/actions/ReadCorePolicyStatus.js" as ReadCorePolicyStatusAction
+import "native/dto/CorePolicyStatus.js" as CorePolicyStatusDto
 import "whole-device" as Device
 import "whole-device/Policy.js" as DevicePolicy
 
@@ -233,11 +238,48 @@ BarWidget {
   }
 
   property string selectedProxyId: ""
+  property bool coreProfileDetailsExpanded: false
   property var coreProfiles: []
   property var coreProfilesAccum: []
   property var coreProfilesAfter: null
   property int coreProfilesPages: 0
   property string coreProfilesError: ""
+  property var coreGroups: []
+  property var coreGroupsAccum: []
+  property var coreGroupsAfter: null
+  property int coreGroupsPages: 0
+  property string coreGroupsError: ""
+  property var coreGroupMoveQueue: []
+  property bool coreGroupMoveFailed: false
+  property string coreGroupMoveItemLabel: ""
+  property string coreGroupMoveTargetLabel: ""
+  property var coreWholeDeviceStatus: null
+  property int coreSavedAppsCount: -1
+  function coreGroupForProfileId(profileId) {
+    for (const g of coreGroups) {
+      if (Array.isArray(g.members) && g.members.indexOf(profileId) >= 0) return g
+    }
+    return null
+  }
+  function legacyGroupIdForLabel(label) {
+    const target = String(label || "").trim().toLowerCase()
+    if (!target) return ""
+    const base = groups.profiles || {}
+    for (const k of Object.keys(base)) {
+      if (String(base[k] || "").trim().toLowerCase() === target) return k
+    }
+    return ""
+  }
+  function coreGroupIdForListGroup(groupKey) {
+    if (!groupKey || groupKey === "__rust_core") return ""
+    if (groupKey.startsWith("__core_grp:")) return groupKey.slice(11)
+    const label = String(groups.profiles?.[groupKey] || "").trim().toLowerCase()
+    if (!label) return null
+    for (const g of coreGroups) {
+      if (String(g.label || "").trim().toLowerCase() === label) return g.id
+    }
+    return null
+  }
   readonly property var legacyProfileLabels: {
     const map = {}
     for (const item of profiles) {
@@ -250,10 +292,15 @@ BarWidget {
     for (const p of coreProfiles) {
       const lbl = String(p.label || "").trim().toLowerCase()
       if (!profiles.some(x => x.id === p.id) && !legacyProfileLabels[lbl]) {
+        const cg = coreGroupForProfileId(p.id)
+        const legId = cg ? legacyGroupIdForLabel(cg.label) : ""
+        const groupKey = cg ? (legId ? legId : ("__core_grp:" + cg.id)) : "__rust_core"
         out.push({
           id: p.id,
           label: p.label,
-          group: "__rust_core",
+          group: groupKey,
+          coreGroupId: cg ? cg.id : "",
+          coreGroupLabel: cg ? cg.label : "",
           coreOnly: true,
           revision: p.revision,
           engine: p.engine,
@@ -269,10 +316,21 @@ BarWidget {
   readonly property var connectionListItems: coreOnlyProfiles.concat(profiles)
   readonly property var connectionListGroups: {
     const out = {}
-    if (coreOnlyProfiles.length > 0) out["__rust_core"] = "Saved in Core"
+    if (coreOnlyProfiles.some(p => p.group === "__rust_core")) out["__rust_core"] = "Saved in Core"
     const base = groups.profiles || {}
     for (const k of Object.keys(base)) out[k] = base[k]
+    for (const g of coreGroups) {
+      const key = "__core_grp:" + g.id
+      if (!legacyGroupIdForLabel(g.label) && coreOnlyProfiles.some(p => p.group === key)) {
+        out[key] = g.label
+      }
+    }
     return out
+  }
+  readonly property var coreProfileGroupOptions: {
+    const opts = [{value: "", label: "No group (Saved in Core)"}]
+    for (const g of coreGroups) opts.push({value: g.id, label: root.isolateBidi(g.label)})
+    return opts
   }
   readonly property var selectedProxy: selectedProxyGroup ? undefined : profiles.find(item => item.id === selectedProxyId)
   readonly property var selectedCoreProfile: selectedProxyGroup ? undefined : coreOnlyProfiles.find(item => item.id === selectedProxyId)
@@ -286,6 +344,95 @@ BarWidget {
     if (!argv.length) return
     coreListProc.command = argv
     coreListProc.running = true
+  }
+  function refreshCoreGroups() {
+    if (coreGroupsProc.running) return
+    coreGroupsAccum = []
+    coreGroupsAfter = null
+    coreGroupsPages = 0
+    coreGroupsError = ""
+    const argv = ReadGroupsAction.command(Quickshell.env("HOME") ?? "", null)
+    if (!argv.length) return
+    coreGroupsProc.command = argv
+    coreGroupsProc.running = true
+  }
+  function refreshCorePolicyStatus() {
+    const home = Quickshell.env("HOME") ?? ""
+    if (!coreWholeDeviceProc.running) {
+      const argv = ReadCorePolicyStatusAction.wholeDeviceCommand(home)
+      if (argv.length) {
+        coreWholeDeviceProc.command = argv
+        coreWholeDeviceProc.running = true
+      }
+    }
+    if (!coreAppsCountProc.running) {
+      const argv = ReadCorePolicyStatusAction.savedAppsCommand(home)
+      if (argv.length) {
+        coreAppsCountProc.command = argv
+        coreAppsCountProc.running = true
+      }
+    }
+  }
+  function runNextCoreGroupMove() {
+    if (coreGroupMutProc.running) return
+    if (!coreGroupMoveQueue.length) {
+      const failed = coreGroupMoveFailed
+      const itemLabel = coreGroupMoveItemLabel
+      const targetLabel = coreGroupMoveTargetLabel
+      coreGroupMoveFailed = false
+      coreGroupMoveItemLabel = ""
+      coreGroupMoveTargetLabel = ""
+      if (failed) {
+        root.status = "Could not update group in Rust Core."
+      } else {
+        root.status = targetLabel
+          ? "Moved \"" + itemLabel + "\" to " + targetLabel + "."
+          : "Removed \"" + itemLabel + "\" from its group."
+      }
+      root.refreshCoreGroups()
+      root.refreshCoreProfiles()
+      return
+    }
+    const step = coreGroupMoveQueue[0]
+    coreGroupMoveQueue = coreGroupMoveQueue.slice(1)
+    const home = Quickshell.env("HOME") ?? ""
+    const argv = ManageGroupsAction.command(home, step.op, step.request, true)
+    if (!argv.length) {
+      coreGroupMoveFailed = true
+      coreGroupMoveQueue = []
+      runNextCoreGroupMove()
+      return
+    }
+    coreGroupMutProc.stepOp = step.op
+    coreGroupMutProc.stepReq = step.request
+    coreGroupMutProc.command = argv
+    coreGroupMutProc.running = true
+  }
+  function assignCoreProfileToGroup(item, targetCoreGroupId) {
+    if (!item || coreGroupMutProc.running || coreGroupMoveQueue.length || coreDeleteProc.running) return
+    const currentGroup = coreGroupForProfileId(item.id)
+    const targetGroup = targetCoreGroupId ? coreGroups.find(g => g.id === targetCoreGroupId) : null
+    if (targetCoreGroupId && !targetGroup) {
+      root.status = "That group is not available in Rust Core."
+      return
+    }
+    if ((currentGroup?.id || "") === (targetGroup?.id || "")) return
+    const queue = []
+    if (currentGroup) {
+      const remaining = (currentGroup.members || []).filter(m => m !== item.id).slice().sort()
+      queue.push({op: "replace-members", request: {id: currentGroup.id, revision: currentGroup.revision, members: remaining}})
+    }
+    if (targetGroup) {
+      const next = (targetGroup.members || []).indexOf(item.id) >= 0
+        ? targetGroup.members.slice().sort()
+        : (targetGroup.members || []).concat([item.id]).sort()
+      queue.push({op: "replace-members", request: {id: targetGroup.id, revision: targetGroup.revision, members: next}})
+    }
+    coreGroupMoveFailed = false
+    coreGroupMoveItemLabel = item.label || ""
+    coreGroupMoveTargetLabel = targetGroup ? targetGroup.label : ""
+    coreGroupMoveQueue = queue
+    runNextCoreGroupMove()
   }
   function deleteCoreProfile(item) {
     if (!item || coreDeleteProc.running) return
@@ -355,7 +502,8 @@ BarWidget {
   onActiveTabChanged: {
     deletionPopover.close(); addAppPopover.close()
     if (root.opened) {
-      if (root.activeTab === 1) root.refreshCoreProfiles()
+      if (root.activeTab === 0 || root.activeTab === 2) root.refreshCorePolicyStatus()
+      if (root.activeTab === 1) { root.refreshCoreProfiles(); root.refreshCoreGroups() }
       else if (root.activeTab === 3) {
         nativeEngines.refresh()
         if (coreStatusToggle.expanded) nativeCore.refresh()
@@ -385,6 +533,7 @@ BarWidget {
     deletionPopover.close()
     monitoring = false
     connectionAdvanced = false
+    coreProfileDetailsExpanded = false
     configText = ""
     if (proxyPage === 1) proxyPage = 0
     renameField.text = selectedProxy?.label || ""
@@ -476,6 +625,8 @@ BarWidget {
     panel.open = true
     legacyRefreshNeeded = false
     refreshCoreProfiles()
+    refreshCoreGroups()
+    refreshCorePolicyStatus()
     if (root.activeTab === 3) {
       nativeEngines.refresh()
       if (coreStatusToggle.expanded) nativeCore.refresh()
@@ -518,6 +669,7 @@ BarWidget {
         const savedId = receipt.profile.id
         root.status = "Saved \"" + (receipt.profile.spec?.label || "") + "\" to Rust Core."
         root.refreshCoreProfiles()
+        root.refreshCoreGroups()
         root.selectedProxyGroup = ""
         root.selectedProxyId = savedId
         root.proxyPage = 0
@@ -567,6 +719,70 @@ BarWidget {
   }
 
   Process {
+    id: coreGroupsProc
+    stdout: StdioCollector { id: coreGroupsOut; waitForEnd: true }
+    onExited: function(code, status) {
+      const decoded = GroupInventoryDto.decode(coreGroupsOut.text, code, status, root.coreGroupsAfter)
+      if (decoded.error) {
+        root.coreGroupsError = decoded.error
+        return
+      }
+      const combined = root.coreGroupsAccum.concat(decoded.groups)
+      if (decoded.next_after !== null && root.coreGroupsPages < 10) {
+        root.coreGroupsAccum = combined
+        root.coreGroupsAfter = decoded.next_after
+        root.coreGroupsPages += 1
+        const argv = ReadGroupsAction.command(Quickshell.env("HOME") ?? "", decoded.next_after)
+        if (argv.length) {
+          coreGroupsProc.command = argv
+          coreGroupsProc.running = true
+          return
+        }
+      }
+      root.coreGroups = combined
+      root.coreGroupsAccum = []
+      root.coreGroupsAfter = null
+      root.coreGroupsPages = 0
+      root.coreGroupsError = ""
+    }
+  }
+
+  Process {
+    id: coreGroupMutProc
+    property string stepOp: ""
+    property var stepReq: null
+    stdout: StdioCollector { id: coreGroupMutOut; waitForEnd: true }
+    onExited: function(code, status) {
+      const decoded = GroupInventoryDto.decodeMutation(coreGroupMutOut.text, code, status, stepOp, stepReq)
+      stepOp = ""
+      stepReq = null
+      if (decoded.error) {
+        root.coreGroupMoveFailed = true
+        root.coreGroupMoveQueue = []
+      }
+      Qt.callLater(() => root.runNextCoreGroupMove())
+    }
+  }
+
+  Process {
+    id: coreWholeDeviceProc
+    stdout: StdioCollector { id: coreWholeDeviceOut; waitForEnd: true }
+    onExited: function(code, status) {
+      const decoded = CorePolicyStatusDto.decodeWholeDevice(coreWholeDeviceOut.text, code, status)
+      if (decoded) root.coreWholeDeviceStatus = decoded
+    }
+  }
+
+  Process {
+    id: coreAppsCountProc
+    stdout: StdioCollector { id: coreAppsCountOut; waitForEnd: true }
+    onExited: function(code, status) {
+      const count = CorePolicyStatusDto.decodeSavedAppsCount(coreAppsCountOut.text, code, status)
+      if (count >= 0) root.coreSavedAppsCount = count
+    }
+  }
+
+  Process {
     id: coreDeleteProc
     property string targetId: ""
     stdout: StdioCollector { id: coreDeleteOut; waitForEnd: true }
@@ -575,6 +791,7 @@ BarWidget {
         if (root.selectedProxyId === targetId) root.selectedProxyId = ""
         root.status = "Deleted connection from Rust Core."
         root.refreshCoreProfiles()
+        root.refreshCoreGroups()
       } else {
         root.status = "Could not delete connection from Rust Core."
       }
@@ -676,7 +893,8 @@ BarWidget {
             root.deviceGroup = ""
             root.tunLoaded = true
           }
-          if (!root.profiles.some(item => item.id === root.selectedProxyId))
+          if (!root.profiles.some(item => item.id === root.selectedProxyId) &&
+              !root.coreOnlyProfiles.some(item => item.id === root.selectedProxyId))
             root.selectedProxyId = root.profiles.length ? root.profiles[0].id : ""
           renameField.text = root.selectedProxy?.label || ""
           const appIndex = app.indexOfValue(oldApp)
@@ -1140,6 +1358,14 @@ BarWidget {
             onGroupSelected: function(id) { root.selectedAppGroup = id }
             onMoveRequested: function(id, group) { root.invoke("group-assign", ["apps", id, group]) }
           }
+          Label {
+            Layout.fillWidth: true
+            visible: root.coreSavedAppsCount >= 0
+            text: "Rust Core: " + root.coreSavedAppsCount + " saved apps · live app routing pending"
+            font.pixelSize: Style.font.caption
+            opacity: 0.6
+            wrapMode: Text.Wrap
+          }
         }
 
         Rectangle {
@@ -1537,8 +1763,8 @@ BarWidget {
           }
 
           GroupTree {
-            enabled: !worker.running && !coreDeleteProc.running
-            deletionEnabled: !worker.running && !coreDeleteProc.running && !probeWorker.running
+            enabled: !worker.running && !coreDeleteProc.running && !coreGroupMutProc.running
+            deletionEnabled: !worker.running && !coreDeleteProc.running && !coreGroupMutProc.running && !probeWorker.running
             onDeleteRequested: function(kind, id, anchor) { root.requestListDeletion("profiles", kind, id, anchor) }
             onRenameRequested: function(kind, id, name) {
               deletionPopover.close()
@@ -1557,7 +1783,19 @@ BarWidget {
             selectedGroup: root.selectedProxyGroup || "__none"
             onItemSelected: function(id) { root.selectedProxyGroup = ""; root.selectedProxyId = id; root.proxyPage = 0 }
             onGroupSelected: function(id) { root.selectedProxyGroup = id; root.proxyPage = 0; root.monitoring = false; root.configText = "" }
-            onMoveRequested: function(id, group) { root.invoke("group-assign", ["profiles", id, group]) }
+            onMoveRequested: function(id, group) {
+              const coreItem = root.coreOnlyProfiles.find(item => item.id === id)
+              if (coreItem) {
+                const targetCoreGroupId = root.coreGroupIdForListGroup(group)
+                if (targetCoreGroupId === null) {
+                  root.status = "That group does not exist in Rust Core yet."
+                  return
+                }
+                root.assignCoreProfileToGroup(coreItem, targetCoreGroupId)
+              } else {
+                root.invoke("group-assign", ["profiles", id, group])
+              }
+            }
           }
         }
         Rectangle {
@@ -1631,41 +1869,63 @@ BarWidget {
                 Label {
                   Layout.fillWidth: true
                   text: root.selectedCoreProfile
-                    ? String(root.selectedCoreProfile.protocol || "").toUpperCase() + " · " + root.selectedCoreProfile.engine + " · rev " + root.selectedCoreProfile.revision
+                    ? String(root.selectedCoreProfile.protocol || "").toUpperCase() + " · Saved in Rust Core"
                     : ""
                   font.bold: true
                 }
                 Label {
                   Layout.fillWidth: true
-                  text: root.selectedCoreProfile
-                    ? "Transport: " + root.selectedCoreProfile.transport + " · Security: " + root.selectedCoreProfile.security
-                    : ""
-                  font.pixelSize: Style.font.caption
-                  opacity: 0.8
-                }
-                Label {
-                  Layout.fillWidth: true
                   text: root.selectedCoreProfile?.has_credential
-                    ? "Encrypted credentials stored in Rust Core."
-                    : "No credentials stored."
+                    ? "Encrypted login stored securely."
+                    : "No login saved."
                   font.pixelSize: Style.font.caption
                   color: Commons.Color.accent
                 }
                 Label {
                   Layout.fillWidth: true
                   text: coreProbeProc.running && coreProbeProc.targetId === root.selectedCoreProfile?.id
-                    ? "Checking connection through Rust Core…"
+                    ? "Checking connection…"
                     : root.selectedCoreProfile && root.lastProbes[root.selectedCoreProfile.id]
                       ? (root.lastProbes[root.selectedCoreProfile.id].success
                         ? "Connection works · " + root.lastProbes[root.selectedCoreProfile.id].latency_ms + " ms"
                         : "Connection failed · " + (root.lastProbes[root.selectedCoreProfile.id].message || "error"))
-                      : "Saved in Rust Core (ID: " + (root.selectedCoreProfile ? root.selectedCoreProfile.id.slice(0, 8) : "") + "…). Click Test connection to check through Rust Core."
+                      : "Not tested yet. Click Test connection to check if it works."
                   font.pixelSize: Style.font.caption
                   color: root.selectedCoreProfile && root.lastProbes[root.selectedCoreProfile.id]
                     ? (root.lastProbes[root.selectedCoreProfile.id].success ? "#8acb88" : "#ff7777")
                     : Commons.Color.popups.text
                   opacity: root.selectedCoreProfile && root.lastProbes[root.selectedCoreProfile.id] ? 1 : 0.72
                   wrapMode: Text.Wrap
+                }
+                Action {
+                  text: root.coreProfileDetailsExpanded ? "▾ Technical details" : "▸ Technical details"
+                  bordered: false
+                  leftAlign: true
+                  onClicked: root.coreProfileDetailsExpanded = !root.coreProfileDetailsExpanded
+                }
+                Label {
+                  Layout.fillWidth: true
+                  visible: root.coreProfileDetailsExpanded
+                  text: root.selectedCoreProfile
+                    ? "Engine: " + root.selectedCoreProfile.engine + " · Transport: " + root.selectedCoreProfile.transport
+                      + " · Security: " + root.selectedCoreProfile.security + " · ID: " + root.selectedCoreProfile.id.slice(0, 8)
+                      + " (rev " + root.selectedCoreProfile.revision + ")"
+                    : ""
+                  font.pixelSize: Style.font.caption
+                  opacity: 0.7
+                  wrapMode: Text.Wrap
+                }
+              }
+            }
+            Ui.Dropdown {
+              Layout.fillWidth: true
+              label: "Group"
+              options: root.coreProfileGroupOptions
+              value: root.selectedCoreProfile?.coreGroupId || ""
+              enabled: !coreGroupMutProc.running && !coreDeleteProc.running && !!root.selectedCoreProfile && root.coreGroups.length > 0
+              onChanged: function(groupId) {
+                if (root.selectedCoreProfile && groupId !== (root.selectedCoreProfile.coreGroupId || "")) {
+                  root.assignCoreProfileToGroup(root.selectedCoreProfile, groupId)
                 }
               }
             }
@@ -1677,14 +1937,14 @@ BarWidget {
                 selected: true
                 text: coreProbeProc.running && coreProbeProc.targetId === root.selectedCoreProfile?.id
                   ? "Checking…" : "Test connection"
-                enabled: !coreProbeProc.running && !coreDeleteProc.running && !!root.selectedCoreProfile
+                enabled: !coreProbeProc.running && !coreDeleteProc.running && !coreGroupMutProc.running && !!root.selectedCoreProfile
                 onClicked: if (root.selectedCoreProfile) root.probeCoreProfile(root.selectedCoreProfile)
               }
               Action {
                 id: coreDeleteBtn
                 Layout.fillWidth: false
                 text: "Delete from Core"
-                enabled: !coreDeleteProc.running && !coreProbeProc.running && !!root.selectedCoreProfile
+                enabled: !coreDeleteProc.running && !coreProbeProc.running && !coreGroupMutProc.running && !!root.selectedCoreProfile
                 onClicked: if (root.selectedCoreProfile)
                   root.requestListDeletion("profiles", "item", root.selectedCoreProfile.id, coreDeleteBtn)
               }
@@ -1911,7 +2171,9 @@ BarWidget {
               opacity: 0.7
             }
             Label {
-              text: root.profiles.filter(p => p.group === root.selectedProxyGroup).length + " proxies"
+              Layout.fillWidth: true
+              visible: !!root.selectedProxyGroup
+              text: (root.connectionListItems.filter(p => p.group === root.selectedProxyGroup).length) + " connections"
             }
             Action {
               text: "Refresh subscription"
@@ -2154,6 +2416,19 @@ BarWidget {
             text:root.deviceAdvanced?"▾ Advanced settings":"▸ Advanced settings"
             leftAlign:true
             onClicked:root.deviceAdvanced=!root.deviceAdvanced
+          }
+          Label {
+            Layout.fillWidth: true
+            visible: !!root.coreWholeDeviceStatus
+            text: root.coreWholeDeviceStatus
+              ? ("Rust Core policy: " + (root.coreWholeDeviceStatus.enabled ? "saved" : "off")
+                + " (local network bypass " + (root.coreWholeDeviceStatus.lan_bypass ? "on" : "off")
+                + ", DNS: " + (root.coreWholeDeviceStatus.dns_mode === "provider_only" ? "proxy only" : root.coreWholeDeviceStatus.dns_mode)
+                + ") · live routing uses current mode.")
+              : ""
+            font.pixelSize: Style.font.caption
+            opacity: 0.65
+            wrapMode: Text.Wrap
           }
           ColumnLayout {
             Layout.fillWidth:true
