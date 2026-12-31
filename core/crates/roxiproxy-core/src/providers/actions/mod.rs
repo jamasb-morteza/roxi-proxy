@@ -56,7 +56,9 @@ pub use probe_native::{probe_native, probe_native_with_connector};
 #[cfg(target_os = "linux")]
 mod manage_profile_metadata;
 #[cfg(target_os = "linux")]
-pub use manage_profile_metadata::{create_profile, delete_profile, show_profile, update_profile};
+pub use manage_profile_metadata::{
+    create_profile, delete_profile, rename_profile, show_profile, update_profile,
+};
 #[cfg(target_os = "linux")]
 mod manual_connection;
 #[cfg(target_os = "linux")]

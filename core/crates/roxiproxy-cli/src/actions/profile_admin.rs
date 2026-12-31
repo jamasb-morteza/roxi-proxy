@@ -9,8 +9,8 @@ use roxiproxy_core::{
             apply_metadata_reimport, apply_profile_metadata, create_manual_connection,
             create_profile, delete_profile, initialize_probe_history,
             initialize_session_probe_history, preview_manual_connection, preview_metadata_reimport,
-            preview_profile_metadata, probe_history, session_probe_history, show_profile,
-            update_profile,
+            preview_profile_metadata, probe_history, rename_profile, session_probe_history,
+            show_profile, update_profile,
         },
         dto::{MAX_MANUAL_CONNECTION_BYTES, MAX_PREVIEW_BYTES},
         errors::ProviderError,
@@ -191,6 +191,16 @@ pub fn run(
                 &read_spec()?,
                 consent,
             )?)
+        }
+        Rename {
+            id,
+            revision,
+            label,
+            consent,
+        } => {
+            consent_check(consent)?;
+            let id = ProfileId::parse(&id)?;
+            ProfileAdminResponse::Profile(rename_profile(data, &id, revision, &label, consent)?)
         }
         Delete {
             id,

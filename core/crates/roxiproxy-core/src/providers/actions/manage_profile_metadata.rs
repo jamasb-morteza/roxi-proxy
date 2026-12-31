@@ -45,6 +45,34 @@ pub fn update_profile(
         .update(id, revision, spec, CredentialChange::Keep)?
         .into())
 }
+pub fn rename_profile(
+    data: &Path,
+    id: &ProfileId,
+    revision: u64,
+    label: &str,
+    consent: bool,
+) -> Result<ProfileMetadata, ProviderError> {
+    if !consent {
+        return Err(ProviderError::ConsentRequired);
+    }
+    if revision == 0 {
+        return Err(ProviderError::InvalidField("revision"));
+    }
+    let trimmed = label.trim();
+    if trimmed.is_empty() || trimmed.len() > 160 || trimmed.chars().any(char::is_control) {
+        return Err(ProviderError::InvalidField("label"));
+    }
+    let old = SqliteProfiles::open_existing(data)?.get(id)?;
+    if old.revision != revision {
+        return Err(ProviderError::Conflict);
+    }
+    let mut spec = old.spec;
+    spec.label = trimmed.to_owned();
+    spec.validate()?;
+    Ok(SqliteProfiles::open(data)?
+        .update(id, revision, &spec, CredentialChange::Keep)?
+        .into())
+}
 pub fn delete_profile(
     data: &Path,
     id: &ProfileId,

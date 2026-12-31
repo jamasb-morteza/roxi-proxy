@@ -97,6 +97,60 @@ fn metadata_crud_requires_consent_and_exact_revision_without_runtime() {
     assert_eq!(
         invoke(
             &home,
+            &[
+                "profile",
+                "rename",
+                id,
+                "--revision",
+                "2",
+                "--label",
+                "RenamedViaFlag"
+            ],
+            b"",
+            1
+        )["error"]["code"],
+        "CONSENT_REQUIRED"
+    );
+    assert_eq!(
+        invoke(
+            &home,
+            &[
+                "profile",
+                "rename",
+                id,
+                "--revision",
+                "1",
+                "--label",
+                "RenamedViaFlag",
+                "--consent"
+            ],
+            b"",
+            1
+        )["error"]["code"],
+        "PROFILE_CONFLICT"
+    );
+    let renamed = invoke(
+        &home,
+        &[
+            "profile",
+            "rename",
+            id,
+            "--revision",
+            "2",
+            "--label",
+            "RenamedViaFlag",
+            "--consent",
+        ],
+        b"",
+        0,
+    );
+    assert_eq!(renamed["data"]["spec"]["label"], "RenamedViaFlag");
+    assert_eq!(renamed["data"]["revision"], 3);
+    assert_eq!(renamed["data"]["spec"]["host"], "fixture.test");
+    assert_eq!(renamed["data"]["spec"]["port"], 1080);
+    assert_eq!(
+        invoke(
+            &home,
             &["profile", "delete", id, "--revision", "1", "--consent"],
             b"",
             1
@@ -106,7 +160,7 @@ fn metadata_crud_requires_consent_and_exact_revision_without_runtime() {
     assert_eq!(
         invoke(
             &home,
-            &["profile", "delete", id, "--revision", "2", "--consent"],
+            &["profile", "delete", id, "--revision", "3", "--consent"],
             b"",
             0
         )["data"]["state"],

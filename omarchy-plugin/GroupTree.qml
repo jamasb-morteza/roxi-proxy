@@ -152,7 +152,7 @@ Controls.ScrollView {
             id: groupRow
             width: parent.width
             height: groupButton.implicitHeight
-            readonly property bool isVirtualGroup: section.modelData.id === "__rust_core" || section.modelData.id.startsWith("__core_grp:")
+            readonly property bool isVirtualGroup: section.modelData.id === "__rust_core"
             readonly property bool editing: !isVirtualGroup && tree.isEditing("group", section.modelData.id)
             Ui.Button {
               id: groupButton

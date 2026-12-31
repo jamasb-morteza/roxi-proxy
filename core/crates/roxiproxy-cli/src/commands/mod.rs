@@ -444,6 +444,16 @@ pub enum ProfileAdminCommand {
         #[arg(long)]
         consent: bool,
     },
+    /// Rename a saved profile while preserving its endpoint and encrypted credential.
+    Rename {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        label: String,
+        #[arg(long)]
+        consent: bool,
+    },
     Delete {
         id: String,
         #[arg(long)]

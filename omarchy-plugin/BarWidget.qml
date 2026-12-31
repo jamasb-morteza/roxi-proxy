@@ -120,7 +120,8 @@ BarWidget {
   function probeDevice() {
     const candidate=systemProxy.currentIndex>=0 ? deviceCandidates.find(p=>p.id===systemProxy.currentValue) : null
     if (!candidate || deviceBusy) return
-    if (candidate.coreOnly) { root.probeCoreProfile(candidate); return }
+    const coreMatch = root.selectedCoreMatchForProfile(candidate.id)
+    if (coreMatch) { root.probeCoreProfile(coreMatch, candidate.id); return }
     probeWorker.profileId=candidate.id
     probeWorker.command=[decodeURIComponent(Qt.resolvedUrl("proxyctl").toString().replace(/^file:\/\//,"")), "probe", candidate.id]
     probeWorker.running=true
@@ -320,6 +321,8 @@ BarWidget {
   property bool coreGroupMoveFailed: false
   property string coreGroupMoveItemLabel: ""
   property string coreGroupMoveTargetLabel: ""
+  property string coreGroupMutSuccessMsg: ""
+  property string coreGroupMutErrorMsg: ""
   property var coreWholeDeviceStatus: null
   property int coreSavedAppsCount: -1
   function coreGroupForProfileId(profileId) {
@@ -388,7 +391,7 @@ BarWidget {
     for (const k of Object.keys(base)) out[k] = base[k]
     for (const g of coreGroups) {
       const key = "__core_grp:" + g.id
-      if (!legacyGroupIdForLabel(g.label) && coreOnlyProfiles.some(p => p.group === key)) {
+      if (!legacyGroupIdForLabel(g.label)) {
         out[key] = g.label
       }
     }
@@ -501,8 +504,39 @@ BarWidget {
     coreGroupMoveQueue = queue
     runNextCoreGroupMove()
   }
+  function runCoreGroupAction(op, request, successMessage, errorMessage) {
+    if (coreGroupMutProc.running || coreGroupMoveQueue.length || coreDeleteProc.running || coreRenameProc.running) return
+    const home = Quickshell.env("HOME") ?? ""
+    const argv = ManageGroupsAction.command(home, op, request, true)
+    if (!argv.length) {
+      root.status = errorMessage || "Could not update group in Rust Core."
+      return
+    }
+    coreGroupMutSuccessMsg = successMessage || "Updated group in Rust Core."
+    coreGroupMutErrorMsg = errorMessage || "Could not update group in Rust Core."
+    coreGroupMutProc.stepOp = op
+    coreGroupMutProc.stepReq = request
+    coreGroupMutProc.command = argv
+    coreGroupMutProc.running = true
+  }
+  function renameCoreProfile(item, newLabel) {
+    const trimmed = String(newLabel || "").trim()
+    if (!item || !trimmed || coreRenameProc.running || coreDeleteProc.running || coreGroupMutProc.running) return
+    const home = Quickshell.env("HOME") ?? ""
+    if (!home.startsWith("/")) return
+    coreRenameProc.targetId = item.id
+    coreRenameProc.newLabel = trimmed
+    coreRenameProc.command = [
+      home.replace(/\/$/, "") + "/.local/bin/roxiproxy",
+      "profile", "rename", item.id,
+      "--revision", String(item.revision),
+      "--label", trimmed,
+      "--consent", "--json"
+    ]
+    coreRenameProc.running = true
+  }
   function deleteCoreProfile(item) {
-    if (!item || coreDeleteProc.running) return
+    if (!item || coreDeleteProc.running || coreRenameProc.running) return
     const home = Quickshell.env("HOME") ?? ""
     if (!home.startsWith("/")) return
     coreDeleteProc.targetId = item.id
@@ -510,11 +544,11 @@ BarWidget {
       "profile", "delete", item.id, "--revision", String(item.revision), "--consent", "--json"]
     coreDeleteProc.running = true
   }
-  function probeCoreProfile(item) {
-    if (!item || coreProbeProc.running || coreDeleteProc.running) return
+  function probeCoreProfile(item, displayId) {
+    if (!item || coreProbeProc.running || coreDeleteProc.running || coreRenameProc.running) return
     const home = Quickshell.env("HOME") ?? ""
     if (!home.startsWith("/")) return
-    coreProbeProc.targetId = item.id
+    coreProbeProc.targetId = displayId || item.id
     coreProbeProc.command = [home.replace(/\/$/, "") + "/.local/bin/roxiproxy",
       "probe-profile", item.id, "--revision", String(item.revision), "--consent", "--json"]
     coreProbeProc.running = true
@@ -522,10 +556,12 @@ BarWidget {
   property int proxyPage: 0
   property var pendingListDeletion: null
   function requestListDeletion(collection, kind, id, anchor) {
-    if (!id || worker.running || coreDeleteProc.running || (collection === "profiles" && probeWorker.running)) return
+    if (!id || worker.running || coreDeleteProc.running || coreRenameProc.running || (collection === "profiles" && probeWorker.running)) return
+    const isCoreGroup = collection === "profiles" && kind === "group" && String(id).startsWith("__core_grp:")
+    const coreGrp = isCoreGroup ? coreGroups.find(g => ("__core_grp:" + g.id) === id) : null
     const sourceList = collection === "apps" ? apps : connectionListItems
     const item = kind === "group" ? null : sourceList.find(x => x.id === id)
-    const name = kind === "group" ? groups[collection]?.[id] : item?.label
+    const name = isCoreGroup ? coreGrp?.label : (kind === "group" ? groups[collection]?.[id] : item?.label)
     if (!name) return
     if (!anchor) return
     deletionPopover.close()
@@ -535,7 +571,8 @@ BarWidget {
       id: id,
       name: name,
       coreOnly: !!item?.coreOnly,
-      revision: item?.revision || 0
+      coreGroupId: coreGrp ? coreGrp.id : "",
+      revision: coreGrp ? coreGrp.revision : (item?.revision || 0)
     }
     const point = anchor.mapToItem(body, 0, 0)
     const inset = Style.space(4)
@@ -550,11 +587,21 @@ BarWidget {
   }
   function confirmListDeletion() {
     const request = pendingListDeletion
-    if (!request || worker.running || coreDeleteProc.running || (request.collection === "profiles" && probeWorker.running)) return
+    if (!request || worker.running || coreDeleteProc.running || coreRenameProc.running || (request.collection === "profiles" && probeWorker.running)) return
     deletionPopover.close()
     pendingListDeletion = null
     if (request.coreOnly) {
       deleteCoreProfile(request)
+      return
+    }
+    if (request.coreGroupId) {
+      if (root.selectedProxyGroup === request.id) root.selectedProxyGroup = ""
+      runCoreGroupAction(
+        "delete",
+        {id: request.coreGroupId, revision: request.revision},
+        "Deleted group \"" + request.name + "\" from Rust Core.",
+        "Could not delete group from Rust Core."
+      )
       return
     }
     if (request.kind === "group") {
@@ -607,7 +654,9 @@ BarWidget {
   }
 
   function probe() {
-    if (!selectedProxy || probeWorker.running || appProbeWorker.running || worker.running) return
+    if (!selectedProxy || probeWorker.running || coreProbeProc.running || appProbeWorker.running || worker.running) return
+    const coreMatch = root.selectedCoreMatchForProfile(selectedProxyId)
+    if (coreMatch) { root.probeCoreProfile(coreMatch, selectedProxyId); return }
     probeWorker.profileId = selectedProxyId
     probeWorker.command = [decodeURIComponent(Qt.resolvedUrl("proxyctl").toString().replace(/^file:\/\//, "")), "probe", selectedProxyId]
     probeWorker.running = true
@@ -880,14 +929,51 @@ BarWidget {
     property var stepReq: null
     stdout: StdioCollector { id: coreGroupMutOut; waitForEnd: true }
     onExited: function(code, status) {
+      const op = stepOp
       const decoded = GroupInventoryDto.decodeMutation(coreGroupMutOut.text, code, status, stepOp, stepReq)
       stepOp = ""
       stepReq = null
+      if (op === "create" || op === "rename" || op === "delete") {
+        const okMsg = root.coreGroupMutSuccessMsg
+        const errMsg = root.coreGroupMutErrorMsg
+        root.coreGroupMutSuccessMsg = ""
+        root.coreGroupMutErrorMsg = ""
+        if (decoded.error) {
+          root.status = errMsg || "Could not update group in Rust Core."
+        } else {
+          root.status = okMsg || "Updated group in Rust Core."
+          root.refreshCoreGroups()
+          root.refreshCoreProfiles()
+        }
+        return
+      }
       if (decoded.error) {
         root.coreGroupMoveFailed = true
         root.coreGroupMoveQueue = []
       }
       Qt.callLater(() => root.runNextCoreGroupMove())
+    }
+  }
+
+  Process {
+    id: coreRenameProc
+    property string targetId: ""
+    property string newLabel: ""
+    stdout: StdioCollector { id: coreRenameOut; waitForEnd: true }
+    onExited: function(code, status) {
+      const label = newLabel
+      targetId = ""
+      newLabel = ""
+      let parsed = null
+      try { parsed = JSON.parse(String(coreRenameOut.text || "")) } catch (_) {}
+      if (status === 0 && code === 0 && parsed?.ok === true) {
+        root.status = "Renamed connection to \"" + label + "\" in Rust Core."
+        root.refreshCoreProfiles()
+        root.refreshCoreGroups()
+      } else {
+        const errCode = parsed?.error?.code || "RENAME_FAILED"
+        root.status = "Could not rename connection (" + errCode + ")."
+      }
     }
   }
 
@@ -1967,9 +2053,16 @@ BarWidget {
               Layout.fillWidth: true
               Action {
                 text: "Create group"
-                enabled: !worker.running && proxyGroupName.length > 0
+                enabled: !worker.running && !coreGroupMutProc.running && proxyGroupName.text.trim().length > 0
                 onClicked: {
-                  root.invoke("group-create", ["profiles", proxyGroupName.text])
+                  const label = proxyGroupName.text.trim()
+                  if (!label) return
+                  root.runCoreGroupAction(
+                    "create",
+                    {label: label},
+                    "Created group \"" + label + "\" in Rust Core.",
+                    "Could not create group in Rust Core."
+                  )
                   proxyGroupName.clear()
                 }
               }
@@ -1977,13 +2070,33 @@ BarWidget {
           }
 
           GroupTree {
-            enabled: !worker.running && !coreDeleteProc.running && !coreGroupMutProc.running
-            deletionEnabled: !worker.running && !coreDeleteProc.running && !coreGroupMutProc.running && !probeWorker.running
+            enabled: !worker.running && !coreDeleteProc.running && !coreGroupMutProc.running && !coreRenameProc.running
+            deletionEnabled: !worker.running && !coreDeleteProc.running && !coreGroupMutProc.running && !coreRenameProc.running && !probeWorker.running
             onDeleteRequested: function(kind, id, anchor) { root.requestListDeletion("profiles", kind, id, anchor) }
             onRenameRequested: function(kind, id, name) {
               deletionPopover.close()
-              if (kind === "group") root.invoke("group-rename", ["profiles", id, name])
-              else root.invoke("rename-proxy", [id, name])
+              if (kind === "group") {
+                if (String(id).startsWith("__core_grp:")) {
+                  const coreGrp = root.coreGroups.find(g => ("__core_grp:" + g.id) === id)
+                  if (coreGrp) {
+                    root.runCoreGroupAction(
+                      "rename",
+                      {id: coreGrp.id, revision: coreGrp.revision, label: name},
+                      "Renamed group to \"" + name + "\" in Rust Core.",
+                      "Could not rename group in Rust Core."
+                    )
+                  }
+                  return
+                }
+                root.invoke("group-rename", ["profiles", id, name])
+              } else {
+                const coreItem = root.coreOnlyProfiles.find(item => item.id === id)
+                if (coreItem) {
+                  root.renameCoreProfile(coreItem, name)
+                  return
+                }
+                root.invoke("rename-proxy", [id, name])
+              }
             }
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -2131,12 +2244,33 @@ BarWidget {
                 }
               }
             }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: Style.space(6)
+              Field {
+                id: coreRenameField
+                placeholderText: root.selectedCoreProfile?.label || "Connection name"
+                enabled: !coreRenameProc.running && !coreDeleteProc.running && !!root.selectedCoreProfile
+              }
+              Action {
+                Layout.fillWidth: false
+                text: coreRenameProc.running ? "Saving…" : "Rename"
+                enabled: !coreRenameProc.running && !coreDeleteProc.running && !coreGroupMutProc.running
+                  && !!root.selectedCoreProfile && coreRenameField.text.trim().length > 0
+                onClicked: {
+                  if (root.selectedCoreProfile) {
+                    root.renameCoreProfile(root.selectedCoreProfile, coreRenameField.text)
+                    coreRenameField.clear()
+                  }
+                }
+              }
+            }
             Ui.Dropdown {
               Layout.fillWidth: true
               label: "Group"
               options: root.coreProfileGroupOptions
               value: root.selectedCoreProfile?.coreGroupId || ""
-              enabled: !coreGroupMutProc.running && !coreDeleteProc.running && !!root.selectedCoreProfile && root.coreGroups.length > 0
+              enabled: !coreGroupMutProc.running && !coreDeleteProc.running && !coreRenameProc.running && !!root.selectedCoreProfile && root.coreGroups.length > 0
               onChanged: function(groupId) {
                 if (root.selectedCoreProfile && groupId !== (root.selectedCoreProfile.coreGroupId || "")) {
                   root.assignCoreProfileToGroup(root.selectedCoreProfile, groupId)
@@ -2207,7 +2341,7 @@ BarWidget {
               Action {
                 Layout.fillWidth: false
                 text: "Test connection"
-                enabled: !!root.selectedProxy && !probeWorker.running && !worker.running
+                enabled: !!root.selectedProxy && !probeWorker.running && !coreProbeProc.running && !worker.running
                 onClicked: root.probe()
               }
             }
@@ -2313,7 +2447,7 @@ BarWidget {
           }
           ColumnLayout {
             Layout.fillWidth: true
-            visible: root.proxyPage === 0 && !root.selectedProxyGroup && !root.selectedProxy
+            visible: root.proxyPage === 0 && !root.selectedProxyGroup && !root.selectedProxy && !root.selectedCoreProfile
             Label { Layout.fillWidth: true; text: "Add your first connection to get started."; opacity: 0.7 }
             Action { text: "Add connection"; onClicked: { root.proxyPage = 2; root.importMethod = "link" } }
           }
