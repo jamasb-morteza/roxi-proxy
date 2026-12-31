@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
-import QtQuick.Dialogs as Dialogs
 import Quickshell
 import Quickshell.Io
 import qs.Commons
@@ -115,6 +114,7 @@ BarWidget {
   property string pendingFileEngine: ""
   property string pendingFolderAction: ""
   property bool restorePanelAfterPicker: false
+  property bool pickingSshKey: false
   function modeValue(value) { return value === undefined || value === null || value === "auto" ? "auto" : String(value) }
   readonly property var launchModes: [
     {value: "auto", label: "Automatic (recommended)"},
@@ -143,18 +143,28 @@ BarWidget {
   }
 
   function openFilePicker(purpose, engine) {
+    if (nativeFilePickerProc.running) return
     restorePanelAfterPicker = restorePanelAfterPicker || panel.open
     panel.open = false
     pendingFilePurpose = purpose
     pendingFileEngine = engine || ""
-    Qt.callLater(() => nativeFileDialog.open())
+    const args = ["/usr/bin/omarchy-file-select", "--title",
+      purpose === "core" ? "Select connection core executable" : "Select proxy export file"]
+    if (purpose !== "core") args.push("--extensions", "json txt conf")
+    nativeFilePickerProc.command = args
+    nativeFilePickerProc.running = true
   }
 
   function openFolderPicker(action) {
+    if (nativeFolderPickerProc.running) return
     restorePanelAfterPicker = restorePanelAfterPicker || panel.open
     panel.open = false
     pendingFolderAction = action
-    Qt.callLater(() => nativeFolderDialog.open())
+    nativeFolderPickerProc.command = ["/usr/bin/omarchy-file-select", "--directory", "--title",
+      action === "throne"
+        ? "Select Throne data or installation folder"
+        : "Select v2rayN data or installation folder"]
+    nativeFolderPickerProc.running = true
   }
 
   property string status: ""
@@ -410,7 +420,19 @@ BarWidget {
   }
   NativeHandlers.ManualConnectionBridge {
     id: nativeManualConnection
-    allowed: root.opened && root.activeTab === 1 && root.proxyPage === 2 && root.importMethod === "manual" && !worker.running
+    allowed: (root.opened || root.pickingSshKey) && root.activeTab === 1 && root.proxyPage === 2 && root.importMethod === "manual" && !worker.running
+    onBeforeKeyFilePick: {
+      root.pickingSshKey = true
+      root.restorePanelAfterPicker = root.restorePanelAfterPicker || panel.open
+      panel.open = false
+    }
+    onAfterKeyFilePick: {
+      root.pickingSshKey = false
+      if (root.restorePanelAfterPicker) {
+        root.restorePanelAfterPicker = false
+        panel.open = true
+      }
+    }
   }
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
@@ -507,51 +529,44 @@ BarWidget {
     }
   }
 
-  Dialogs.FileDialog {
-    id: nativeFileDialog
-    title: root.pendingFilePurpose === "core" ? "Select connection core executable" : "Select proxy export file"
-    fileMode: Dialogs.FileDialog.OpenFile
-    nameFilters: root.pendingFilePurpose === "core"
-      ? ["Executable files (*)", "All files (*)"]
-      : ["Proxy exports (*.json *.txt *.conf)", "All files (*)"]
-    onAccepted: {
-      const selectedPath = root.localFilePath(selectedFile)
+  Process {
+    id: nativeFilePickerProc
+    stdout: StdioCollector { id: nativeFilePickerOut; waitForEnd: true }
+    onExited: function(code, status) {
+      const selectedPath = (status === 0 && code === 0)
+        ? String(nativeFilePickerOut.text || "").trim().split("\n")[0].trim()
+        : ""
       const purpose = root.pendingFilePurpose
       const engine = root.pendingFileEngine
       root.pendingFilePurpose = ""
       root.pendingFileEngine = ""
       if (!selectedPath) {
+        if (code === 1) root.status = "File selection canceled."
+        else if (status !== 0 || code !== 0) root.status = "Could not open system file manager."
         if (root.restorePanelAfterPicker) { root.restorePanelAfterPicker = false; panel.open = true }
         return
       }
       if (purpose === "core") root.invoke("core-choose", [engine, selectedPath])
       else root.invoke("import", [selectedPath])
     }
-    onRejected: {
-      root.pendingFilePurpose = ""
-      root.pendingFileEngine = ""
-      root.status = "File selection canceled."
-      if (root.restorePanelAfterPicker) { root.restorePanelAfterPicker = false; panel.open = true }
-    }
   }
 
-  Dialogs.FolderDialog {
-    id: nativeFolderDialog
-    title: root.pendingFolderAction === "throne"
-      ? "Select Throne data or installation folder"
-      : "Select v2rayN data or installation folder"
-    onAccepted: {
-      const selectedPath = root.localFilePath(selectedFolder)
+  Process {
+    id: nativeFolderPickerProc
+    stdout: StdioCollector { id: nativeFolderPickerOut; waitForEnd: true }
+    onExited: function(code, status) {
+      const selectedPath = (status === 0 && code === 0)
+        ? String(nativeFolderPickerOut.text || "").trim().split("\n")[0].trim()
+        : ""
       const action = root.pendingFolderAction
       root.pendingFolderAction = ""
-      if (selectedPath && (action === "throne" || action === "v2rayn"))
+      if (selectedPath && (action === "throne" || action === "v2rayn")) {
         root.invoke(action, [selectedPath])
-      else if (root.restorePanelAfterPicker) { root.restorePanelAfterPicker = false; panel.open = true }
-    }
-    onRejected: {
-      root.pendingFolderAction = ""
-      root.status = "Folder selection canceled."
-      if (root.restorePanelAfterPicker) { root.restorePanelAfterPicker = false; panel.open = true }
+      } else {
+        if (code === 1) root.status = "Folder selection canceled."
+        else if (status !== 0 || code !== 0) root.status = "Could not open system file manager."
+        if (root.restorePanelAfterPicker) { root.restorePanelAfterPicker = false; panel.open = true }
+      }
     }
   }
 

@@ -105,6 +105,7 @@
   "manualConnection.sshHideAdvanced": "Hide advanced server key",
   "manualConnection.sshDiscoverButton": "Fetch server key automatically",
   "manualConnection.sshDiscoverFailed": "Could not read the server key. Check the server address, port, and internet connection.",
+  "manualConnection.sshPickerFailed": "Could not open the system file manager. You can also paste the file path directly.",
   "manualConnection.sshAgentSocketPlaceholder": "SSH agent socket path",
   "manualConnection.sshAgentIdentityPlaceholder": "Agent public key (ssh-ed25519 …)",
   "manualConnection.transport": "Transport",

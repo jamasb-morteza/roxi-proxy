@@ -21,9 +21,18 @@ Scope {
     property string error: ""
     property string notice: ""
     property bool reviewBlocked: false
+    readonly property bool pickingKeyFile: keyPickerProc.running
     readonly property bool canCreate: allowed && !busy && !reviewBlocked && !!preview && reviewedPayload.length > 0
+    readonly property string portalPickerScript: {
+        const url = String(Qt.resolvedUrl("../actions/pick_file_portal.py"))
+        return url.startsWith("file:///") ? decodeURIComponent(url.slice(7)) : ""
+    }
     signal completed()
     signal hostKeyDiscovered(var discovery)
+    signal beforeKeyFilePick()
+    signal afterKeyFilePick()
+    signal keyFilePicked(string path)
+    signal keyFilePickerError(string code)
     signal clearSecrets()
 
     onAllowedChanged: if (!allowed) {
@@ -58,6 +67,18 @@ Scope {
             error = ""
             notice = ""
         }
+    }
+
+    function pickSshKeyFile(title) {
+        if (!allowed || busy || keyPickerProc.running) return false
+        const startDir = home ? (home.replace(/\/$/, "") + "/.ssh") : ""
+        beforeKeyFilePick()
+        const cmd = portalPickerScript
+            ? ["/usr/bin/python3", portalPickerScript, "--title", String(title || "Choose SSH key file"), "--start-dir", startDir]
+            : ["/usr/bin/omarchy-file-select", "--title", String(title || "Choose SSH key file")]
+        keyPickerProc.command = cmd
+        keyPickerProc.running = true
+        return true
     }
 
     function discoverHostKey(host, port, followUpForm) {
@@ -237,6 +258,23 @@ Scope {
                 }
                 root.finish(decoded)
             }
+        }
+    }
+
+    Process {
+        id: keyPickerProc
+        stdout: StdioCollector { id: keyPickerOut; waitForEnd: true }
+        onExited: function(code, status) {
+            const picked = (status === 0 && code === 0)
+                ? String(keyPickerOut.text || "").trim().split("\n")[0].trim()
+                : ""
+            if (picked) {
+                root.keyFilePicked(picked)
+            } else if (status !== 0 || (code !== 0 && code !== 1)) {
+                root.error = "SSH_PICKER_FAILED"
+                root.keyFilePickerError("SSH_PICKER_FAILED")
+            }
+            root.afterKeyFilePick()
         }
     }
 }

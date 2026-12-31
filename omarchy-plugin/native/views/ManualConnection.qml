@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as Controls
-import QtQuick.Dialogs as Dialogs
 import qs.Commons as Commons
 import qs.Ui as Ui
 import "../dto/ManualConnection.js" as DTO
@@ -190,6 +189,7 @@ ColumnLayout {
         case "INVALID_SSH": return strings.t("manualConnection.invalidSsh")
         case "SSH_DISCOVER_FAILED":
         case "PROXY_CONNECT_FAILED": return strings.t("manualConnection.sshDiscoverFailed")
+        case "SSH_PICKER_FAILED": return strings.t("manualConnection.sshPickerFailed")
         case "INVALID_GRPC_SERVICE": return strings.t("manualConnection.invalidGrpc")
         case "INVALID_REALITY": return strings.t("manualConnection.invalidReality")
         case "INVALID_VLESS_ENCRYPTION": return strings.t("manualConnection.invalidVlessEncryption")
@@ -488,8 +488,8 @@ ColumnLayout {
                 foreground: root.ink
                 bordered: true
                 text: strings.t("manualConnection.sshBrowseKey")
-                enabled: !root.bridge.busy
-                onClicked: sshKeyPicker.open()
+                enabled: !root.bridge.busy && !root.bridge.pickingKeyFile
+                onClicked: root.bridge.pickSshKeyFile(strings.t("manualConnection.sshBrowseKeyTitle"))
             }
         }
         Text {
@@ -896,13 +896,16 @@ ColumnLayout {
         }
     }
 
-    Dialogs.FileDialog {
-        id: sshKeyPicker
-        title: strings.t("manualConnection.sshBrowseKeyTitle")
-        fileMode: Dialogs.FileDialog.OpenFile
-        currentFolder: root.bridge.home ? ("file://" + root.bridge.home.replace(/\/$/, "") + "/.ssh") : ""
-        onAccepted: {
-            let picked = decodeURIComponent(String(selectedFile || "").replace(/^file:\/\//, ""))
+    Connections {
+        target: root.bridge
+        function onClearSecrets() { root.clearSensitiveFields() }
+        function onHostKeyDiscovered(discovery) {
+            if (discovery && discovery.host_key) {
+                root.sshHostKeyText = discovery.host_key
+            }
+        }
+        function onKeyFilePicked(path) {
+            let picked = String(path || "").trim()
             if (!picked) return
             if (picked.endsWith(".pub")) {
                 picked = picked.slice(0, -4)
@@ -912,16 +915,6 @@ ColumnLayout {
             }
             root.sshPrivateKeyPathText = picked
             root.invalidateForm()
-        }
-    }
-
-    Connections {
-        target: root.bridge
-        function onClearSecrets() { root.clearSensitiveFields() }
-        function onHostKeyDiscovered(discovery) {
-            if (discovery && discovery.host_key) {
-                root.sshHostKeyText = discovery.host_key
-            }
         }
     }
 

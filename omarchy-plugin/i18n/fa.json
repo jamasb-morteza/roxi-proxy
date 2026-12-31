@@ -73,6 +73,7 @@
   "manualConnection.sshHideAdvanced": "بستن تنظیمات پیشرفته",
   "manualConnection.sshDiscoverButton": "دریافت خودکار کلید سرور",
   "manualConnection.sshDiscoverFailed": "کلید سرور دریافت نشد. آدرس، پورت و اتصال اینترنت را بررسی کنید.",
+  "manualConnection.sshPickerFailed": "باز کردن فایل‌منیجر سیستم ممکن نشد؛ می‌توانید مسیر فایل را مستقیم وارد کنید.",
   "manualConnection.sshAgentSocketPlaceholder": "مسیر سوکت SSH agent",
   "manualConnection.sshAgentIdentityPlaceholder": "کلید عمومی در Agent (ssh-ed25519 …)",
   "manualConnection.transport": "لایهٔ انتقال (Transport)",
