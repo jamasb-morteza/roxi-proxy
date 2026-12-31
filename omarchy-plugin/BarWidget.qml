@@ -2081,7 +2081,13 @@ BarWidget {
                 }
                 Ui.PanelSeparator { Layout.fillWidth: true }
                 Ui.PanelSectionHeader { text: "Choose a connection"; foreground: Commons.Color.popups.text }
-                Selection { id: profile; model: root.connectionListItems; triggerLabel: currentText || "No connections yet" }
+                NativeViews.GroupedConnectionPicker {
+                  id: profile
+                  model: root.connectionListItems
+                  groups: root.connectionListGroups
+                  probes: root.lastProbes
+                  triggerLabel: currentText || "No connections yet"
+                }
                 Label {
                   Layout.fillWidth: true
                   visible: !root.connectionListItems.length
@@ -2225,7 +2231,13 @@ BarWidget {
             horizontalAlignment: LayoutMirroring.enabled ? Text.AlignRight : Text.AlignLeft
             font.bold: true
           }
-          Selection { id: groupProxy; model: root.connectionListItems; triggerLabel: currentText || "No connections yet" }
+          NativeViews.GroupedConnectionPicker {
+            id: groupProxy
+            model: root.connectionListItems
+            groups: root.connectionListGroups
+            probes: root.lastProbes
+            triggerLabel: currentText || "No connections yet"
+          }
           Action {
             visible: !root.connectionListItems.length
             text: "Add a connection"
@@ -3019,11 +3031,13 @@ BarWidget {
                     onChanged:function(selected){root.deviceGroup=selected}
                     enabled:!root.deviceBusy
                   }
-                  Selection {
-                    id:systemProxy
-                    model:root.deviceCandidates
-                    triggerLabel:currentText || "No connections"
-                    enabled:!root.deviceBusy
+                  NativeViews.GroupedConnectionPicker {
+                    id: systemProxy
+                    model: root.deviceCandidates
+                    groups: root.connectionListGroups
+                    probes: root.lastProbes
+                    triggerLabel: currentText || "No connections"
+                    enabled: !root.deviceBusy
                   }
                   Label {
                     Layout.fillWidth:true
