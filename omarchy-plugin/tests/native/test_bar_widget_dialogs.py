@@ -14,8 +14,6 @@ with tempfile.TemporaryDirectory(prefix="roxiproxy-native-file-dialogs-") as dir
     shutil.copytree(PLUGIN / "native", root / "native")
     shutil.copyfile(PLUGIN / "BarWidget.qml", root / "BarWidget.qml")
     shutil.copyfile(PLUGIN / "GroupTree.qml", root / "GroupTree.qml")
-    (root / "proxyctl").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    (root / "proxyctl").chmod(0o755)
     shutil.copytree(PLUGIN / "whole-device", root / "whole-device")
     for component in ("Commons", "Ui", "services"):
         (root / component).symlink_to(Path("/home/jamasb/omarchy/shell") / component,

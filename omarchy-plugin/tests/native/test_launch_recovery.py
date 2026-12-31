@@ -1,4 +1,4 @@
-"""Exercise the native recovery panel against the real private response CLI."""
+"""Exercise the native recovery panel against the pure-Rust `roxiproxy resolve-recovery` CLI."""
 import json
 import os
 from pathlib import Path
@@ -12,6 +12,8 @@ PLUGIN = Path(__file__).resolve().parents[2]
 
 
 def main():
+    roxiproxy = Path.home() / ".local/bin/roxiproxy"
+    assert roxiproxy.is_file(), f"missing {roxiproxy}"
     with tempfile.TemporaryDirectory(prefix="roxiproxy-recovery-ui-") as directory:
         root = Path(directory)
         home = root / "home"
@@ -37,11 +39,6 @@ def main():
             XDG_CACHE_HOME=str(root / "cache"), XDG_DATA_DIRS=str(root / "empty-system-data"),
             QT_QPA_PLATFORM="wayland", QT_QUICK_BACKEND="software", PATH="/usr/bin:/bin",
         )
-        from sys import path as python_path
-        python_path.insert(0, str(PLUGIN))
-        import recovery_dialog
-        os.environ["XDG_RUNTIME_DIR"] = f"/run/user/{os.getuid()}"
-        os.environ["ROXI_RECOVERY_RUNTIME_DIR"] = str(runtime)
 
         request_id = uuid4().hex
         failed_id = "a" * 32
@@ -60,13 +57,15 @@ def main():
                 {"id": alternative_id, "name": "Working route", "group": "Production", "last_probe": {"success": True, "latency_ms": 124, "message": "Connected"}},
             ],
         }
-        request_path, response_path = recovery_dialog._paths(request_id)
-        recovery_dialog._create_private_json(request_path, payload, recovery_dialog.MAX_REQUEST_BYTES)
+        request_path = runtime / f"{request_id}.request.json"
+        response_path = runtime / f"{request_id}.response.json"
+        request_path.write_text(json.dumps(payload), encoding="utf-8")
+        request_path.chmod(0o600)
         env.update(
             ROXI_TEST_PAYLOAD=json.dumps(payload),
             ROXI_EXPECT_PROFILE=alternative_id,
             ROXI_TEST_SELECTION="direct",
-            ROXI_PROXYCTL=str(PLUGIN / "proxyctl"),
+            ROXI_ROXIPROXY=str(roxiproxy),
         )
         result = subprocess.run(
             ["quickshell", "--no-color", "-p", str(shell)],
@@ -76,10 +75,10 @@ def main():
         assert result.returncode == 0, output
         assert "ROXI_FAIL" not in output, output
         assert response_path.exists(), output
-        response = recovery_dialog._read_private_json(response_path, recovery_dialog.MAX_RESPONSE_BYTES)
+        response = json.loads(response_path.read_text(encoding="utf-8"))
         assert response["request_id"] == request_id
         assert response["selection"] == "direct"
-        print("Native recovery panel + authenticated private response bridge: PASS", flush=True)
+        print("Native recovery panel + pure-Rust resolve-recovery bridge: PASS", flush=True)
 
 
 if __name__ == "__main__":

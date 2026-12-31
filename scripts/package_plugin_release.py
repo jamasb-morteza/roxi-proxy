@@ -30,7 +30,7 @@ PRIVATE_PATTERNS = (
 )
 DEV_ARTIFACT_PATTERNS = ("*.pyc", "*.pyo")
 EXCLUDED_PATTERNS = DEV_ARTIFACT_PATTERNS + PRIVATE_PATTERNS
-EXECUTABLE_RELPATHS = frozenset(("proxyctl", "setup-tun.sh", "bin/roxiproxy-bootstrap"))
+EXECUTABLE_RELPATHS = frozenset(("bin/roxiproxy-bootstrap",))
 GENERATED_FILES = frozenset(("SHA256SUMS", "release-metadata.json"))
 
 
