@@ -24,3 +24,22 @@ function command(home, operation, options) {
     }
     return args.concat(["--json"])
 }
+
+function clientCommand(home, operation, client, path, reviewToken, consent) {
+    if (!["preview", "apply"].includes(operation) || !["throne", "v2rayn"].includes(client)) return []
+    if (typeof home !== "string" || !home.startsWith("/") || /[\x00\r\n]/.test(home)) return []
+    const bin = home.replace(/\/$/, "") + "/.local/bin/roxiproxy"
+    const args = [bin, "profile", operation === "preview" ? "preview-client" : "apply-client", client]
+    if (path) {
+        const p = String(path).trim()
+        if (!p.startsWith("/") || /[\x00\r\n]/.test(p)) return []
+        args.push("--path", p)
+    }
+    if (operation === "apply") {
+        if (consent !== true || typeof reviewToken !== "string" || !/^[0-9a-f]{64}$/.test(reviewToken)) {
+            return []
+        }
+        args.push("--review-token", reviewToken, "--consent")
+    }
+    return args.concat(["--json"])
+}

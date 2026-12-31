@@ -6,11 +6,13 @@ use roxiproxy_core::{
     paths::AppPaths,
     providers::{
         actions::{
-            apply_link_file, apply_link_import, apply_metadata_reimport, apply_profile_metadata,
-            create_manual_connection, create_profile, delete_profile, initialize_probe_history,
-            initialize_session_probe_history, preview_link_file, preview_link_import,
-            preview_manual_connection, preview_metadata_reimport, preview_profile_metadata,
-            probe_history, rename_profile, session_probe_history, show_profile, update_profile,
+            DesktopClient, apply_client_import, apply_link_file, apply_link_import,
+            apply_metadata_reimport, apply_profile_metadata, create_manual_connection,
+            create_profile, delete_profile, initialize_probe_history,
+            initialize_session_probe_history, preview_client_import, preview_link_file,
+            preview_link_import, preview_manual_connection, preview_metadata_reimport,
+            preview_profile_metadata, probe_history, rename_profile, session_probe_history,
+            show_profile, update_profile,
         },
         dto::{MAX_MANUAL_CONNECTION_BYTES, MAX_PREVIEW_BYTES, MAX_SUBSCRIPTION_IMPORT_BYTES},
         errors::ProviderError,
@@ -209,6 +211,26 @@ pub fn run(
                     consent,
                 )?,
             })
+        }
+        PreviewClient { client, path } => ProfileAdminResponse::LinkPreview(preview_client_import(
+            data,
+            DesktopClient::parse(&client)?,
+            path.as_deref(),
+        )?),
+        ApplyClient {
+            client,
+            path,
+            review_token,
+            consent,
+        } => {
+            consent_check(consent)?;
+            ProfileAdminResponse::LinkImported(apply_client_import(
+                data,
+                DesktopClient::parse(&client)?,
+                path.as_deref(),
+                &review_token,
+                consent,
+            )?)
         }
         Update {
             id,

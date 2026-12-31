@@ -45,13 +45,39 @@ BarWidget {
   property string linkImportSource: ""
   property string linkImportFile: ""
   property string linkImportLabel: ""
+  property string linkImportClient: ""
+  property string linkImportClientPath: ""
   property string linkImportError: ""
   function clearLinkImport() {
     linkImportPreview = null
     linkImportSource = ""
     linkImportFile = ""
     linkImportLabel = ""
+    linkImportClient = ""
+    linkImportClientPath = ""
     linkImportError = ""
+  }
+  function previewCoreClient(client, path) {
+    if (coreLinkImportProc.running) return
+    const home = Quickshell.env("HOME") ?? ""
+    const cleanPath = String(path || "").trim()
+    const argv = ImportLinksAction.clientCommand(home, "preview", client, cleanPath || undefined)
+    if (!argv.length) {
+      linkImportError = "Invalid import request."
+      return
+    }
+    linkImportPreview = null
+    linkImportError = ""
+    linkImportSource = ""
+    linkImportFile = ""
+    linkImportLabel = ""
+    linkImportClient = client
+    linkImportClientPath = cleanPath
+    coreLinkImportProc.op = "preview"
+    coreLinkImportProc.stdinPayload = ""
+    coreLinkImportProc.stdinEnabled = false
+    coreLinkImportProc.command = argv
+    coreLinkImportProc.running = true
   }
   function previewCoreLinks(source, filePath, label) {
     if (coreLinkImportProc.running) return
@@ -75,6 +101,8 @@ BarWidget {
     linkImportSource = cleanFile ? "" : String(source)
     linkImportFile = cleanFile
     linkImportLabel = cleanLabel
+    linkImportClient = ""
+    linkImportClientPath = ""
     coreLinkImportProc.op = "preview"
     coreLinkImportProc.stdinPayload = cleanFile ? "" : String(source)
     coreLinkImportProc.stdinEnabled = !cleanFile
@@ -84,19 +112,22 @@ BarWidget {
   function applyCoreLinks() {
     if (coreLinkImportProc.running || !linkImportPreview) return
     const home = Quickshell.env("HOME") ?? ""
-    const argv = ImportLinksAction.command(home, "apply", {
-      file: linkImportFile || undefined,
-      label: linkImportLabel || undefined,
-      reviewToken: linkImportPreview.review_token,
-      consent: true
-    })
+    const argv = linkImportClient
+      ? ImportLinksAction.clientCommand(home, "apply", linkImportClient, linkImportClientPath || undefined, linkImportPreview.review_token, true)
+      : ImportLinksAction.command(home, "apply", {
+          file: linkImportFile || undefined,
+          label: linkImportLabel || undefined,
+          reviewToken: linkImportPreview.review_token,
+          consent: true
+        })
     if (!argv.length) {
       linkImportError = "Invalid review confirmation."
       return
     }
+    const useStdin = !linkImportClient && !linkImportFile
     coreLinkImportProc.op = "apply"
-    coreLinkImportProc.stdinPayload = linkImportFile ? "" : linkImportSource
-    coreLinkImportProc.stdinEnabled = !linkImportFile
+    coreLinkImportProc.stdinPayload = useStdin ? linkImportSource : ""
+    coreLinkImportProc.stdinEnabled = useStdin
     coreLinkImportProc.command = argv
     coreLinkImportProc.running = true
   }
@@ -1221,9 +1252,17 @@ BarWidget {
       if (doneOp === "preview") {
         const decoded = LinkImportDto.decodePreview(coreLinkImportOut.text, code, status)
         if (decoded.error) {
+          const missingClient = root.linkImportClient
           root.linkImportPreview = null
           root.linkImportSource = ""
-          root.linkImportError = "Could not read link (" + decoded.error + ")."
+          if (missingClient && (decoded.error === "PROFILE_NOT_FOUND" || decoded.error === "NOT_FOUND")) {
+            root.linkImportClient = ""
+            root.linkImportClientPath = ""
+            root.status = "Select the " + missingClient + " data folder."
+            Qt.callLater(() => root.openFolderPicker(missingClient))
+            return
+          }
+          root.linkImportError = "Could not import (" + decoded.error + ")."
         } else {
           root.linkImportPreview = decoded.data
           root.linkImportError = ""
@@ -1471,7 +1510,10 @@ BarWidget {
       const action = root.pendingFolderAction
       root.pendingFolderAction = ""
       if (selectedPath && (action === "throne" || action === "v2rayn")) {
-        root.invoke(action, [selectedPath])
+        root.proxyPage = 2
+        root.importMethod = "existing"
+        if (root.restorePanelAfterPicker) { root.restorePanelAfterPicker = false; panel.open = true }
+        root.previewCoreClient(action, selectedPath)
       } else {
         if (code === 1) root.status = "Folder selection canceled."
         else if (status !== 0 || code !== 0) root.status = "Could not open system file manager."
@@ -3006,8 +3048,8 @@ BarWidget {
             ColumnLayout {
               Layout.fillWidth: true
               visible: root.importMethod === "existing"
-              Action { text: strings.t("throne"); onClicked: root.invoke("throne", []) }
-              Action { text: strings.t("v2rayn"); onClicked: root.invoke("v2rayn", []) }
+              Action { text: strings.t("throne"); enabled: !coreLinkImportProc.running; onClicked: root.previewCoreClient("throne", "") }
+              Action { text: strings.t("v2rayn"); enabled: !coreLinkImportProc.running; onClicked: root.previewCoreClient("v2rayn", "") }
               Label { Layout.fillWidth: true; text: "Import saved connections from another installed app."; font.pixelSize: Style.font.caption; opacity: 0.65 }
             }
             ColumnLayout {

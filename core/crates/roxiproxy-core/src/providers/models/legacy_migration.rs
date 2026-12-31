@@ -627,7 +627,7 @@ fn build_ssh_input(
     })
 }
 
-fn build_singbox_input(
+pub(crate) fn build_singbox_input(
     config: &Map<String, Value>,
     label: String,
 ) -> Result<ManualConnectionInput, &'static str> {

@@ -454,6 +454,22 @@ pub enum ProfileAdminCommand {
         #[arg(long)]
         consent: bool,
     },
+    /// Read-only preview of profiles from a local Throne or v2rayN SQLite database.
+    PreviewClient {
+        client: String,
+        #[arg(long)]
+        path: Option<std::path::PathBuf>,
+    },
+    /// Atomically import reviewed profiles from a local Throne or v2rayN SQLite database.
+    ApplyClient {
+        client: String,
+        #[arg(long)]
+        path: Option<std::path::PathBuf>,
+        #[arg(long)]
+        review_token: String,
+        #[arg(long)]
+        consent: bool,
+    },
     /// Replace metadata with exact revision; retain credential only for same endpoint.
     Update {
         id: String,

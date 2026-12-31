@@ -27,12 +27,12 @@ use zeroize::{Zeroize, Zeroizing};
 
 const MAX_IMPORT_ROWS: usize = 250;
 
-struct ParsedLink {
-    index: usize,
-    spec: ProfileSpec,
-    credential: Option<Credential>,
-    fingerprint: [u8; 32],
-    vless_encryption: bool,
+pub(crate) struct ParsedLink {
+    pub(crate) index: usize,
+    pub(crate) spec: ProfileSpec,
+    pub(crate) credential: Option<Credential>,
+    pub(crate) fingerprint: [u8; 32],
+    pub(crate) vless_encryption: bool,
 }
 
 struct ParsedLinkPayload {
@@ -40,7 +40,7 @@ struct ParsedLinkPayload {
     items: Vec<ParsedLink>,
 }
 
-fn protocol_label(protocol: Protocol) -> &'static str {
+pub(crate) fn protocol_label(protocol: Protocol) -> &'static str {
     match protocol {
         Protocol::Vless => "vless",
         Protocol::Vmess => "vmess",
@@ -145,7 +145,7 @@ fn fingerprint_for(
     Ok(out)
 }
 
-fn parse_fp(value: Option<&str>) -> Result<Option<ManualFingerprint>, ProviderError> {
+pub(crate) fn parse_fp(value: Option<&str>) -> Result<Option<ManualFingerprint>, ProviderError> {
     match value.map(str::trim).filter(|s| !s.is_empty()) {
         None => Ok(None),
         Some("chrome") => Ok(Some(ManualFingerprint::Chrome)),
@@ -155,7 +155,7 @@ fn parse_fp(value: Option<&str>) -> Result<Option<ManualFingerprint>, ProviderEr
     }
 }
 
-fn parse_alpn(value: Option<&str>) -> Option<Vec<String>> {
+pub(crate) fn parse_alpn(value: Option<&str>) -> Option<Vec<String>> {
     value
         .map(|raw| {
             raw.split(',')
@@ -166,7 +166,7 @@ fn parse_alpn(value: Option<&str>) -> Option<Vec<String>> {
         .filter(|list| !list.is_empty())
 }
 
-fn parse_transport(
+pub(crate) fn parse_transport(
     network: &str,
     path: Option<&str>,
     host: Option<&str>,
@@ -188,7 +188,10 @@ fn parse_transport(
     }
 }
 
-fn from_manual(index: usize, input: ManualConnectionInput) -> Result<ParsedLink, ProviderError> {
+pub(crate) fn from_manual(
+    index: usize,
+    input: ManualConnectionInput,
+) -> Result<ParsedLink, ProviderError> {
     let conn = ManualConnection::from_input(input)?;
     let fingerprint = fingerprint_for(&conn.spec, conn.credential.as_ref())?;
     Ok(ParsedLink {
@@ -551,7 +554,7 @@ fn link_review_token(
     Ok(hex::encode(digest.finish().as_ref()))
 }
 
-fn repeated_indexes(items: &[ParsedLink]) -> HashSet<usize> {
+pub(crate) fn repeated_indexes(items: &[ParsedLink]) -> HashSet<usize> {
     let mut seen = HashSet::new();
     items
         .iter()

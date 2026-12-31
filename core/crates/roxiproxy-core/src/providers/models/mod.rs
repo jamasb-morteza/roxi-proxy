@@ -125,6 +125,8 @@ pub use route_rules::{
 #[cfg(target_os = "linux")]
 mod legacy_migration;
 #[cfg(target_os = "linux")]
+pub(crate) use legacy_migration::build_singbox_input;
+#[cfg(target_os = "linux")]
 pub use legacy_migration::{
     CoreMigrationSnapshot, LegacyMigrationPlan, PlannedAppCreate, PlannedAppGroupCreate,
     PlannedProfileCreate, PlannedProfileGroupCreate, PlannedRouteRuleCreate,
