@@ -172,6 +172,15 @@ pub enum Command {
         #[arg(last = true)]
         args: Vec<String>,
     },
+    /// Probe the Core route assigned to a saved desktop application (no direct fallback).
+    #[cfg(target_os = "linux")]
+    ProbeApp { app_id: String },
+    /// Submit an explicit choice for an active native launch-recovery overlay request.
+    #[cfg(target_os = "linux")]
+    ResolveRecovery {
+        request_id: String,
+        selection: String,
+    },
     /// Request termination of an owned instance; poll list to confirm exit.
     #[cfg(target_os = "linux")]
     StopInstance {

@@ -183,6 +183,19 @@ pub fn run() -> ExitCode {
             cli.json,
         ),
         #[cfg(target_os = "linux")]
+        Command::ProbeApp { app_id } => run_async(
+            actions::app_probe::probe_application(&paths, &app_id),
+            cli.json,
+        ),
+        #[cfg(target_os = "linux")]
+        Command::ResolveRecovery {
+            request_id,
+            selection,
+        } => emit(
+            actions::recovery::resolve_recovery(&request_id, &selection),
+            cli.json,
+        ),
+        #[cfg(target_os = "linux")]
         Command::Profile { command } => {
             emit(actions::profile_admin::run(&paths, command), cli.json)
         }

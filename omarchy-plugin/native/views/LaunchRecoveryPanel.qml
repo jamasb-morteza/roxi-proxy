@@ -8,7 +8,7 @@ import qs.Commons as Commons
 import qs.Ui
 
 // Native Omarchy overlay used by desktop launchers when a saved proxy fails.
-// The CLI launcher waits for one explicit response through recovery_dialog.py.
+// Submits one explicit choice via pure-Rust `roxiproxy resolve-recovery`.
 Item {
   id: root
 
@@ -24,8 +24,7 @@ Item {
   property string error: ""
   property var request: ({})
 
-  readonly property string proxyctlPath: Quickshell.env("ROXI_PROXYCTL") || decodeURIComponent(
-    Qt.resolvedUrl("../../proxyctl").toString().replace(/^file:\/\//, ""))
+  readonly property string roxiproxyPath: Quickshell.env("ROXI_ROXIPROXY") || ((Quickshell.env("HOME") || "").replace(/\/$/, "") + "/.local/bin/roxiproxy")
   readonly property string appName: String(request.app_name || "Application")
   readonly property string connectionName: String(request.connection_name || "Selected connection")
   readonly property var profiles: Array.isArray(request.profiles) ? request.profiles : []
@@ -37,7 +36,7 @@ Item {
     if (!/^[0-9a-f]{32}$/.test(String(payload.request_id || ""))) return
 
     if (opened && requestId && !resolved)
-      Quickshell.execDetached([proxyctlPath, "resolve-recovery", requestId, "cancel"])
+      Quickshell.execDetached([roxiproxyPath, "resolve-recovery", requestId, "cancel"])
 
     request = payload
     requestId = String(payload.request_id)
@@ -57,7 +56,7 @@ Item {
 
   function close() {
     if (opened && requestId && !resolved && !busy)
-      Quickshell.execDetached([proxyctlPath, "resolve-recovery", requestId, "cancel"])
+      Quickshell.execDetached([roxiproxyPath, "resolve-recovery", requestId, "cancel"])
     opened = false
     requestId = ""
     request = ({})
@@ -82,7 +81,7 @@ Item {
         && !profiles.some(item => item && item.id === selection)) return
     busy = true
     error = ""
-    resolveProcess.command = [proxyctlPath, "resolve-recovery", requestId, selection]
+    resolveProcess.command = [roxiproxyPath, "resolve-recovery", requestId, selection, "--json"]
     resolveProcess.running = true
   }
 

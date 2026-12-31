@@ -886,12 +886,14 @@ BarWidget {
   }
 
   function probeSelectedApplication() {
-    if (!selectedApp || appProbeWorker.running || worker.running || probeWorker.running) return
+    if (!selectedApp || appProbeWorker.running || coreProbeProc.running || probeWorker.running) return
+    const home = Quickshell.env("HOME") ?? ""
+    if (!home.startsWith("/")) return
     checkingAppId = selectedApp.id
     appProbeWorker.appId = selectedApp.id
     appProbeWorker.command = [
-      decodeURIComponent(Qt.resolvedUrl("proxyctl").toString().replace(/^file:\/\//, "")),
-      "probe-app", selectedApp.id
+      home.replace(/\/$/, "") + "/.local/bin/roxiproxy",
+      "probe-app", selectedApp.id, "--json"
     ]
     appProbeWorker.running = true
   }
@@ -913,11 +915,11 @@ BarWidget {
       let sample
       try {
         const response = JSON.parse(appProbeOutput.text)
-        sample = response.sample || {
+        sample = response?.data?.sample || response?.sample || {
           supported: true, success: false, status: "failed",
           checked_at: Date.now() / 1000, latency_ms: null,
-          message: response.error || "Application route check failed.",
-          route_mode: "unknown", route_source: "unknown", transport: "unavailable",
+          message: response?.error?.message || response?.error || "Application route check failed.",
+          route_mode: "unknown", route_source: "core", transport: "unavailable",
           targets: []
         }
       } catch (_) {

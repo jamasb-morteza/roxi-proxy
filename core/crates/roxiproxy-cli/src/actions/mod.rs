@@ -56,6 +56,8 @@ pub mod app_launch;
 #[cfg(target_os = "linux")]
 pub mod app_launcher;
 #[cfg(target_os = "linux")]
+pub mod app_probe;
+#[cfg(target_os = "linux")]
 pub mod application_admin;
 #[cfg(target_os = "linux")]
 pub mod application_preflight;
@@ -65,5 +67,7 @@ pub mod desktop_proxy;
 pub mod migrate;
 #[cfg(target_os = "linux")]
 pub mod profile_endpoint;
+#[cfg(target_os = "linux")]
+pub mod recovery;
 #[cfg(target_os = "linux")]
 pub mod routing_admin;
