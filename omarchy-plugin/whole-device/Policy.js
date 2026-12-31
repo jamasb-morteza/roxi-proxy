@@ -25,6 +25,7 @@ function state(status,busy,operation,error) {
     if (status.known !== true) return "unknown"
     if (status.active && status.interfaceUp) return "active"
     if (error || status.serviceActive || status.interfaceUp || status.serviceState === "failed") return "failed"
+    if (status.serviceState === "standby" || status.serviceState === "ready_pending_tun") return "standby"
     if (!status.installed || status.updateRequired) return "missing"
     return "inactive"
 }

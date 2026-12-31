@@ -75,6 +75,8 @@ pub fn run() -> ExitCode {
         #[cfg(target_os = "linux")]
         Command::Status => run_async(actions::core_status(&paths), cli.json),
         #[cfg(target_os = "linux")]
+        Command::HelperStatus => run_async(actions::helper_status(), cli.json),
+        #[cfg(target_os = "linux")]
         Command::Ping => run_async(actions::ping_core(&paths), cli.json),
         Command::Providers => emit(
             Ok::<_, roxiproxy_core::errors::CoreError>(

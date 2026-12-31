@@ -13,6 +13,10 @@ mod error_response;
 pub use error_response::ErrorResponse;
 
 #[cfg(target_os = "linux")]
+mod helper_status;
+#[cfg(target_os = "linux")]
+pub use helper_status::HelperStatusReport;
+#[cfg(target_os = "linux")]
 mod discovery;
 #[cfg(target_os = "linux")]
 mod status;

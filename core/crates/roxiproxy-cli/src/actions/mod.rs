@@ -62,6 +62,10 @@ pub mod application_admin;
 #[cfg(target_os = "linux")]
 pub mod application_preflight;
 #[cfg(target_os = "linux")]
+mod helper_status;
+#[cfg(target_os = "linux")]
+pub use helper_status::helper_status;
+#[cfg(target_os = "linux")]
 pub mod desktop_proxy;
 #[cfg(target_os = "linux")]
 pub mod migrate;

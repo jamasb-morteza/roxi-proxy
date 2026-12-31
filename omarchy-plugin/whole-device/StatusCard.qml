@@ -27,7 +27,8 @@ Rectangle {
     readonly property color red: dark?"#f4a6a6":"#ad3030"
     readonly property color amber: dark?"#f1cc86":"#86551b"
     readonly property color blue: dark?"#93c5fd":"#235ba1"
-    readonly property color tone: phase==="active"?green:phase==="failed"?red:["connecting","disconnecting","setup"].includes(phase)?blue:phase==="missing"||phase==="unknown"?amber:foreground
+    readonly property bool isStandby:phase==="standby"
+    readonly property color tone: phase==="active"?green:phase==="failed"?red:["connecting","disconnecting","setup"].includes(phase)?blue:["missing","unknown","standby"].includes(phase)?amber:foreground
     Layout.fillWidth:true
     implicitHeight: body.implicitHeight+32
     Component.onCompleted: console.log("RoxiProxy Whole Device circular power v4 loaded")
@@ -74,14 +75,11 @@ Rectangle {
             hoverEnabled:true
             focusPolicy:Qt.StrongFocus
             readonly property bool disconnecting:!!root.status.serviceActive||!!root.status.interfaceUp
-            readonly property color ink:root.busy?root.blue:disconnecting?root.red:root.needsSetup?root.amber:root.green
-            text:root.busy?qsTr("Working…"):disconnecting?qsTr("Disconnect"):root.needsSetup?(root.status.updateRequired?qsTr("Update"):qsTr("Set up")):qsTr("Connect")
-            enabled:!root.busy&&root.status.known===true&&(disconnecting||root.needsSetup||root.status.installed&&root.canConnect)
+            readonly property color ink:root.busy?root.blue:disconnecting?root.red:root.needsSetup||root.isStandby?root.amber:root.green
+            text:root.busy?qsTr("Working…"):disconnecting?qsTr("Disconnect"):root.needsSetup?(root.status.updateRequired?qsTr("Update"):qsTr("Set up")):root.isStandby?(root.status.serviceState==="ready_pending_tun"?qsTr("Not enabled"):qsTr("Standby")):qsTr("Connect")
+            enabled:!root.busy&&root.status.known===true&&!root.isStandby&&(disconnecting||root.needsSetup||root.status.installed&&root.canConnect)
             Accessible.name:text
             Accessible.description:root.needsSetup?qsTr("Install or update device connection support"):text
-            Controls.ToolTip.visible:hovered
-            Controls.ToolTip.delay:350
-            Controls.ToolTip.text:text
             background:Rectangle{
                 radius:width/2
                 color:Qt.rgba(primary.ink.r,primary.ink.g,primary.ink.b,primary.down?0.27:primary.hovered?0.18:0.09)
@@ -127,7 +125,7 @@ Rectangle {
         Text {
             font.family: Commons.Style.font.family
             Layout.fillWidth:true;horizontalAlignment:Text.AlignHCenter;font.bold:true;font.pixelSize:Commons.Style.font.heading;color:root.tone;wrapMode:Text.Wrap
-            text:({"active":root.mode==="desktop"?qsTr("Desktop proxy active"):qsTr("Device routing active"),"inactive":qsTr("Disconnected"),"connecting":qsTr("Connecting…"),"disconnecting":qsTr("Disconnecting…"),"setup":qsTr("Installing support…"),"failed":qsTr("Attention required"),"missing":qsTr("Setup required"),"unknown":qsTr("Status unknown")})[root.phase]
+            text:({"active":root.mode==="desktop"?qsTr("Desktop proxy active"):qsTr("Device routing active"),"inactive":qsTr("Disconnected"),"connecting":qsTr("Connecting…"),"disconnecting":qsTr("Disconnecting…"),"setup":qsTr("Installing support…"),"failed":qsTr("Attention required"),"standby":root.status.serviceState==="ready_pending_tun"?qsTr("Helper ready · TUN pending"):qsTr("Helper active · standby"),"missing":qsTr("Setup required"),"unknown":qsTr("Status unknown")})[root.phase]
         }
         Text {
             font.family: Commons.Style.font.family
@@ -136,6 +134,7 @@ Rectangle {
             text:root.phase==="active"?(root.mode==="desktop"?qsTr("Compatible apps use the proxy. Internet not verified."):qsTr("System routing active. Internet not verified.")):
                  root.phase==="connecting"?(root.mode==="desktop"?qsTr("Applying desktop proxy settings."):qsTr("Requesting administrator approval.")):
                  root.phase==="disconnecting"?qsTr("Waiting for the system service to stop."):
+                 root.phase==="standby"?(root.status.serviceState==="ready_pending_tun"?qsTr("Network helper handoff is active. Whole-device TUN connect is not enabled in the UI yet — use Browser & apps."):qsTr("Network helper is running and waiting for authenticated daemon handoff. Use Browser & apps for active proxy.")):
                  root.phase==="missing"?(root.mode==="desktop"?qsTr("Desktop proxy settings unavailable."):root.status.updateRequired?qsTr("Update TUN support to fix IPv6 compatibility."):qsTr("Install system connection support once.")):
                  root.phase==="unknown"?qsTr("Refresh to check system support and service status."):
                  root.phase==="failed"?qsTr("Review the error or refresh system status."):
@@ -144,7 +143,7 @@ Rectangle {
         Text {
             font.family: Commons.Style.font.family
             font.pixelSize: Commons.Style.font.body
-            Layout.fillWidth:true;visible:!!root.connectHint&&!root.status.serviceActive&&!root.status.interfaceUp&&root.status.installed
+            Layout.fillWidth:true;visible:!!root.connectHint&&!root.status.serviceActive&&!root.status.interfaceUp&&root.status.installed&&!root.isStandby
             text:root.connectHint;color:root.amber;wrapMode:Text.Wrap;textFormat:Text.PlainText
         }
         Text {
@@ -170,8 +169,8 @@ Rectangle {
                 }
                 RowLayout {
                     Layout.fillWidth:true
-                    Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; Layout.fillWidth:true;text:root.mode==="desktop"?qsTr("Proxy settings"):qsTr("Device route");color:root.foreground;opacity:0.68}
-                    Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; text:root.status.known!==true?qsTr("Unknown"):root.status.interfaceUp?qsTr("Active"):qsTr("Inactive");color:root.status.interfaceUp?root.green:root.foreground;font.bold:!!root.status.interfaceUp}
+                    Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; Layout.fillWidth:true;text:root.mode==="desktop"?qsTr("Proxy settings"):qsTr("Helper service");color:root.foreground;opacity:0.68}
+                    Text {font.family: Commons.Style.font.family; font.pixelSize: Commons.Style.font.body; text:root.status.known!==true?qsTr("Unknown"):root.mode==="desktop"?(root.status.interfaceUp?qsTr("Active"):qsTr("Inactive")):(root.isStandby?(root.status.serviceState==="ready_pending_tun"?qsTr("Ready"):qsTr("Standby")):root.status.interfaceUp?qsTr("Active"):root.status.installed?qsTr("Inactive"):qsTr("Unavailable"));color:root.status.interfaceUp||root.status.serviceState==="ready_pending_tun"?root.green:root.isStandby?root.amber:root.foreground;font.bold:!!root.status.interfaceUp||root.isStandby}
                 }
             }
         }

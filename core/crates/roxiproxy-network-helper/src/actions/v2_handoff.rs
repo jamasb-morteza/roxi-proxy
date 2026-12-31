@@ -49,26 +49,72 @@ pub fn register_daemon_incarnation(
     registration: &DaemonIncarnationRegistration,
     fixture: bool,
 ) -> Result<RegisteredDaemonIncarnation, NetworkHelperRefusalCode> {
+    register_daemon_incarnation_detailed(
+        peer_uid,
+        peer_pid,
+        allowed_uid,
+        daemon_runtime_dir,
+        expected_daemon_binary,
+        registration,
+        fixture,
+    )
+    .map_err(|(code, _)| code)
+}
+
+pub fn register_daemon_incarnation_detailed(
+    peer_uid: u32,
+    peer_pid: u32,
+    allowed_uid: u32,
+    daemon_runtime_dir: &Path,
+    expected_daemon_binary: &Path,
+    registration: &DaemonIncarnationRegistration,
+    fixture: bool,
+) -> Result<RegisteredDaemonIncarnation, (NetworkHelperRefusalCode, &'static str)> {
     if registration.schema_version != DAEMON_HANDOFF_SCHEMA_VERSION {
-        return Err(NetworkHelperRefusalCode::VersionMismatch);
+        return Err((
+            NetworkHelperRefusalCode::VersionMismatch,
+            "handoff schema version mismatch",
+        ));
     }
     if peer_uid != allowed_uid || peer_pid == 0 || allowed_uid == 0 || allowed_uid == u32::MAX {
-        return Err(NetworkHelperRefusalCode::IncarnationRejected);
+        return Err((
+            NetworkHelperRefusalCode::IncarnationRejected,
+            "peer uid or pid does not match allowed desktop user",
+        ));
     }
     if !daemon_runtime_dir.is_absolute() || !expected_daemon_binary.is_absolute() {
-        return Err(NetworkHelperRefusalCode::InvalidRequest);
+        return Err((
+            NetworkHelperRefusalCode::InvalidRequest,
+            "daemon runtime dir or binary path is not absolute",
+        ));
     }
-    let secret = decode_secret_hex(&registration.secret_hex)?;
+    let secret = decode_secret_hex(&registration.secret_hex)
+        .map_err(|code| (code, "ephemeral handoff secret is invalid"))?;
     let expected_owner = if fixture { 0 } else { allowed_uid };
-    let metadata = read_verified_incarnation_metadata(daemon_runtime_dir, expected_owner)
-        .map_err(|_| NetworkHelperRefusalCode::IncarnationRejected)?;
+    let metadata =
+        read_verified_incarnation_metadata(daemon_runtime_dir, expected_owner).map_err(|_| {
+            (
+                NetworkHelperRefusalCode::IncarnationRejected,
+                "incarnation metadata missing, unreadable, or invalid",
+            )
+        })?;
     if metadata.uid != allowed_uid || metadata.pid != peer_pid {
-        return Err(NetworkHelperRefusalCode::IncarnationRejected);
+        return Err((
+            NetworkHelperRefusalCode::IncarnationRejected,
+            "incarnation metadata uid or pid mismatch",
+        ));
     }
-    let canonical_bin = fs::canonicalize(expected_daemon_binary)
-        .map_err(|_| NetworkHelperRefusalCode::ExecutableRejected)?;
+    let canonical_bin = fs::canonicalize(expected_daemon_binary).map_err(|_| {
+        (
+            NetworkHelperRefusalCode::ExecutableRejected,
+            "expected daemon binary cannot be canonicalized",
+        )
+    })?;
     if canonical_bin != metadata.executable_path {
-        return Err(NetworkHelperRefusalCode::ExecutableRejected);
+        return Err((
+            NetworkHelperRefusalCode::ExecutableRejected,
+            "expected daemon binary path differs from incarnation metadata",
+        ));
     }
     let incarnation_id_hex = hex::encode(metadata.incarnation_id);
     let verifier = DaemonIncarnationVerifier::new(
@@ -79,7 +125,12 @@ pub fn register_daemon_incarnation(
         allowed_uid,
         fixture,
     )
-    .map_err(|_| NetworkHelperRefusalCode::IncarnationRejected)?;
+    .map_err(|_| {
+        (
+            NetworkHelperRefusalCode::IncarnationRejected,
+            "daemon incarnation verifier rejected live process or lock",
+        )
+    })?;
     Ok(RegisteredDaemonIncarnation {
         incarnation_id_hex,
         verifier: Arc::new(verifier),

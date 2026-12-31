@@ -4,7 +4,7 @@
 //! The default capability-free status mode (`privileged_service.rs` / `--service`)
 //! remains completely unchanged and fail-closed.
 use crate::{
-    actions::register_daemon_incarnation,
+    actions::register_daemon_incarnation_detailed,
     adapters::{
         AnchoredV2Controller, HostV2RoutePlanResolver, MutationDisabledV2Controller, ServiceSocket,
     },
@@ -57,7 +57,7 @@ pub async fn handle_handoff_connection(
     let registration: DaemonIncarnationRegistration = read_frame(&mut stream, limit)
         .await
         .map_err(HelperError::from)?;
-    let registered = match register_daemon_incarnation(
+    let registered = match register_daemon_incarnation_detailed(
         owner.uid,
         owner.pid,
         config.allowed_uid,
@@ -67,10 +67,14 @@ pub async fn handle_handoff_connection(
         config.fixture,
     ) {
         Ok(reg) => reg,
-        Err(code) => {
+        Err((code, detail)) => {
+            eprintln!(
+                "roxiproxy-network-helper: v2 handoff refused pid={} code={code:?} detail={detail}",
+                owner.pid
+            );
             write_frame(
                 &mut stream,
-                &DaemonIncarnationRegistrationReply::refused(code, "daemon registration rejected"),
+                &DaemonIncarnationRegistrationReply::refused(code, detail),
                 limit,
             )
             .await?;
@@ -84,8 +88,9 @@ pub async fn handle_handoff_connection(
             registered.verifier,
             resolver,
         )
+        .map_err(|_| "fixture anchored v2 controller refused startup state")
     } else {
-        AnchoredV2Controller::new_host(
+        AnchoredV2Controller::new_host_detailed(
             config.state_dir,
             config.allowed_uid,
             registered.verifier,
@@ -94,12 +99,16 @@ pub async fn handle_handoff_connection(
     };
     let controller = match controller {
         Ok(ctrl) => Arc::new(ctrl),
-        Err(_) => {
+        Err(detail) => {
+            eprintln!(
+                "roxiproxy-network-helper: v2 controller startup refused pid={} detail={detail}",
+                owner.pid
+            );
             write_frame(
                 &mut stream,
                 &DaemonIncarnationRegistrationReply::refused(
                     NetworkHelperRefusalCode::AnchorInvalid,
-                    "anchored v2 controller refused startup state",
+                    detail,
                 ),
                 limit,
             )
@@ -121,6 +130,10 @@ pub async fn handle_handoff_connection(
         .await?;
         return Ok(());
     }
+    eprintln!(
+        "roxiproxy-network-helper: v2 handoff accepted pid={}",
+        owner.pid
+    );
     write_frame(
         &mut stream,
         &DaemonIncarnationRegistrationReply::Registered {

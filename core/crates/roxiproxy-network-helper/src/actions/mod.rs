@@ -14,7 +14,9 @@ pub use dispatch::dispatch;
 mod dispatch_v2;
 pub use dispatch_v2::dispatch_v2;
 mod v2_handoff;
-pub use v2_handoff::{RegisteredDaemonIncarnation, register_daemon_incarnation};
+pub use v2_handoff::{
+    RegisteredDaemonIncarnation, register_daemon_incarnation, register_daemon_incarnation_detailed,
+};
 mod ownership_journal;
 pub use ownership_journal::{JournalError, OwnershipJournal};
 mod route_lifecycle;

@@ -105,10 +105,21 @@ impl AnchoredV2Controller {
         verifier: Arc<DaemonIncarnationVerifier>,
         resolver: Arc<dyn V2RoutePlanResolver>,
     ) -> Result<Self, BackendError> {
-        require_host_controller()?;
-        trusted_directory(state_dir)?;
-        trusted_directory(Path::new("/sys/fs/cgroup/roxiproxy.slice"))?;
-        Self::open_inner(state_dir, allowed_uid, false, verifier, resolver)
+        Self::new_host_detailed(state_dir, allowed_uid, verifier, resolver)
+            .map_err(|_| BackendError)
+    }
+
+    pub(crate) fn new_host_detailed(
+        state_dir: &Path,
+        allowed_uid: u32,
+        verifier: Arc<DaemonIncarnationVerifier>,
+        resolver: Arc<dyn V2RoutePlanResolver>,
+    ) -> Result<Self, &'static str> {
+        require_host_controller().map_err(|_| "host controller namespace check failed")?;
+        trusted_directory(state_dir).map_err(|_| "helper state directory failed trust check")?;
+        trusted_directory(Path::new("/sys/fs/cgroup/roxiproxy.slice"))
+            .map_err(|_| "roxiproxy.slice failed trust check")?;
+        Self::open_inner_detailed(state_dir, allowed_uid, false, verifier, resolver)
     }
 
     /// Isolated QA fixture constructor for private mapped user/mount/net namespaces.
@@ -123,44 +134,57 @@ impl AnchoredV2Controller {
         if allowed_uid != mapped_parent_uid()? {
             return Err(BackendError);
         }
-        Self::open_inner(state_dir, allowed_uid, true, verifier, resolver)
+        Self::open_inner_detailed(state_dir, allowed_uid, true, verifier, resolver)
+            .map_err(|_| BackendError)
     }
 
-    fn open_inner(
+    fn open_inner_detailed(
         state_dir: &Path,
         allowed_uid: u32,
         fixture: bool,
         verifier: Arc<DaemonIncarnationVerifier>,
         resolver: Arc<dyn V2RoutePlanResolver>,
-    ) -> Result<Self, BackendError> {
+    ) -> Result<Self, &'static str> {
         if allowed_uid == 0 || allowed_uid == u32::MAX || !state_dir.is_absolute() {
-            return Err(BackendError);
+            return Err("invalid allowed_uid or state directory path");
         }
-        let canonical = fs::canonicalize(state_dir).map_err(|_| BackendError)?;
+        let canonical =
+            fs::canonicalize(state_dir).map_err(|_| "state directory canonicalize failed")?;
         if canonical != state_dir {
-            return Err(BackendError);
+            return Err("state directory path is not canonical");
         }
-        verifier.verify_live_incarnation()?;
+        verifier
+            .verify_live_incarnation()
+            .map_err(|_| "live daemon incarnation verification failed")?;
         if verifier.expected_metadata().uid != allowed_uid {
-            return Err(BackendError);
+            return Err("daemon incarnation uid mismatch");
         }
 
         // Seed monotonic generation high-water marks from durable stores and
         // fail closed if any unresolved same-boot state remains.
         let mut high_water: HashMap<u64, u64> = HashMap::new();
         {
-            let ledger = ProvisionLedger::open(&canonical)?;
-            ledger.retire_prior_boots()?;
-            ledger.require_clear()?;
-            for rec in ledger.records()? {
+            let ledger =
+                ProvisionLedger::open(&canonical).map_err(|_| "provision ledger open failed")?;
+            ledger
+                .retire_prior_boots()
+                .map_err(|_| "provision ledger prior-boot retirement failed")?;
+            ledger
+                .require_clear()
+                .map_err(|_| "provision ledger has unresolved same-boot state")?;
+            for rec in ledger
+                .records()
+                .map_err(|_| "provision ledger read failed")?
+            {
                 high_water
                     .entry(rec.key.slot)
                     .and_modify(|h| *h = (*h).max(rec.key.generation))
                     .or_insert(rec.key.generation);
             }
-            let journal = OwnershipJournal::open(&canonical).map_err(|_| BackendError)?;
+            let journal =
+                OwnershipJournal::open(&canonical).map_err(|_| "ownership journal open failed")?;
             if !journal.is_empty() {
-                return Err(BackendError);
+                return Err("ownership journal is not empty");
             }
             for (&slot, &generation) in journal.generations() {
                 high_water

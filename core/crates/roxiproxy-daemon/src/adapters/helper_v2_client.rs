@@ -155,7 +155,12 @@ impl NetworkHelperV2Client {
             DaemonIncarnationRegistrationReply::Registered { .. } => {
                 Err(IpcError::UnauthorizedPeer)
             }
-            DaemonIncarnationRegistrationReply::Refused { .. } => Err(IpcError::UnauthorizedPeer),
+            DaemonIncarnationRegistrationReply::Refused { code, detail } => {
+                Err(IpcError::RegistrationRefused {
+                    code: format!("{code:?}"),
+                    detail,
+                })
+            }
         }
     }
 

@@ -13,6 +13,8 @@ pub enum IpcError {
     Timeout,
     #[error("IPC peer is not the current effective user")]
     UnauthorizedPeer,
+    #[error("daemon registration refused ({code}): {detail}")]
+    RegistrationRefused { code: String, detail: String },
     #[error("invalid or unexpected IPC response")]
     UnexpectedResponse,
     #[error("remote IPC error: {0:?}")]

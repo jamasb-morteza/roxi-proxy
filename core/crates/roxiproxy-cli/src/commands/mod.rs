@@ -27,6 +27,9 @@ pub enum Command {
     /// Report daemon status, using actual IPC when available.
     #[cfg(target_os = "linux")]
     Status,
+    /// Report live read-only status of the privileged network helper socket.
+    #[cfg(target_os = "linux")]
+    HelperStatus,
     /// Require a compatible daemon handshake and ping.
     #[cfg(target_os = "linux")]
     Ping,
