@@ -422,3 +422,125 @@ async fn actual_ssh_key_agent_host_pin_and_lifecycle() {
         "Actual host pin rejection, wrong client key, restart, stop isolation and cleanup: PASS"
     );
 }
+
+#[test]
+fn ssh_password_launch_uses_askpass_keeps_host_pin_and_wipes_secret_on_verified() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+
+    let mut raw_key = Vec::with_capacity(51);
+    raw_key.extend_from_slice(b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20");
+    raw_key.extend_from_slice(&[0x55; 32]);
+    let host_key = format!("ssh-ed25519 {}", STANDARD.encode(raw_key));
+    let secret = "s3cr3t'ssh$pass!";
+
+    // Reject empty and control-character passwords.
+    for bad in ["", "line1\nline2", "has\0nul"] {
+        assert!(
+            SshLaunch::new(
+                &profile(22),
+                &credential(
+                    "ops",
+                    &host_key,
+                    serde_json::json!({ "kind": "password", "password": bad })
+                ),
+                0
+            )
+            .is_err()
+        );
+    }
+
+    let launch = SshLaunch::new(
+        &profile(2222),
+        &credential(
+            "ops",
+            &host_key,
+            serde_json::json!({ "kind": "password", "password": secret }),
+        ),
+        1,
+    )
+    .unwrap();
+    let endpoint: SocketAddr = "127.0.0.1:41234".parse().unwrap();
+    let args = launch.args(endpoint, &root).unwrap();
+    let arg_strings: Vec<_> = args
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert!(arg_strings.iter().all(|a| !a.contains(secret)));
+    for required in [
+        "-oStrictHostKeyChecking=yes",
+        "-oHostKeyAlias=roxiproxy-pinned",
+        "-oHostKeyAlgorithms=ssh-ed25519",
+        "-oBatchMode=no",
+        "-oPubkeyAuthentication=no",
+        "-oPasswordAuthentication=yes",
+        "-oKbdInteractiveAuthentication=yes",
+        "-oPreferredAuthentications=password,keyboard-interactive",
+        "-oNumberOfPasswordPrompts=1",
+    ] {
+        assert!(
+            arg_strings.iter().any(|a| a == required),
+            "missing ssh arg {required}: {arg_strings:?}"
+        );
+    }
+
+    let daemon_bin = Path::new(env!("CARGO_BIN_EXE_roxiproxy-daemon"));
+    let extra_env = launch.child_env(daemon_bin, &root).unwrap();
+    assert_eq!(extra_env.len(), 3);
+    assert!(
+        extra_env
+            .iter()
+            .all(|(_, v)| !v.to_string_lossy().contains(secret))
+    );
+    let askpass_path = root.join("askpass");
+    let secret_path = root.join("askpass.secret");
+    assert_eq!(
+        fs::metadata(&askpass_path).unwrap().permissions().mode() & 0o7777,
+        0o700
+    );
+    assert_eq!(
+        fs::metadata(&secret_path).unwrap().permissions().mode() & 0o7777,
+        0o600
+    );
+    assert!(
+        !fs::read_to_string(&askpass_path).unwrap().contains(secret),
+        "askpass script must never embed plaintext password"
+    );
+
+    // Execute the real askpass script -> real `roxiproxy-daemon --ssh-askpass`.
+    let out = Command::new(&askpass_path).env_clear().output().unwrap();
+    assert!(out.status.success());
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        format!("{secret}\n")
+    );
+
+    // Unsafe permissions and symlinks must be rejected by --ssh-askpass.
+    fs::set_permissions(&secret_path, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(
+        !Command::new(&askpass_path)
+            .env_clear()
+            .status()
+            .unwrap()
+            .success()
+    );
+    fs::set_permissions(&secret_path, fs::Permissions::from_mode(0o600)).unwrap();
+
+    let symlink_path = root.join("link.secret");
+    std::os::unix::fs::symlink(&secret_path, &symlink_path).unwrap();
+    assert!(
+        !Command::new(daemon_bin)
+            .args(["--ssh-askpass", symlink_path.to_str().unwrap()])
+            .env_clear()
+            .status()
+            .unwrap()
+            .success()
+    );
+
+    // endpoint_verified wipes both askpass files.
+    launch.endpoint_verified(&root).unwrap();
+    assert!(!secret_path.exists());
+    assert!(!askpass_path.exists());
+}

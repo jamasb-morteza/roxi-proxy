@@ -14,8 +14,9 @@ is the provenance marker "system", not a verified OpenSSH version.
 The existing encrypted profile vault stores a strict JSON object:
 - username: explicit bounded SSH login name
 - host_key: exact trusted "ssh-ed25519 BASE64" public key with no comments/options
-- authentication: either {"kind":"private_key","path":"/absolute/private/key"}
-  or {"kind":"agent","socket":"/absolute/agent/socket","identity":"ssh-ed25519 BASE64"}
+- authentication: `{"kind":"private_key","path":"/absolute/private/key"}`,
+  `{"kind":"agent","socket":"/absolute/agent/socket","identity":"ssh-ed25519 BASE64"}`,
+  or `{"kind":"password","password":"..."}` (bounded non-empty UTF-8 up to 255 bytes, no control chars; encrypted in the vault, delivered via internal `roxiproxy-daemon --ssh-askpass` reading a `0600` single-link regular file inside the `0700` per-instance directory, never in `argv`/env/script, and wiped immediately on `endpoint_verified`). Host-key pinning (`StrictHostKeyChecking=yes`, `HostKeyAlgorithms=ssh-ed25519`) remains mandatory in all modes.
 
 Pins must be obtained and verified out of band; there is no TOFU, automatic
 acceptance, keyscan-based trust, or fallback to another host key. Ed25519
@@ -37,7 +38,10 @@ in an isolated 0700 runtime directory, files mode 0600. OpenSSH starts with
 -F /dev/null, -N, -T, BatchMode, strict HostKeyChecking, explicit
 UserKnownHostsFile, disabled global known_hosts, DNS trust and host-key updates,
 explicit Ed25519 algorithm, no ProxyJump/ProxyCommand, no control multiplexing,
-no forwarded agent/X11, no passwords or keyboard-interactive fallback. Local
+no forwarded agent/X11; for `private_key`/`agent` modes, passwords and
+keyboard-interactive fallback are disabled (`BatchMode=yes`), while `password`
+mode explicitly enables `password,keyboard-interactive` via `SSH_ASKPASS`
+with `NumberOfPasswordPrompts=1` and `PubkeyAuthentication=no`. Local
 forwarding is restricted to the configured dynamic loopback address.
 ServerAliveInterval=5, ServerAliveCountMax=2; connect timeout 5s, startup
 budget 8s. Default restart remains caller-controlled up to 3 with supervisor

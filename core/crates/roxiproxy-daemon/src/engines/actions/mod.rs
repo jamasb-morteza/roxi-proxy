@@ -1,4 +1,4 @@
-pub use super::adapters::engine_child_entry;
+pub use super::adapters::{engine_child_entry, ssh_askpass_entry};
 mod supervise_instances;
 pub use supervise_instances::Supervisor;
 mod start_saved_ssh;

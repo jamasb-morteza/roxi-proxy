@@ -449,7 +449,8 @@ ColumnLayout {
             enabled: !root.bridge.busy
             options: [
                 { value: "private_key", label: strings.t("manualConnection.sshPrivateKey") },
-                { value: "agent", label: strings.t("manualConnection.sshAgent") }
+                { value: "agent", label: strings.t("manualConnection.sshAgent") },
+                { value: "password", label: strings.t("manualConnection.sshPassword") }
             ]
             onChanged: function(selected) {
                 if (root.sshAuthMode !== selected) {
@@ -494,6 +495,18 @@ ColumnLayout {
             text: root.sshAgentIdentityText
             onTextChanged: {
                 if (root.sshAgentIdentityText !== text) root.sshAgentIdentityText = text
+                root.invalidateForm()
+            }
+        }
+        SecretField {
+            Layout.fillWidth: true
+            visible: root.isSsh && root.sshAuthMode === "password"
+            placeholderText: strings.t("manualConnection.passwordPlaceholder")
+            readOnly: root.bridge.busy
+            maximumLength: 255
+            text: root.passwordText
+            onTextChanged: {
+                if (root.passwordText !== text) root.passwordText = text
                 root.invalidateForm()
             }
         }

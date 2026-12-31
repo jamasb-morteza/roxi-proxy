@@ -182,6 +182,13 @@ fn build_openssh(
             validate_ed25519_public_key(identity, "ssh_agent_identity")?;
             json!({ "kind": "agent", "socket": socket, "identity": identity })
         }
+        ManualSshAuthInput::Password { password } => {
+            if password.is_empty() || password.len() > 255 || password.chars().any(char::is_control)
+            {
+                return Err(ProviderError::InvalidField("ssh_password"));
+            }
+            json!({ "kind": "password", "password": password })
+        }
     };
 
     let credential = encode_secret_json(json!({

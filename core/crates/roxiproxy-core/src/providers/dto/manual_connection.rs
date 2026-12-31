@@ -131,6 +131,7 @@ impl Drop for ManualSecurityInput {
 pub enum ManualSshAuthInput {
     PrivateKey { path: String },
     Agent { socket: String, identity: String },
+    Password { password: String },
 }
 
 impl Drop for ManualSshAuthInput {
@@ -141,6 +142,7 @@ impl Drop for ManualSshAuthInput {
                 socket.zeroize();
                 identity.zeroize();
             }
+            Self::Password { password } => password.zeroize(),
         }
     }
 }

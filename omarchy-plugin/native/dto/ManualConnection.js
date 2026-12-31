@@ -126,6 +126,10 @@ function buildPayload(form) {
             const identity = String(form.sshAgentIdentity ?? "").trim()
             if (!socket || !identity) return { payload: "", error: "INVALID_SSH" }
             authentication = { kind: "agent", socket: socket, identity: identity }
+        } else if (sshMode === "password") {
+            const password = String(form.password ?? "")
+            if (!password) return { payload: "", error: "INVALID_CREDENTIALS" }
+            authentication = { kind: "password", password: password }
         } else {
             const keyPath = String(form.sshPrivateKeyPath ?? "").trim()
             if (!keyPath) return { payload: "", error: "INVALID_SSH" }

@@ -92,6 +92,7 @@
   "manualConnection.sshAuthMode": "SSH authentication",
   "manualConnection.sshPrivateKey": "Private key file",
   "manualConnection.sshAgent": "SSH agent",
+  "manualConnection.sshPassword": "Username and password",
   "manualConnection.sshPrivateKeyPathPlaceholder": "Absolute private key path (e.g. /home/user/.ssh/id_ed25519)",
   "manualConnection.sshAgentSocketPlaceholder": "Absolute SSH agent socket path",
   "manualConnection.sshAgentIdentityPlaceholder": "Agent public key (ssh-ed25519 …)",

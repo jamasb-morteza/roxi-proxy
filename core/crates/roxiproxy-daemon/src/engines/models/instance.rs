@@ -51,6 +51,15 @@ pub trait LaunchSpec: Send + Sync {
         endpoint: SocketAddr,
         private_dir: &Path,
     ) -> Result<Vec<OsString>, SupervisorError>;
+    /// Optional per-attempt environment overrides prepared inside `private_dir`.
+    /// Must never carry plaintext passwords directly in environment variables.
+    fn child_env(
+        &self,
+        _wrapper: &Path,
+        _private_dir: &Path,
+    ) -> Result<Vec<(OsString, OsString)>, SupervisorError> {
+        Ok(Vec::new())
+    }
     fn endpoint_verified(&self, _private_dir: &Path) -> Result<(), SupervisorError> {
         Ok(())
     }

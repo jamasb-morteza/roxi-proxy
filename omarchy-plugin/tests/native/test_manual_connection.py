@@ -38,10 +38,11 @@ with tempfile.TemporaryDirectory(prefix="roxiproxy-manual-connection-ui-") as di
     cli.parent.mkdir(parents=True)
     cli.symlink_to(BUILD / "roxiproxy")
     mlkem_key = base64.urlsafe_b64encode(bytes([0x42]) * 1184).decode().rstrip("=")
+    ssh_host_key = "ssh-ed25519 " + base64.b64encode(b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + bytes([0x33]) * 32).decode()
 
     result = subprocess.run(
         ["quickshell", "--no-color", "-p", str(shell)],
-        env=env | {"ROXI_TEST_MLKEM": mlkem_key},
+        env=env | {"ROXI_TEST_MLKEM": mlkem_key, "ROXI_TEST_SSH_HOST_KEY": ssh_host_key},
         capture_output=True,
         text=True,
         timeout=35,
@@ -57,11 +58,12 @@ with tempfile.TemporaryDirectory(prefix="roxiproxy-manual-connection-ui-") as di
     assert db.is_file(), "manual creation did not initialize the isolated profile store"
     with sqlite3.connect(db) as connection:
         rows = connection.execute("SELECT spec, credential FROM profiles").fetchall()
-    assert len(rows) == 2 and all(row[1] is not None for row in rows), rows
+    assert len(rows) == 3 and all(row[1] is not None for row in rows), rows
 
     raw_db = db.read_bytes()
     for secret in (
         b"super-secret-socks-password",
+        b"super-secret-ssh-password",
         b"f7af8e27-47c3-4f89-847b-9ecfaeb2a462",
         mlkem_key.encode(),
     ):

@@ -520,6 +520,7 @@ fn spawn_attempt(
     }
     let (reservation, endpoint) = reserve_endpoint()?;
     let args = spec.args(endpoint, directory.path())?;
+    let extra_env = spec.child_env(wrapper, directory.path())?;
     // The engine cannot inherit this listener. Release only immediately before
     // spawning; the ownership gate rejects a port stolen during this window.
     drop(reservation);
@@ -527,7 +528,7 @@ fn spawn_attempt(
         .map(EngineLease::runtime_fence)
         .transpose()
         .map_err(|_| SupervisorError::Lease)?;
-    let child = match spawn_child(wrapper, binary, args, directory.path()) {
+    let child = match spawn_child(wrapper, binary, args, extra_env, directory.path()) {
         Ok(child) => child,
         Err(error) => {
             if let Some(fence) = fence {

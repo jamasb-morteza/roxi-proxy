@@ -1,8 +1,14 @@
 #[cfg(target_os = "linux")]
 fn main() -> std::process::ExitCode {
     let mut args = std::env::args_os().skip(1);
-    if args.next().is_some_and(|arg| arg == "--engine-child") {
-        return roxiproxy_daemon::engines::actions::engine_child_entry(args);
+    match args.next() {
+        Some(arg) if arg == "--engine-child" => {
+            return roxiproxy_daemon::engines::actions::engine_child_entry(args);
+        }
+        Some(arg) if arg == "--ssh-askpass" => {
+            return roxiproxy_daemon::engines::actions::ssh_askpass_entry(args);
+        }
+        _ => {}
     }
     match tokio::runtime::Builder::new_current_thread()
         .enable_all()

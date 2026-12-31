@@ -3,6 +3,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use roxiproxy_core::providers::models::Credential;
 use serde::Deserialize;
 use std::path::PathBuf;
+use zeroize::Zeroize;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -16,6 +17,14 @@ pub(super) struct SshCredential {
 pub(super) enum Authentication {
     PrivateKey { path: PathBuf },
     Agent { socket: PathBuf, identity: String },
+    Password { password: String },
+}
+impl Drop for Authentication {
+    fn drop(&mut self) {
+        if let Self::Password { password } = self {
+            password.zeroize();
+        }
+    }
 }
 pub(super) fn public_key(key: &str) -> Result<(), SupervisorError> {
     let encoded = key
@@ -59,6 +68,15 @@ impl SshCredential {
             Authentication::Agent { socket, identity } => {
                 public_key(identity)?;
                 super::trusted_files::agent_socket(socket)
+            }
+            Authentication::Password { password } => {
+                if password.is_empty()
+                    || password.len() > 255
+                    || password.chars().any(char::is_control)
+                {
+                    return Err(SupervisorError::Invalid);
+                }
+                Ok(())
             }
         }
     }

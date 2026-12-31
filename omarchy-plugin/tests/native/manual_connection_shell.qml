@@ -8,6 +8,8 @@ ShellRoot {
     id: root
     property int step: 0
     property string mlkemKey: Quickshell.env("ROXI_TEST_MLKEM") ?? ""
+    property string sshHostKey: Quickshell.env("ROXI_TEST_SSH_HOST_KEY") ?? ""
+    property string sshPassword: "super-secret-ssh-password"
     property string vlessUuid: "f7af8e27-47c3-4f89-847b-9ecfaeb2a462"
     property string socksPassword: "super-secret-socks-password"
     function fail(message) { console.error("ROXI_FAIL " + message); Qt.quit() }
@@ -62,9 +64,34 @@ ShellRoot {
                         panel.confirmed = true
                         if (!panel.createConnection()) root.fail("xray create action")
                     })
-                } else {
+                } else if (root.step === 3) {
                     require(operation === "create" && receipt && receipt.profile.spec.engine === "xray" && receipt.runtime_ready === false, "xray receipt")
                     require(panel.uuidText === "" && panel.vlessEncryptionText === "", "xray secrets cleared after save")
+                    root.step = 4
+                    Qt.callLater(() => {
+                        panel.selectProtocol("ssh")
+                        panel.labelText = "SSH Password Manual"
+                        panel.hostText = "ssh.example"
+                        panel.portText = "22"
+                        panel.sshUsernameText = "ops_user"
+                        panel.sshHostKeyText = root.sshHostKey
+                        panel.sshAuthMode = "password"
+                        panel.passwordText = root.sshPassword
+                        if (!panel.previewConnection()) root.fail("ssh password preview action")
+                    })
+                } else if (root.step === 4) {
+                    require(operation === "preview" && preview && preview.spec.engine === "openssh" && preview.spec.protocol === "ssh", "ssh password preview spec")
+                    require(preview.has_credential === true && preview.existing_profiles === 2, "ssh password preview flag/count")
+                    const rawPreview = JSON.stringify(preview)
+                    require(!rawPreview.includes(root.sshPassword) && !rawPreview.includes(root.sshHostKey), "ssh password preview leaked secret")
+                    root.step = 5
+                    Qt.callLater(() => {
+                        panel.confirmed = true
+                        if (!panel.createConnection()) root.fail("ssh password create action")
+                    })
+                } else {
+                    require(operation === "create" && receipt && receipt.profile.spec.engine === "openssh" && receipt.runtime_ready === false, "ssh password receipt")
+                    require(panel.passwordText === "" && panel.sshHostKeyText === "", "ssh secrets cleared after save")
                     panel.passwordText = "ephemeral-secret"
                     allowed = false
                     require(!canCreate && !preview && panel.passwordText === "", "permission withdrawal cleared secrets")

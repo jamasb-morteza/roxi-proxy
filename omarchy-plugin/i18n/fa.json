@@ -60,6 +60,7 @@
   "manualConnection.sshAuthMode": "روش احراز هویت SSH",
   "manualConnection.sshPrivateKey": "فایل کلید خصوصی",
   "manualConnection.sshAgent": "عامل SSH (Agent)",
+  "manualConnection.sshPassword": "نام کاربری و گذرواژه",
   "manualConnection.sshPrivateKeyPathPlaceholder": "مسیر مطلق کلید خصوصی (مثلاً /home/user/.ssh/id_ed25519)",
   "manualConnection.sshAgentSocketPlaceholder": "مسیر مطلق سوکت SSH agent",
   "manualConnection.sshAgentIdentityPlaceholder": "کلید عمومی در Agent (ssh-ed25519 …)",

@@ -122,6 +122,31 @@ fn manual_connection_supports_all_baseline_providers_and_encrypts_credentials() 
             Some("/run/user/1000/ssh-agent.socket"),
         ),
         (
+            "openssh-password",
+            json!({
+                "schema_version": 1,
+                "label": "Bastion SSH Password",
+                "engine": "openssh",
+                "protocol": "ssh",
+                "host": "bastion3.example.test",
+                "port": 22,
+                "transport": { "kind": "tcp" },
+                "security": { "kind": "none" },
+                "auth": {
+                    "kind": "ssh",
+                    "username": "ops_pass",
+                    "host_key": host_key,
+                    "authentication": {
+                        "kind": "password",
+                        "password": "secret-ssh-password!"
+                    }
+                }
+            }),
+            true,
+            false,
+            Some("secret-ssh-password!"),
+        ),
+        (
             "singbox-vless-reality",
             json!({
                 "schema_version": 1,
@@ -287,6 +312,7 @@ fn manual_connection_supports_all_baseline_providers_and_encrypts_credentials() 
     let database = fs::read(temp.path().join("profiles/profiles.sqlite3")).unwrap();
     for secret in [
         "secret-https-password",
+        "secret-ssh-password!",
         "trojan-secret-value",
         "ss-secret-password",
         UUID,
@@ -438,6 +464,40 @@ fn manual_connection_rejects_stale_review_and_invalid_inputs_without_creating_st
                 "username": "ops",
                 "host_key": ed25519_key(0x11),
                 "authentication": { "kind": "private_key", "path": "../id_ed25519" }
+            }
+        }),
+        // Empty SSH password rejected
+        json!({
+            "schema_version": 1,
+            "label": "Empty SSH Password",
+            "engine": "openssh",
+            "protocol": "ssh",
+            "host": "bastion.example.test",
+            "port": 22,
+            "transport": { "kind": "tcp" },
+            "security": { "kind": "none" },
+            "auth": {
+                "kind": "ssh",
+                "username": "ops",
+                "host_key": ed25519_key(0x11),
+                "authentication": { "kind": "password", "password": "" }
+            }
+        }),
+        // Control char in SSH password rejected
+        json!({
+            "schema_version": 1,
+            "label": "Newline SSH Password",
+            "engine": "openssh",
+            "protocol": "ssh",
+            "host": "bastion.example.test",
+            "port": 22,
+            "transport": { "kind": "tcp" },
+            "security": { "kind": "none" },
+            "auth": {
+                "kind": "ssh",
+                "username": "ops",
+                "host_key": ed25519_key(0x11),
+                "authentication": { "kind": "password", "password": "bad\npassword" }
             }
         }),
         // Deferred engine rejected

@@ -1,6 +1,6 @@
 mod child;
 mod endpoint;
-pub use child::engine_child_entry;
+pub use child::{engine_child_entry, ssh_askpass_entry};
 pub(super) use child::{spawn_child, stop_child};
 pub(super) use endpoint::{owns_listener, reserve_endpoint};
 pub mod external;
