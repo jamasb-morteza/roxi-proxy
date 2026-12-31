@@ -213,7 +213,8 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: root.collapsible
         foreground: root.ink
-        bordered: true
+        bordered: false
+        background: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.065)
         text: root.expanded ? strings.t("manualConnection.hide") : strings.t("manualConnection.open")
         enabled: !root.bridge.busy
         onClicked: {
@@ -486,7 +487,8 @@ ColumnLayout {
             Ui.Button {
                 Layout.fillWidth: false
                 foreground: root.ink
-                bordered: true
+                bordered: false
+                background: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.065)
                 text: strings.t("manualConnection.sshBrowseKey")
                 enabled: !root.bridge.busy && !root.bridge.pickingKeyFile
                 onClicked: root.bridge.pickSshKeyFile(strings.t("manualConnection.sshBrowseKeyTitle"))
@@ -568,7 +570,8 @@ ColumnLayout {
             Layout.fillWidth: true
             visible: root.isSsh
             foreground: root.ink
-            bordered: true
+            bordered: false
+            background: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.065)
             text: root.sshAdvancedOpen
                 ? strings.t("manualConnection.sshHideAdvanced")
                 : strings.t("manualConnection.sshShowAdvanced")
@@ -594,7 +597,8 @@ ColumnLayout {
             Ui.Button {
                 Layout.fillWidth: true
                 foreground: root.accent
-                bordered: true
+                bordered: false
+                background: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.14)
                 text: root.bridge.busy && root.bridge.notice === "discovering_host_key"
                     ? strings.t("manualConnection.working")
                     : strings.t("manualConnection.sshDiscoverButton")
@@ -758,7 +762,8 @@ ColumnLayout {
         Ui.Button {
             Layout.fillWidth: true
             foreground: root.ink
-            bordered: true
+            bordered: false
+            background: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.065)
             text: root.bridge.busy ? strings.t("manualConnection.working") : strings.t("manualConnection.preview")
             enabled: root.bridge.allowed && !root.bridge.busy && !root.bridge.reviewBlocked
             onClicked: root.previewConnection()
@@ -786,7 +791,8 @@ ColumnLayout {
             Layout.fillWidth: true
             visible: root.bridge.reviewBlocked
             foreground: root.ink
-            bordered: true
+            bordered: false
+            background: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.065)
             text: root.waitingForProfileRefresh ? strings.t("manualConnection.working") : strings.t("manualConnection.refreshProfiles")
             enabled: root.bridge.allowed && !root.bridge.busy && !root.waitingForProfileRefresh
             onClicked: {
@@ -797,13 +803,13 @@ ColumnLayout {
         Rectangle {
             Layout.fillWidth: true
             visible: !!root.bridge.preview
-            implicitHeight: previewBody.implicitHeight + 22
+            implicitHeight: previewBody.implicitHeight + 24
             radius: 10
             color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.055)
             ColumnLayout {
                 id: previewBody
                 anchors.fill: parent
-                anchors.margins: 11
+                anchors.margins: 12
                 spacing: 6
                 Text {
                     Layout.fillWidth: true
@@ -875,7 +881,8 @@ ColumnLayout {
             Layout.fillWidth: true
             visible: root.bridge.canCreate
             foreground: root.accent
-            bordered: true
+            bordered: false
+            background: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.14)
             text: strings.t("manualConnection.save")
             enabled: root.bridge.canCreate && root.confirmed
             onClicked: root.createConnection()

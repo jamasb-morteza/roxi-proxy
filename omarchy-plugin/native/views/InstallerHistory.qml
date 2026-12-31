@@ -14,6 +14,8 @@ ColumnLayout {
     readonly property var records: (bridge.operationHistory?.records ?? []).slice().reverse()
     property double selectedId: 0
     readonly property var selected: records.find(r => r.id === selectedId) ?? records[0] ?? null
+    readonly property color ink: Commons.Color.popups.text
+    spacing: 6
     visible: records.length > 0
     function operationLabel(kind) {
         switch (kind) {
@@ -32,9 +34,10 @@ ColumnLayout {
         Layout.fillWidth: true
         text: root.expanded ? qsTr("Hide installation history (%1)").arg(root.records.length)
             : qsTr("Installation history (%1)").arg(root.records.length)
-        bordered: true
+        bordered: false
+        background: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.065)
         focusable: true
-        foreground: Commons.Color.popups.text
+        foreground: root.ink
         onClicked: root.expanded = !root.expanded
     }
     ColumnLayout {
@@ -77,9 +80,10 @@ ColumnLayout {
             Layout.fillWidth: true
             text: qsTr("Refresh history and Core status")
             enabled: !root.bridge.busy
-            bordered: true
+            bordered: false
+            background: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.065)
             focusable: true
-            foreground: Commons.Color.popups.text
+            foreground: root.ink
             onClicked: root.bridge.refresh()
         }
         InstallerLogViewer {

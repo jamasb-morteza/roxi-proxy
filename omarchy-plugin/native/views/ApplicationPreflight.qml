@@ -24,14 +24,14 @@ ColumnLayout {
     }
     Connections {target:root.profileBridge;function onProfilesChanged(){root.bridge.invalidate()}}
     onExpandedChanged:if(!expanded)bridge.invalidate()
-    Ui.Button {Layout.fillWidth:true;foreground:root.ink;bordered:true;text:root.expanded?qsTr("Hide application preflight"):qsTr("Application preflight");onClicked:root.expanded=!root.expanded}
+    Ui.Button {Layout.fillWidth:true;foreground:root.ink;bordered:false;background:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.065);text:root.expanded?qsTr("Hide application preflight"):qsTr("Application preflight");onClicked:root.expanded=!root.expanded}
     ColumnLayout {
-        Layout.fillWidth:true;visible:root.expanded
+        Layout.fillWidth:true;visible:root.expanded;spacing:8
         Text {Layout.fillWidth:true;color:root.ink;wrapMode:Text.Wrap;text:qsTr("Check one reviewed Native profile before launch. This is a diagnostic only: no app launch, no saved policy change and no direct fallback.")}
         RowLayout {
             Layout.fillWidth:true
-            Ui.Button {Layout.fillWidth:true;foreground:root.ink;bordered:true;text:qsTr("Saved apps");enabled:root.bridge.allowed&&!root.bridge.busy;onClicked:root.bridge.load(null)}
-            Ui.Button {foreground:root.ink;bordered:true;text:qsTr("Next page");visible:root.bridge.nextAfter!==null;enabled:root.bridge.allowed&&!root.bridge.busy;onClicked:root.bridge.load(root.bridge.nextAfter)}
+            Ui.Button {Layout.fillWidth:true;foreground:root.ink;bordered:false;background:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.065);text:qsTr("Saved apps");enabled:root.bridge.allowed&&!root.bridge.busy;onClicked:root.bridge.load(null)}
+            Ui.Button {foreground:root.ink;bordered:false;background:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.065);text:qsTr("Next page");visible:root.bridge.nextAfter!==null;enabled:root.bridge.allowed&&!root.bridge.busy;onClicked:root.bridge.load(root.bridge.nextAfter)}
         }
         ThemedComboBox {id:appPicker;Layout.fillWidth:true;model:root.bridge.apps;textRole:"label";enabled:root.bridge.allowed&&!root.bridge.busy;onCurrentIndexChanged:root.bridge.invalidate()}
         Text {Layout.fillWidth:true;color:root.ink;visible:!root.bridge.apps.length;wrapMode:Text.Wrap;text:qsTr("Add applications using Core CLI first.")}
@@ -40,43 +40,43 @@ ColumnLayout {
         Controls.TextField {
             id:host;Layout.fillWidth:true;placeholderText:qsTr("HTTPS destination hostname or IPv4");maximumLength:253;enabled:root.bridge.allowed&&!root.bridge.busy
             color:root.ink;placeholderTextColor:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.55)
-            background:Rectangle{radius:6;color:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.055);border.color:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.18)}
+            background:Rectangle{radius:8;color:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.055);border.width:parent.activeFocus?1.5:0;border.color:root.accent}
             onTextChanged:root.bridge.invalidate()
         }
         Controls.TextField {
             id:port;Layout.fillWidth:true;text:"443";maximumLength:5;enabled:root.bridge.allowed&&!root.bridge.busy
             color:root.ink
-            background:Rectangle{radius:6;color:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.055);border.color:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.18)}
+            background:Rectangle{radius:8;color:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.055);border.width:parent.activeFocus?1.5:0;border.color:root.accent}
             onTextChanged:root.bridge.invalidate()
         }
         Controls.CheckBox {id:alternative;Layout.fillWidth:true;text:qsTr("Try an explicit alternative (once)");enabled:root.bridge.allowed&&!root.bridge.busy;onCheckedChanged:root.bridge.invalidate()}
-        Ui.Button {Layout.fillWidth:true;foreground:root.accent;bordered:true;text:root.bridge.busy?qsTr("Working…"):qsTr("Review preflight");enabled:root.bridge.allowed&&!root.bridge.busy&&!!root.request();opacity:enabled?1.0:0.45;onClicked:root.bridge.preview(root.request())}
+        Ui.Button {Layout.fillWidth:true;foreground:root.accent;bordered:false;background:Qt.rgba(root.accent.r,root.accent.g,root.accent.b,0.12);text:root.bridge.busy?qsTr("Working…"):qsTr("Review preflight");enabled:root.bridge.allowed&&!root.bridge.busy&&!!root.request();opacity:enabled?1.0:0.45;onClicked:root.bridge.preview(root.request())}
         Rectangle {
-            Layout.fillWidth:true;visible:!!root.bridge.review;implicitHeight:reviewBody.implicitHeight+20;radius:10
-            color:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.055);border.color:root.accent
+            Layout.fillWidth:true;visible:!!root.bridge.review;implicitHeight:reviewBody.implicitHeight+24;radius:10
+            color:Qt.rgba(root.accent.r,root.accent.g,root.accent.b,0.08)
             ColumnLayout {
-                id:reviewBody;anchors.fill:parent;anchors.margins:10
+                id:reviewBody;anchors.fill:parent;anchors.margins:12;spacing:6
                 readonly property var r:root.bridge.review
                 Text {Layout.fillWidth:true;color:root.ink;font.bold:true;wrapMode:Text.Wrap;text:qsTr("Review connection check")}
                 Text {Layout.fillWidth:true;color:root.ink;wrapMode:Text.Wrap;textFormat:Text.PlainText;text:qsTr("%1 · revision %2").arg(reviewBody.r?.profile_label??"").arg(reviewBody.r?.profile_revision??0)}
                 Text {Layout.fillWidth:true;color:root.ink;wrapMode:Text.Wrap;textFormat:Text.PlainText;text:qsTr("Destination: %1").arg(reviewBody.r?.destination??"")}
                 Text {Layout.fillWidth:true;color:root.warning;wrapMode:Text.Wrap;text:reviewBody.r?.selection==="explicit_alternative"?qsTr("Explicit alternative; saved rule will not change."):qsTr("Saved effective policy: %1").arg(reviewBody.r?.effective_source??"")}
-                Ui.Button {Layout.fillWidth:true;foreground:root.accent;bordered:true;text:qsTr("Confirm and send HTTPS probe");enabled:root.bridge.allowed&&!root.bridge.busy&&!!root.bridge.review&&!!root.request();opacity:enabled?1.0:0.45;onClicked:root.bridge.apply(root.request(),true)}
-                Ui.Button {Layout.fillWidth:true;foreground:root.ink;bordered:true;text:qsTr("Cancel review");onClicked:root.bridge.invalidate()}
+                Ui.Button {Layout.fillWidth:true;foreground:root.accent;bordered:false;background:Qt.rgba(root.accent.r,root.accent.g,root.accent.b,0.15);text:qsTr("Confirm and send HTTPS probe");enabled:root.bridge.allowed&&!root.bridge.busy&&!!root.bridge.review&&!!root.request();opacity:enabled?1.0:0.45;onClicked:root.bridge.apply(root.request(),true)}
+                Ui.Button {Layout.fillWidth:true;foreground:root.ink;bordered:false;background:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.065);text:qsTr("Cancel review");onClicked:root.bridge.invalidate()}
             }
         }
         Text {Layout.fillWidth:true;visible:!!root.bridge.error;color:root.danger;wrapMode:Text.Wrap;textFormat:Text.PlainText;text:root.bridge.error}
         Rectangle {
-            Layout.fillWidth:true;visible:!!root.bridge.result;implicitHeight:resultBody.implicitHeight+20;radius:10
-            color:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.055);border.color:root.bridge.result?.state==="probe_passed"?root.accent:root.danger
+            Layout.fillWidth:true;visible:!!root.bridge.result;implicitHeight:resultBody.implicitHeight+24;radius:10
+            color:root.bridge.result?.state==="probe_passed"?Qt.rgba(root.accent.r,root.accent.g,root.accent.b,0.08):Qt.rgba(root.danger.r,root.danger.g,root.danger.b,0.08)
             ColumnLayout {
-                id:resultBody;anchors.fill:parent;anchors.margins:10
+                id:resultBody;anchors.fill:parent;anchors.margins:12;spacing:6
                 readonly property var r:root.bridge.result
                 Text {Layout.fillWidth:true;font.bold:true;color:resultBody.r?.state==="probe_passed"?root.accent:root.danger;wrapMode:Text.Wrap;text:resultBody.r?.state==="probe_passed"?qsTr("Diagnostic passed — launch still blocked"):resultBody.r?.state==="invalidated"?qsTr("Policy changed — review again"):qsTr("Diagnostic failed — launch blocked")}
                 Text {Layout.fillWidth:true;color:root.ink;wrapMode:Text.Wrap;textFormat:Text.PlainText;text:qsTr("Last attempt: %1 · %2").arg(resultBody.r?.review.profile_label??"").arg(resultBody.r?.review.destination??"")}
                 Text {Layout.fillWidth:true;color:root.danger;visible:!!resultBody.r?.error_code;wrapMode:Text.Wrap;textFormat:Text.PlainText;text:resultBody.r?.error_code??""}
                 Text {Layout.fillWidth:true;color:root.ink;visible:!!resultBody.r?.observation;wrapMode:Text.Wrap;text:qsTr("HTTP %1 · %2 ms").arg(resultBody.r?.observation?.status??"").arg(resultBody.r?.observation?.latency_ms??"")}
-                Ui.Button {Layout.fillWidth:true;foreground:root.accent;bordered:true;text:qsTr("Choose another profile above");enabled:root.bridge.allowed&&!root.bridge.busy;onClicked:{alternative.checked=true;profilePicker.forceActiveFocus()}}
+                Ui.Button {Layout.fillWidth:true;foreground:root.accent;bordered:false;background:Qt.rgba(root.accent.r,root.accent.g,root.accent.b,0.14);text:qsTr("Choose another profile above");enabled:root.bridge.allowed&&!root.bridge.busy;onClicked:{alternative.checked=true;profilePicker.forceActiveFocus()}}
             }
         }
     }

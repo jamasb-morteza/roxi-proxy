@@ -28,7 +28,6 @@ ColumnLayout {
     readonly property color warn: dark ? "#f2c97d" : "#8a5a00"
     readonly property color danger: dark ? "#f4a6a6" : "#ad3030"
     readonly property color muted: dark ? "#b8c0cc" : "#555d69"
-    readonly property color stroke: Qt.rgba(ink.r, ink.g, ink.b, 0.2)
     readonly property color fieldFill: Qt.rgba(ink.r, ink.g, ink.b, 0.055)
     readonly property bool initialized: !!bridge.snapshot && bridge.snapshot.settings.schema_initialized === true
     readonly property var rules: bridge.snapshot?.rules ?? []
@@ -79,7 +78,8 @@ ColumnLayout {
         Layout.fillWidth: true
         text: root.expanded ? strings.t("routeRules.hide") : strings.t("routeRules.show")
         foreground: root.ink
-        bordered: true
+        bordered: false
+        background: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.065)
         focusable: true
         enabled: root.bridge.allowed
         opacity: enabled ? 1.0 : 0.45
@@ -110,7 +110,8 @@ ColumnLayout {
                 Layout.fillWidth: true
                 text: strings.t("routeRules.refresh")
                 foreground: root.ink
-                bordered: true
+                bordered: false
+                background: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.065)
                 enabled: root.bridge.allowed && !root.bridge.busy
                 opacity: enabled ? 1.0 : 0.45
                 onClicked: root.bridge.load()
@@ -120,7 +121,8 @@ ColumnLayout {
                 visible: !!root.bridge.snapshot && !root.initialized
                 text: strings.t("routeRules.init")
                 foreground: root.ink
-                bordered: true
+                bordered: false
+                background: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.065)
                 enabled: root.bridge.allowed && !root.bridge.busy
                 opacity: enabled ? 1.0 : 0.45
                 onClicked: { root.pendingConfirm = "init"; root.pendingRuleId = "" }
@@ -376,11 +378,11 @@ ColumnLayout {
             visible: root.pendingConfirm !== ""
             radius: 10
             color: root.fieldFill
-            implicitHeight: confirmCol.implicitHeight + 18
+            implicitHeight: confirmCol.implicitHeight + 24
             ColumnLayout {
                 id: confirmCol
                 anchors.fill: parent
-                anchors.margins: 9
+                anchors.margins: 12
                 spacing: 8
                 Text {
                     Layout.fillWidth: true

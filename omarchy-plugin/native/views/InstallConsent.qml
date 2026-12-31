@@ -40,7 +40,8 @@ ColumnLayout {
         enabled: root.eligible
         text: root.bridge.installError ? qsTr("Retry installation") : qsTr("Install Core")
         foreground: Commons.Color.popups.text
-        bordered: true
+        bordered: false
+        background: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.07)
         focusable: true
         onClicked: root.confirming = true
     }
@@ -58,7 +59,8 @@ ColumnLayout {
         Ui.Button {
             Layout.fillWidth: true
             text: qsTr("Cancel")
-            bordered: true
+            bordered: false
+            background: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.065)
             focusable: true
             foreground: Commons.Color.popups.text
             onClicked: root.confirming = false
@@ -66,7 +68,8 @@ ColumnLayout {
         Ui.Button {
             Layout.fillWidth: true
             text: root.plan?.source === "bundled" ? qsTr("Confirm offline installation") : qsTr("Confirm download and install")
-            bordered: true
+            bordered: false
+            background: Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.16)
             focusable: true
             foreground: Commons.Color.popups.text
             enabled: root.eligible && root.confirming

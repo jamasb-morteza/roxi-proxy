@@ -35,7 +35,7 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth:true
         Text {Layout.fillWidth:true;text:qsTr("Engine Manager");color:Commons.Color.popups.text;font.bold:true;font.pixelSize:17;textFormat:Text.PlainText}
-        Ui.Button {text:qsTr("Refresh");foreground:Commons.Color.popups.text;bordered:true;enabled:!root.bridge.busy&&!root.bridge.blocked;opacity:enabled?1.0:0.45;onClicked:root.bridge.refresh()}
+        Ui.Button {text:qsTr("Refresh");foreground:Commons.Color.popups.text;bordered:false;background:Qt.rgba(Commons.Color.popups.text.r,Commons.Color.popups.text.g,Commons.Color.popups.text.b,0.065);enabled:!root.bridge.busy&&!root.bridge.blocked;opacity:enabled?1.0:0.45;onClicked:root.bridge.refresh()}
     }
     Text {
         Layout.fillWidth:true
@@ -48,7 +48,7 @@ ColumnLayout {
         text:root.filter;onTextEdited:root.filter=text
         color:Commons.Color.popups.text
         placeholderTextColor:Qt.rgba(color.r,color.g,color.b,0.65)
-        background:Rectangle {radius:8;color:Qt.rgba(Commons.Color.popups.text.r,Commons.Color.popups.text.g,Commons.Color.popups.text.b,0.06);border.color:Qt.rgba(Commons.Color.popups.text.r,Commons.Color.popups.text.g,Commons.Color.popups.text.b,0.2)}
+        background:Rectangle {radius:8;color:Qt.rgba(Commons.Color.popups.text.r,Commons.Color.popups.text.g,Commons.Color.popups.text.b,parent.activeFocus?0.09:0.055);border.width:parent.activeFocus?1.5:0;border.color:Commons.Color.accent}
     }
     ThemedComboBox {
         Layout.fillWidth:true
@@ -66,7 +66,7 @@ ColumnLayout {
         RowLayout {
             Layout.fillWidth:true
             Text {Layout.fillWidth:true;text:root.selected?.name??"";color:Commons.Color.popups.text;font.bold:true;textFormat:Text.PlainText;wrapMode:Text.Wrap}
-            Ui.Button {text:qsTr("Close details");foreground:Commons.Color.popups.text;bordered:true;onClicked:{root.selectedId="";root.confirming=false}}
+            Ui.Button {text:qsTr("Close details");foreground:Commons.Color.popups.text;bordered:false;background:Qt.rgba(Commons.Color.popups.text.r,Commons.Color.popups.text.g,Commons.Color.popups.text.b,0.065);onClicked:{root.selectedId="";root.confirming=false}}
         }
         Text {
             Layout.fillWidth:true
@@ -88,7 +88,7 @@ ColumnLayout {
             Layout.fillWidth:true
             visible:["available_verified","available_online"].includes(root.selected?.plan?.state)&&!root.confirming
             text:root.selected?.plan?.state==="available_online"?qsTr("Download & install…"):qsTr("Install signed release…")
-            foreground:Commons.Color.popups.text;bordered:true
+            foreground:Commons.Color.popups.text;bordered:false;background:Qt.rgba(Commons.Color.popups.text.r,Commons.Color.popups.text.g,Commons.Color.popups.text.b,0.065)
             enabled:!root.bridge.busy&&!root.bridge.blocked
             opacity:enabled?1.0:0.45
             onClicked:root.confirming=true
@@ -100,8 +100,8 @@ ColumnLayout {
         }
         RowLayout {
             Layout.fillWidth:true;visible:root.confirming
-            Ui.Button {Layout.fillWidth:true;text:qsTr("Cancel");foreground:Commons.Color.popups.text;bordered:true;onClicked:root.confirming=false}
-            Ui.Button {Layout.fillWidth:true;text:qsTr("Confirm");foreground:Commons.Color.popups.text;bordered:true;enabled:!root.bridge.busy&&!root.bridge.blocked;opacity:enabled?1.0:0.45;onClicked:{root.confirming=false;root.bridge.install(root.selectedId,true)}}
+            Ui.Button {Layout.fillWidth:true;text:qsTr("Cancel");foreground:Commons.Color.popups.text;bordered:false;background:Qt.rgba(Commons.Color.popups.text.r,Commons.Color.popups.text.g,Commons.Color.popups.text.b,0.065);onClicked:root.confirming=false}
+            Ui.Button {Layout.fillWidth:true;text:qsTr("Confirm");foreground:Commons.Color.popups.text;bordered:false;background:Qt.rgba(Commons.Color.accent.r,Commons.Color.accent.g,Commons.Color.accent.b,0.16);enabled:!root.bridge.busy&&!root.bridge.blocked;opacity:enabled?1.0:0.45;onClicked:{root.confirming=false;root.bridge.install(root.selectedId,true)}}
         }
         EngineVersions {
             Layout.fillWidth:true
@@ -114,7 +114,7 @@ ColumnLayout {
         Layout.fillWidth:true
         visible:root.bridge.outcome!==""&&!["running","verifying_status"].includes(root.bridge.outcome)
         text:root.showOperation?qsTr("Hide last installation"):qsTr("View last installation")
-        foreground:Commons.Color.popups.text;bordered:true
+        foreground:Commons.Color.popups.text;bordered:false;background:Qt.rgba(Commons.Color.popups.text.r,Commons.Color.popups.text.g,Commons.Color.popups.text.b,0.065)
         onClicked:root.showOperation=!root.showOperation
     }
     InstallerProgressCard {

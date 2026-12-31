@@ -22,11 +22,11 @@ ColumnLayout {
     function phase(value){return value===null?qsTr("Absent"):({unchecked:qsTr("Unchecked"),checking:qsTr("Checking"),passed:qsTr("Passed"),failed:qsTr("Failed"),expired:qsTr("Expired")})[value]??qsTr("Unknown")}
     Connections {target:root.bridge;function onReportChanged(){root.confirmation=null}}
     Connections {target:root.groupBridge;function onGroupsChanged(){root.confirmation=null}}
-    Ui.Button {Layout.fillWidth:true;foreground:root.ink;bordered:true;text:root.expanded?qsTr("Hide connection monitoring"):qsTr("Connection monitoring");onClicked:root.expanded=!root.expanded}
+    Ui.Button {Layout.fillWidth:true;foreground:root.ink;bordered:false;background:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.065);text:root.expanded?qsTr("Hide connection monitoring"):qsTr("Connection monitoring");onClicked:root.expanded=!root.expanded}
     ColumnLayout {
-        Layout.fillWidth:true;visible:root.expanded
+        Layout.fillWidth:true;visible:root.expanded;spacing:8
         Text {Layout.fillWidth:true;color:root.ink;wrapMode:Text.Wrap;text:qsTr("Native diagnostic sessions only. Monitoring is off by default, ends with the session or Core restart, and never authorizes app routing. Observations below are from the last read.")}
-        Ui.Button {Layout.fillWidth:true;foreground:root.ink;bordered:true;text:root.bridge.busy?qsTr("Working…"):qsTr("Refresh monitoring status");enabled:root.bridge.allowed&&!root.bridge.busy;onClicked:root.bridge.refresh()}
+        Ui.Button {Layout.fillWidth:true;foreground:root.ink;bordered:false;background:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.065);text:root.bridge.busy?qsTr("Working…"):qsTr("Refresh monitoring status");enabled:root.bridge.allowed&&!root.bridge.busy;onClicked:root.bridge.refresh()}
         Text {Layout.fillWidth:true;visible:!!root.bridge.error;color:root.danger;wrapMode:Text.Wrap;textFormat:Text.PlainText;text:root.bridge.error}
         Text {Layout.fillWidth:true;visible:!!root.bridge.notice;color:root.ink;wrapMode:Text.Wrap;text:root.bridge.notice==="accepted"?qsTr("Request accepted. Refresh to confirm current state."):qsTr("Request outcome unconfirmed. Refresh before retrying.")}
         Text {Layout.fillWidth:true;visible:!!root.bridge.report&&!root.bridge.report.sessions.length;color:root.ink;text:qsTr("No prepared Native diagnostic sessions.")}
@@ -36,34 +36,32 @@ ColumnLayout {
                 id:tile
                 required property var modelData
                 readonly property var policy:root.policy(modelData.identity)
-                Layout.fillWidth:true;implicitHeight:body.implicitHeight+20;radius:10
-                color:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.055)
-                border.color:tile.policy?root.accent:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.18)
+                Layout.fillWidth:true;implicitHeight:body.implicitHeight+24;radius:10
+                color:tile.policy?Qt.rgba(root.accent.r,root.accent.g,root.accent.b,0.10):Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.05)
                 ColumnLayout {
                     id:body
-                    anchors.fill:parent;anchors.margins:10
+                    anchors.fill:parent;anchors.margins:12;spacing:6
                     Text {Layout.fillWidth:true;color:root.ink;font.bold:true;wrapMode:Text.Wrap;textFormat:Text.PlainText;text:tile.modelData.protocol.toUpperCase()+" · "+(tile.modelData.target?tile.modelData.target.host+":"+tile.modelData.target.port:qsTr("Listener absent"))}
                     Text {Layout.fillWidth:true;color:root.ink;textFormat:Text.PlainText;wrapMode:Text.Wrap;text:qsTr("Profile %1 · Revision %2").arg(tile.modelData.identity.profile_id).arg(tile.modelData.identity.revision)}
                     Text {Layout.fillWidth:true;color:tile.modelData.health==="passed"?root.accent:tile.modelData.health==="failed"?root.danger:root.warning;text:root.phase(tile.modelData.health)+(tile.modelData.latency_ms===null?"":" · "+tile.modelData.latency_ms+" ms");wrapMode:Text.Wrap}
                     Text {Layout.fillWidth:true;color:root.ink;textFormat:Text.PlainText;wrapMode:Text.Wrap;text:tile.policy?qsTr("Every %1 s · due in %2 s when read").arg(tile.policy.interval_seconds).arg(Math.ceil(tile.policy.next_due_ms/1000)):qsTr("Automatic monitoring off")}
                     Text {Layout.fillWidth:true;color:root.danger;visible:!!tile.policy?.last_admission_error;textFormat:Text.PlainText;text:tile.policy?.last_admission_error??"";wrapMode:Text.Wrap}
-                    Ui.Button {Layout.fillWidth:true;foreground:root.ink;bordered:true;text:qsTr("Read quality metrics");enabled:root.bridge.allowed&&!root.bridge.busy&&tile.modelData.listener_observed;onClicked:root.bridge.readHistory(tile.modelData)}
+                    Ui.Button {Layout.fillWidth:true;foreground:root.ink;bordered:false;background:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.065);text:qsTr("Read quality metrics");enabled:root.bridge.allowed&&!root.bridge.busy&&tile.modelData.listener_observed;onClicked:root.bridge.readHistory(tile.modelData)}
                     RowLayout {
                         Layout.fillWidth:true
                         ThemedComboBox {id:interval;model:[30,60,120,300,900,3600];currentIndex:1;enabled:!tile.policy&&!root.bridge.busy}
-                        Ui.Button {Layout.fillWidth:true;foreground:tile.policy?root.danger:root.accent;bordered:true;text:tile.policy?qsTr("Disable…"):qsTr("Enable…");enabled:root.bridge.allowed&&!root.bridge.busy&&tile.modelData.listener_observed&&!tile.modelData.draining;onClicked:root.confirmation={kind:"policy",identity:tile.modelData.identity,interval:tile.policy?null:Number(interval.currentText)}}
+                        Ui.Button {Layout.fillWidth:true;foreground:tile.policy?root.danger:root.accent;bordered:false;background:tile.policy?Qt.rgba(root.danger.r,root.danger.g,root.danger.b,0.10):Qt.rgba(root.accent.r,root.accent.g,root.accent.b,0.12);text:tile.policy?qsTr("Disable…"):qsTr("Enable…");enabled:root.bridge.allowed&&!root.bridge.busy&&tile.modelData.listener_observed&&!tile.modelData.draining;onClicked:root.confirmation={kind:"policy",identity:tile.modelData.identity,interval:tile.policy?null:Number(interval.currentText)}}
                     }
                 }
             }
         }
         Text {Layout.fillWidth:true;visible:!!root.bridge.historyError;color:root.danger;wrapMode:Text.Wrap;textFormat:Text.PlainText;text:root.bridge.historyError==="PROVIDER_SCHEMA_UNSUPPORTED"?qsTr("Quality history requires explicit schema v8 initialization. No migration performed."):root.bridge.historyError}
         Rectangle {
-            Layout.fillWidth:true;visible:!!root.bridge.history;implicitHeight:metricsBody.implicitHeight+20;radius:10
-            color:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.055)
-            border.color:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.18)
+            Layout.fillWidth:true;visible:!!root.bridge.history;implicitHeight:metricsBody.implicitHeight+24;radius:10
+            color:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.05)
             ColumnLayout {
                 id:metricsBody
-                anchors.fill:parent;anchors.margins:10
+                anchors.fill:parent;anchors.margins:12;spacing:6
                 readonly property var history:root.bridge.history
                 readonly property var metrics:history?.metrics??null
                 Text {Layout.fillWidth:true;color:root.ink;font.bold:true;wrapMode:Text.Wrap;textFormat:Text.PlainText;text:qsTr("Historical quality · %1").arg(metricsBody.history?.destination??"")}
@@ -91,7 +89,7 @@ ColumnLayout {
         Text {Layout.fillWidth:true;color:root.ink;font.bold:true;text:qsTr("Probe prepared sessions by group")}
         Text {Layout.fillWidth:true;color:root.ink;wrapMode:Text.Wrap;text:qsTr("Uses only already prepared Native sessions in the selected group. No automatic creation. Busy or absent members are reported separately.")}
         ThemedComboBox {id:groupPicker;Layout.fillWidth:true;model:root.groupBridge.groups;textRole:"label";onCurrentIndexChanged:root.confirmation=null}
-        Ui.Button {Layout.fillWidth:true;foreground:root.accent;bordered:true;text:qsTr("Probe group…");enabled:root.bridge.allowed&&!root.bridge.busy&&DTO.validGroup(root.groupBridge.groups[groupPicker.currentIndex]);onClicked:root.confirmation={kind:"group",group:root.groupBridge.groups[groupPicker.currentIndex]}}
+        Ui.Button {Layout.fillWidth:true;foreground:root.accent;bordered:false;background:Qt.rgba(root.accent.r,root.accent.g,root.accent.b,0.12);text:qsTr("Probe group…");enabled:root.bridge.allowed&&!root.bridge.busy&&DTO.validGroup(root.groupBridge.groups[groupPicker.currentIndex]);onClicked:root.confirmation={kind:"group",group:root.groupBridge.groups[groupPicker.currentIndex]}}
         Text {Layout.fillWidth:true;visible:!!root.bridge.receipt?.rows;color:root.ink;wrapMode:Text.Wrap;text:qsTr("Accepted: %1 of %2 (not completed)").arg(root.bridge.receipt?.rows?.filter(r=>r.error===null).length??0).arg(root.bridge.receipt?.rows?.length??0)}
         Repeater {
             model:root.bridge.receipt?.rows??[]
@@ -100,8 +98,8 @@ ColumnLayout {
         Text {Layout.fillWidth:true;visible:!!root.confirmation;color:root.ink;wrapMode:Text.Wrap;text:root.confirmation?.kind==="group"?qsTr("Send a diagnostic request through eligible prepared sessions in this group?"):root.confirmation?.interval===null?qsTr("Disable future scheduled probes? An admitted probe may finish."):qsTr("Send a diagnostic now and every %1 seconds until disabled or the session ends?").arg(root.confirmation?.interval??0)}
         RowLayout {
             Layout.fillWidth:true;visible:!!root.confirmation
-            Ui.Button {Layout.fillWidth:true;foreground:root.ink;bordered:true;text:qsTr("Cancel");onClicked:root.confirmation=null}
-            Ui.Button {Layout.fillWidth:true;foreground:root.accent;bordered:true;text:qsTr("Confirm");enabled:root.bridge.allowed&&!root.bridge.busy&&!!root.confirmation;onClicked:{const c=root.confirmation;root.confirmation=null;if(c.kind==="group"){if(root.groupBridge.groups.some(g=>g.id===c.group.id&&g.revision===c.group.revision))root.bridge.probeGroup(c.group,true)}else root.bridge.setPolicy(c.identity,c.interval,true)}}
+            Ui.Button {Layout.fillWidth:true;foreground:root.ink;bordered:false;background:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.065);text:qsTr("Cancel");onClicked:root.confirmation=null}
+            Ui.Button {Layout.fillWidth:true;foreground:root.accent;bordered:false;background:Qt.rgba(root.accent.r,root.accent.g,root.accent.b,0.15);text:qsTr("Confirm");enabled:root.bridge.allowed&&!root.bridge.busy&&!!root.confirmation;onClicked:{const c=root.confirmation;root.confirmation=null;if(c.kind==="group"){if(root.groupBridge.groups.some(g=>g.id===c.group.id&&g.revision===c.group.revision))root.bridge.probeGroup(c.group,true)}else root.bridge.setPolicy(c.identity,c.interval,true)}}
         }
         Text {Layout.fillWidth:true;color:root.ink;font.bold:true;text:qsTr("Recent observed health transitions")}
         Text {Layout.fillWidth:true;visible:!!root.bridge.report;color:root.ink;wrapMode:Text.Wrap;text:qsTr("Sequence %1 · %2 retained (sampled, not a complete audit log)").arg(root.bridge.report?.latest_sequence??0).arg(root.bridge.report?.events.length??0)}

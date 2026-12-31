@@ -7,7 +7,11 @@ ColumnLayout {
     id: root
     required property var bridge
     readonly property var service: bridge.report.service ?? null
+    readonly property color ink: Commons.Color.popups.text
+    readonly property bool dark: ink.r + ink.g + ink.b > 1.5
+    readonly property color accent: dark ? "#8bd5b5" : "#16694b"
     property string confirmation: ""
+    spacing: 6
     visible: service !== null || bridge.managing || bridge.serviceOutcome !== ""
     onVisibleChanged: if (!visible) confirmation = ""
     Connections {
@@ -61,14 +65,15 @@ ColumnLayout {
     }
     Flow {
         Layout.fillWidth: true
-        spacing: 5
+        spacing: 6
         Repeater {
             model: root.service?.actions ?? []
             delegate: Ui.Button {
                 required property string modelData
                 text: root.label(modelData)
-                foreground: Commons.Color.popups.text
-                bordered: true
+                foreground: root.ink
+                bordered: false
+                background: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.065)
                 focusable: true
                 enabled: !root.bridge.busy && !root.confirmation
                 opacity: enabled ? 1.0 : 0.45
@@ -87,18 +92,21 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         visible: !!root.confirmation
+        spacing: 6
         Ui.Button {
             Layout.fillWidth: true
             text: qsTr("Cancel")
-            bordered: true
-            foreground: Commons.Color.popups.text
+            bordered: false
+            background: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.065)
+            foreground: root.ink
             onClicked: root.confirmation = ""
         }
         Ui.Button {
             Layout.fillWidth: true
             text: qsTr("Confirm")
-            bordered: true
-            foreground: Commons.Color.popups.text
+            bordered: false
+            background: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.16)
+            foreground: root.accent
             enabled: !root.bridge.busy && !!root.confirmation
             opacity: enabled ? 1.0 : 0.45
             onClicked: {

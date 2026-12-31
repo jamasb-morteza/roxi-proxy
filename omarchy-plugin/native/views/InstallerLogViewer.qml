@@ -74,7 +74,8 @@ ColumnLayout {
     Ui.Button {
         Layout.fillWidth: true
         text: root.expanded ? qsTr("Hide logs (%1)").arg(root.entries.length) : qsTr("View logs (%1)").arg(root.entries.length)
-        bordered: true
+        bordered: false
+        background: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.065)
         focusable: true
         foreground: root.foreground
         onClicked: root.expanded = !root.expanded
@@ -90,7 +91,7 @@ ColumnLayout {
             placeholderText: qsTr("Search diagnostics")
             color: root.foreground
             placeholderTextColor: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.65)
-            background: Rectangle { radius: 6; color: root.surface; border.color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.24) }
+            background: Rectangle { radius: 8; color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.055); border.width: parent.activeFocus ? 1.5 : 0; border.color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.42) }
         }
         ThemedComboBox {
             Layout.fillWidth: true
@@ -105,7 +106,8 @@ ColumnLayout {
             Ui.Button {
                 Layout.fillWidth: true
                 text: root.following ? qsTr("Pause follow") : qsTr("Resume follow")
-                bordered: true
+                bordered: false
+                background: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.065)
                 foreground: root.foreground
                 focusable: true
                 onClicked: {
@@ -116,7 +118,8 @@ ColumnLayout {
             Ui.Button {
                 Layout.fillWidth: true
                 text: root.copyMode ? qsTr("Timeline") : qsTr("Select / copy")
-                bordered: true
+                bordered: false
+                background: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.065)
                 foreground: root.foreground
                 focusable: true
                 onClicked: root.copyMode = !root.copyMode
@@ -134,15 +137,14 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.preferredHeight: 148
             visible: !root.copyMode
-            radius: 8
-            color: root.surface
-            border.color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.13)
+            radius: 10
+            color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.045)
             ListView {
                 id: logList
                 anchors.fill: parent
-                anchors.margins: 7
+                anchors.margins: 8
                 clip: true
-                spacing: 5
+                spacing: 6
                 model: root.filtered
                 onMovementStarted: root.following = false
                 Controls.ScrollBar.vertical: Controls.ScrollBar {

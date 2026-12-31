@@ -32,10 +32,8 @@ Rectangle {
     readonly property alias logViewer: logs
     implicitWidth: 320
     implicitHeight: body.implicitHeight + 24
-    radius: 12
-    color: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.055)
-    border.width: 1
-    border.color: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.18)
+    radius: 10
+    color: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.05)
 
     ColumnLayout {
         id: body

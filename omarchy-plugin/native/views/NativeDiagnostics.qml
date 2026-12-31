@@ -28,7 +28,7 @@ ColumnLayout {
     Text {Layout.fillWidth:true;text:qsTr("Prepare a diagnostic for one destination. Results are observations, not permission to route apps.");color:root.foreground;wrapMode:Text.Wrap;opacity:0.7}
     Ui.Button {
         Layout.fillWidth:true;text:root.bridge.busy?qsTr("Reading diagnostics…"):qsTr("Refresh diagnostics")
-        bordered:true;foreground:root.foreground;enabled:root.bridge.allowed&&!root.bridge.busy
+        bordered:false;background:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.065);foreground:root.foreground;enabled:root.bridge.allowed&&!root.bridge.busy
         onClicked:root.bridge.refresh()
     }
     Text {Layout.fillWidth:true;visible:root.bridge.checked&&!!root.bridge.error;text:root.bridge.error;color:root.danger;wrapMode:Text.Wrap;textFormat:Text.PlainText}
@@ -48,13 +48,12 @@ ColumnLayout {
             id:tile
             required property var modelData
             Layout.fillWidth:true
-            implicitHeight:body.implicitHeight+16
+            implicitHeight:body.implicitHeight+24
             radius:10
-            color:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.055)
-            border.color:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.18)
+            color:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.05)
             ColumnLayout {
                 id:body
-                anchors.fill:parent;anchors.margins:8
+                anchors.fill:parent;anchors.margins:12;spacing:6
                 Text {Layout.fillWidth:true;text:tile.modelData.protocol.toUpperCase()+" · "+(tile.modelData.target?tile.modelData.target.host+":"+tile.modelData.target.port:qsTr("Listener absent"));font.bold:true;color:root.foreground;textFormat:Text.PlainText;wrapMode:Text.Wrap}
                 Text {Layout.fillWidth:true;text:qsTr("Profile %1 · revision %2").arg(tile.modelData.identity.profile_id).arg(tile.modelData.identity.revision);color:root.foreground;textFormat:Text.PlainText;wrapMode:Text.Wrap}
                 Text {
@@ -71,8 +70,8 @@ ColumnLayout {
                 Text {Layout.fillWidth:true;text:qsTr("App routing not authorized");color:root.foreground;opacity:0.7}
                 RowLayout {
                     Layout.fillWidth:true;visible:!tile.modelData.draining
-                    Ui.Button {Layout.fillWidth:true;text:qsTr("Probe…");bordered:true;foreground:root.accent;enabled:root.bridge.allowed&&!root.bridge.busy&&tile.modelData.listener_observed&&tile.modelData.health!=="checking";onClicked:root.confirmation={operation:"probe",request:tile.modelData.identity}}
-                    Ui.Button {Layout.fillWidth:true;text:qsTr("Stop…");bordered:true;foreground:root.danger;enabled:root.bridge.allowed&&!root.bridge.busy;onClicked:root.confirmation={operation:"stop",request:tile.modelData.identity}}
+                    Ui.Button {Layout.fillWidth:true;text:qsTr("Probe…");bordered:false;background:Qt.rgba(root.accent.r,root.accent.g,root.accent.b,0.12);foreground:root.accent;enabled:root.bridge.allowed&&!root.bridge.busy&&tile.modelData.listener_observed&&tile.modelData.health!=="checking";onClicked:root.confirmation={operation:"probe",request:tile.modelData.identity}}
+                    Ui.Button {Layout.fillWidth:true;text:qsTr("Stop…");bordered:false;background:Qt.rgba(root.danger.r,root.danger.g,root.danger.b,0.10);foreground:root.danger;enabled:root.bridge.allowed&&!root.bridge.busy;onClicked:root.confirmation={operation:"stop",request:tile.modelData.identity}}
                 }
             }
         }
@@ -83,16 +82,16 @@ ColumnLayout {
     Controls.TextField {
         id:host;Layout.fillWidth:true;placeholderText:qsTr("Destination hostname or IPv4");maximumLength:253
         color:root.foreground;placeholderTextColor:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.55)
-        background:Rectangle{radius:6;color:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.055);border.color:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.18)}
+        background:Rectangle{radius:8;color:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.055);border.width:parent.activeFocus?1.5:0;border.color:root.accent}
         onTextChanged:root.confirmation=null
     }
     Controls.TextField {
         id:port;Layout.fillWidth:true;text:"443";maximumLength:5;inputMethodHints:Qt.ImhDigitsOnly
-        color:root.foreground;background:Rectangle{radius:6;color:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.055);border.color:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.18)}
+        color:root.foreground;background:Rectangle{radius:8;color:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.055);border.width:parent.activeFocus?1.5:0;border.color:root.accent}
         onTextChanged:root.confirmation=null
     }
     Ui.Button {
-        Layout.fillWidth:true;text:qsTr("Prepare diagnostic…");bordered:true;foreground:root.accent
+        Layout.fillWidth:true;text:qsTr("Prepare diagnostic…");bordered:false;background:Qt.rgba(root.accent.r,root.accent.g,root.accent.b,0.12);foreground:root.accent
         enabled:root.bridge.allowed&&!root.bridge.busy&&root.bridge.checked&&!!root.startRequest()
         onClicked:root.confirmation={operation:"start",request:root.startRequest()}
     }
@@ -104,9 +103,10 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth:true;visible:root.confirmation!==null
-        Ui.Button {Layout.fillWidth:true;text:qsTr("Cancel");foreground:root.foreground;bordered:true;onClicked:root.confirmation=null}
+        Ui.Button {Layout.fillWidth:true;text:qsTr("Cancel");foreground:root.foreground;bordered:false;background:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.065);onClicked:root.confirmation=null}
         Ui.Button {
-            Layout.fillWidth:true;text:qsTr("Confirm");foreground:root.confirmation?.operation==="stop"?root.danger:root.accent;bordered:true
+            Layout.fillWidth:true;text:qsTr("Confirm");foreground:root.confirmation?.operation==="stop"?root.danger:root.accent;bordered:false
+            background:root.confirmation?.operation==="stop"?Qt.rgba(root.danger.r,root.danger.g,root.danger.b,0.12):Qt.rgba(root.accent.r,root.accent.g,root.accent.b,0.15)
             enabled:root.bridge.allowed&&!root.bridge.busy&&root.confirmation!==null
             onClicked:{
                 const c=root.confirmation;root.confirmation=null

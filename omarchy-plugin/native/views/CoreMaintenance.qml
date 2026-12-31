@@ -46,7 +46,8 @@ ColumnLayout {
             Layout.fillWidth: true
             text: qsTr("%1 · %2").arg(root.label(modelData.action)).arg(modelData.version)
             foreground: Commons.Color.popups.text
-            bordered: true
+            bordered: false
+            background: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.065)
             focusable: true
             enabled: !root.bridge.busy && !root.action
             onClicked: { root.action = modelData.action; root.target = modelData.version }
@@ -74,14 +75,16 @@ ColumnLayout {
         Ui.Button {
             Layout.fillWidth: true
             text: qsTr("Cancel")
-            bordered: true
+            bordered: false
+            background: Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.065)
             foreground: Commons.Color.popups.text
             onClicked: { root.action = ""; root.target = "" }
         }
         Ui.Button {
             Layout.fillWidth: true
             text: qsTr("Confirm")
-            bordered: true
+            bordered: false
+            background: Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.16)
             foreground: Commons.Color.popups.text
             enabled: !root.bridge.busy && !!root.action
             onClicked: {

@@ -17,13 +17,14 @@ ColumnLayout {
     Ui.Button {
         Layout.fillWidth:true
         text:root.reimport?(root.expanded?qsTr("Hide metadata updates"):qsTr("Update saved profile metadata…")):(root.expanded?qsTr("Hide metadata import"):qsTr("Import profile metadata…"))
-        foreground:root.ink;bordered:true
+        foreground:root.ink;bordered:false;background:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.065)
         enabled:!root.bridge.busy
         onClicked:root.expanded=!root.expanded
     }
     ColumnLayout {
         Layout.fillWidth:true
         visible:root.expanded
+        spacing:6
         Text {
             Layout.fillWidth:true;color:root.ink;wrapMode:Text.Wrap
             text:root.reimport?qsTr("Paste version 1 updates containing an exact profile ID, expected_revision and spec. Existing group memberships are preserved. No authentication data is accepted."):qsTr("Paste a version 1 JSON metadata batch. Up to 128 profiles. No connection links, authentication or provider-specific settings. Import only adds new metadata; it never replaces saved connections.")
@@ -41,7 +42,7 @@ ColumnLayout {
         Ui.Button {
             Layout.fillWidth:true
             text:root.bridge.busy?qsTr("Working…"):root.reimport?qsTr("Preview updates"):qsTr("Preview import")
-            foreground:root.ink;bordered:true
+            foreground:root.ink;bordered:false;background:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.065)
             enabled:root.bridge.allowed&&!root.bridge.busy&&input.text.length>0&&input.text.length<=65536
             onClicked:{root.confirmed=false;root.bridge.review(input.text)}
         }
@@ -75,7 +76,7 @@ ColumnLayout {
         Ui.Button {
             Layout.fillWidth:true;visible:root.bridge.canApply
             text:root.reimport?qsTr("Apply reviewed updates"):qsTr("Apply reviewed import")
-            foreground:root.accent;bordered:true;enabled:root.confirmed
+            foreground:root.accent;bordered:false;background:Qt.rgba(root.accent.r,root.accent.g,root.accent.b,0.14);enabled:root.confirmed
             onClicked:{if(root.bridge.apply(input.text,true))root.confirmed=false}
         }
         Text {

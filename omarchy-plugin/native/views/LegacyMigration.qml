@@ -23,7 +23,7 @@ ColumnLayout {
     readonly property color accent: dark ? "#8bd5b5" : "#16694b"
     readonly property color muted: dark ? "#b8c0cc" : "#555d69"
     readonly property color danger: dark ? "#f4a6a6" : "#ad3030"
-    readonly property color subtleBorder: Qt.rgba(ink.r, ink.g, ink.b, 0.22)
+    spacing: 6
 
     Commons.Translations { id: strings; directory: Qt.resolvedUrl("../../i18n") }
 
@@ -270,7 +270,8 @@ ColumnLayout {
         visible: root.collapsible
         text: root.expanded ? strings.t("legacyMigration.toggleHide") : strings.t("legacyMigration.toggleShow")
         foreground: root.ink
-        bordered: true
+        bordered: false
+        background: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.065)
         focusable: true
         enabled: !root.bridge.busy
         opacity: enabled ? 1.0 : 0.45
@@ -294,7 +295,8 @@ ColumnLayout {
             Layout.fillWidth: true
             text: root.bridge.busy ? strings.t("legacyMigration.working") : strings.t("legacyMigration.preview")
             foreground: root.ink
-            bordered: true
+            bordered: false
+            background: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.065)
             focusable: true
             enabled: root.bridge.allowed && !root.bridge.busy && !root.bridge.reviewBlocked
             opacity: enabled ? 1.0 : 0.45
@@ -324,7 +326,8 @@ ColumnLayout {
             visible: root.bridge.reviewBlocked
             text: strings.t("legacyMigration.refreshState")
             foreground: root.ink
-            bordered: true
+            bordered: false
+            background: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.065)
             focusable: true
             enabled: !!root.profileBridge && root.profileBridge.allowed && !root.profileBridge.busy
             opacity: enabled ? 1.0 : 0.45
@@ -338,17 +341,17 @@ ColumnLayout {
         Rectangle {
             Layout.fillWidth: true
             visible: !!root.bridge.preview
-            radius: Commons.Style.space(6)
-            color: "transparent"
-            border.width: 1
-            border.color: root.bridge.preview?.counts?.conflicts > 0 ? root.danger : root.subtleBorder
-            implicitHeight: previewCol.implicitHeight + Commons.Style.space(16)
+            radius: 10
+            color: root.bridge.preview?.counts?.conflicts > 0
+                ? Qt.rgba(root.danger.r, root.danger.g, root.danger.b, 0.10)
+                : Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.05)
+            implicitHeight: previewCol.implicitHeight + 24
 
             ColumnLayout {
                 id: previewCol
                 anchors.fill: parent
-                anchors.margins: Commons.Style.space(8)
-                spacing: Commons.Style.space(6)
+                anchors.margins: 12
+                spacing: 6
 
                 Text {
                     Layout.fillWidth: true
@@ -604,7 +607,8 @@ ColumnLayout {
             visible: root.bridge.canApply
             text: strings.t("legacyMigration.apply")
             foreground: root.accent
-            bordered: true
+            bordered: false
+            background: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.14)
             focusable: true
             enabled: root.bridge.canApply && root.confirmed
             opacity: enabled ? 1.0 : 0.45
@@ -614,17 +618,15 @@ ColumnLayout {
         Rectangle {
             Layout.fillWidth: true
             visible: !!root.bridge.receipt
-            radius: Commons.Style.space(6)
-            color: "transparent"
-            border.width: 1
-            border.color: root.subtleBorder
-            implicitHeight: receiptCol.implicitHeight + Commons.Style.space(16)
+            radius: 10
+            color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.08)
+            implicitHeight: receiptCol.implicitHeight + 24
 
             ColumnLayout {
                 id: receiptCol
                 anchors.fill: parent
-                anchors.margins: Commons.Style.space(8)
-                spacing: Commons.Style.space(4)
+                anchors.margins: 12
+                spacing: 6
 
                 Text {
                     Layout.fillWidth: true

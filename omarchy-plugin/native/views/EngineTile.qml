@@ -18,16 +18,14 @@ Rectangle {
     readonly property bool managed:entry.plan?.state==="installed_verified"||entry.plan?.state==="already_installed"
     readonly property bool external:entry.candidate_count>0
     implicitWidth:180
-    implicitHeight:body.implicitHeight+20
-    radius:12
-    color:Qt.rgba(foreground.r,foreground.g,foreground.b,0.055)
-    border.width:1
-    border.color:selected?accent:Qt.rgba(foreground.r,foreground.g,foreground.b,0.18)
+    implicitHeight:body.implicitHeight+24
+    radius:10
+    color:selected?Qt.rgba(accent.r,accent.g,accent.b,0.12):Qt.rgba(foreground.r,foreground.g,foreground.b,0.05)
     ColumnLayout {
         id:body
         anchors.fill:parent
-        anchors.margins:10
-        spacing:6
+        anchors.margins:12
+        spacing:7
         RowLayout {
             Layout.fillWidth:true
             Rectangle {
@@ -72,7 +70,8 @@ Rectangle {
         Ui.Button {
             Layout.fillWidth:true
             text:["available_verified","available_online"].includes(root.entry.plan?.state)?qsTr("Install…"):qsTr("Details")
-            bordered:true;focusable:true;foreground:root.foreground
+            bordered:false;focusable:true;foreground:root.foreground
+            background:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.07)
             onClicked:root.activated()
         }
     }

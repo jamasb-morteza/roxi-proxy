@@ -17,7 +17,6 @@ ColumnLayout {
     readonly property color warn: dark ? "#f2c97d" : "#8a5a00"
     readonly property color danger: dark ? "#f4a6a6" : "#ad3030"
     readonly property color muted: dark ? "#b8c0cc" : "#555d69"
-    readonly property color subtleBorder: Qt.rgba(ink.r, ink.g, ink.b, 0.2)
     readonly property color cardFill: Qt.rgba(ink.r, ink.g, ink.b, 0.04)
 
     Commons.Translations { id: strings; directory: Qt.resolvedUrl("../../i18n") }

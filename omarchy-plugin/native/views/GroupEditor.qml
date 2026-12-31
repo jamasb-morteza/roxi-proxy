@@ -61,7 +61,7 @@ ColumnLayout {
             text:qsTr("%1 / 128 members. Existing members outside the loaded profile page are preserved.").arg(root.members.length)
         }
         Ui.Button {
-            Layout.fillWidth:true;foreground:root.foreground;bordered:true
+            Layout.fillWidth:true;foreground:root.foreground;bordered:false;background:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.065)
             text:qsTr("Load saved profiles")
             enabled:!!root.profileBridge&&!root.profileBridge.busy
             onClicked:root.profileBridge.load(null)
@@ -78,7 +78,7 @@ ColumnLayout {
             }
         }
         Ui.Button {
-            Layout.fillWidth:true;foreground:root.foreground;bordered:true;text:qsTr("Next profile page")
+            Layout.fillWidth:true;foreground:root.foreground;bordered:false;background:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.065);text:qsTr("Next profile page")
             visible:!!root.profileBridge&&root.profileBridge.nextAfter!==null
             enabled:!!root.profileBridge&&!root.profileBridge.busy
             onClicked:root.profileBridge.load(root.profileBridge.nextAfter)
@@ -89,7 +89,7 @@ ColumnLayout {
                 required property string modelData
                 Layout.fillWidth:true
                 Text {Layout.fillWidth:true;color:root.foreground;text:modelData;elide:Text.ElideMiddle;textFormat:Text.PlainText}
-                Ui.Button {text:qsTr("Remove");foreground:root.danger;bordered:true;onClicked:root.toggle(modelData,false)}
+                Ui.Button {text:qsTr("Remove");foreground:root.danger;bordered:false;background:Qt.rgba(root.danger.r,root.danger.g,root.danger.b,0.10);onClicked:root.toggle(modelData,false)}
             }
         }
     }
@@ -99,11 +99,12 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth:true
-        Ui.Button {Layout.fillWidth:true;text:qsTr("Cancel");foreground:root.foreground;bordered:true;onClicked:root.close()}
+        Ui.Button {Layout.fillWidth:true;text:qsTr("Cancel");foreground:root.foreground;bordered:false;background:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.065);onClicked:root.close()}
         Ui.Button {
             Layout.fillWidth:true
             text:root.confirmation?qsTr("Confirm"):qsTr("Review change")
-            foreground:root.operation==="delete"?root.danger:root.accent;bordered:true
+            foreground:root.operation==="delete"?root.danger:root.accent;bordered:false
+            background:root.operation==="delete"?Qt.rgba(root.danger.r,root.danger.g,root.danger.b,0.12):Qt.rgba(root.accent.r,root.accent.g,root.accent.b,0.14)
             enabled:!!root.makeRequest()
             onClicked:{
                 if(!root.confirmation){root.confirmation=root.makeRequest();return}

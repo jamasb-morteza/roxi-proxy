@@ -8,7 +8,6 @@ Controls.ComboBox {
     property color surface: Commons.Color.popups.background
     readonly property bool dark: foreground.r + foreground.g + foreground.b > 1.5
     readonly property color tint: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.055)
-    readonly property color stroke: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.18)
     readonly property color highlightFill: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.14)
 
     implicitHeight: Math.max(32, Commons.Style.font.body + 16)
@@ -40,12 +39,10 @@ Controls.ComboBox {
     }
 
     background: Rectangle {
-        radius: 6
+        radius: 8
         color: control.pressed || control.popup.visible ? control.highlightFill : control.tint
-        border.width: 1
-        border.color: control.activeFocus || control.popup.visible
-            ? Qt.rgba(control.foreground.r, control.foreground.g, control.foreground.b, 0.42)
-            : control.stroke
+        border.width: control.activeFocus || control.popup.visible ? 1.5 : 0
+        border.color: Qt.rgba(control.foreground.r, control.foreground.g, control.foreground.b, 0.42)
     }
 
     delegate: Controls.ItemDelegate {
@@ -88,10 +85,10 @@ Controls.ComboBox {
         }
 
         background: Rectangle {
-            radius: 6
+            radius: 10
             color: control.surface
             border.width: 1
-            border.color: control.stroke
+            border.color: Qt.rgba(control.foreground.r, control.foreground.g, control.foreground.b, 0.10)
         }
     }
 }

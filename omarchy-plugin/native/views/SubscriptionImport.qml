@@ -57,7 +57,8 @@ ColumnLayout {
     Ui.Button {
         Layout.fillWidth:true
         foreground:root.ink
-        bordered:true
+        bordered:false
+        background:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.065)
         text:root.expanded?strings.t("subscriptionImport.hide"):strings.t("subscriptionImport.open")
         enabled:!root.bridge.busy
         onClicked:{
@@ -68,6 +69,7 @@ ColumnLayout {
     ColumnLayout {
         Layout.fillWidth:true
         visible:root.expanded
+        spacing:6
         Text {
             Layout.fillWidth:true
             textFormat:Text.PlainText
@@ -106,7 +108,8 @@ ColumnLayout {
         Ui.Button {
             Layout.fillWidth:true
             foreground:root.ink
-            bordered:true
+            bordered:false
+            background:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.065)
             text:root.bridge.busy?strings.t("subscriptionImport.working"):strings.t("subscriptionImport.preview")
             enabled:root.bridge.allowed&&!root.bridge.busy&&!root.bridge.reviewBlocked&&DTO.sourceWithinLimit(sourceInput.text)
             onClicked:root.previewImport()
@@ -131,7 +134,8 @@ ColumnLayout {
             Layout.fillWidth:true
             visible:root.bridge.reviewBlocked
             foreground:root.ink
-            bordered:true
+            bordered:false
+            background:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.065)
             text:root.waitingForProfileRefresh?strings.t("subscriptionImport.working"):strings.t("subscriptionImport.refreshProfiles")
             enabled:root.bridge.allowed&&!root.bridge.busy&&!root.waitingForProfileRefresh
             onClicked:{
@@ -154,14 +158,14 @@ ColumnLayout {
                 id:rowCard
                 required property var modelData
                 Layout.fillWidth:true
-                implicitHeight:details.implicitHeight+16
-                radius:9
-                color:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.055)
-                border.color:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.17)
+                implicitHeight:details.implicitHeight+24
+                radius:10
+                color:Qt.rgba(root.ink.r,root.ink.g,root.ink.b,0.05)
                 ColumnLayout {
                     id:details
                     anchors.fill:parent
-                    anchors.margins:8
+                    anchors.margins:12
+                    spacing:6
                     Text {
                         Layout.fillWidth:true
                         textFormat:Text.PlainText
@@ -219,7 +223,8 @@ ColumnLayout {
             Layout.fillWidth:true
             visible:root.bridge.canApply
             foreground:root.accent
-            bordered:true
+            bordered:false
+            background:Qt.rgba(root.accent.r,root.accent.g,root.accent.b,0.14)
             text:strings.t("subscriptionImport.apply")
             enabled:root.bridge.canApply&&root.confirmed
             onClicked:root.applyImport()

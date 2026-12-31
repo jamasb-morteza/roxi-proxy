@@ -12,7 +12,7 @@ ColumnLayout {
     Text {Layout.fillWidth:true;text:qsTr("Organizational groups only. Membership does not activate a connection.");color:root.foreground;wrapMode:Text.Wrap;opacity:0.7}
     Ui.Button {
         Layout.fillWidth:true;text:root.bridge.busy?qsTr("Reading groups…"):qsTr("Refresh groups")
-        bordered:true;foreground:root.foreground;enabled:root.bridge.allowed&&!root.bridge.busy
+        bordered:false;background:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.065);foreground:root.foreground;enabled:root.bridge.allowed&&!root.bridge.busy
         onClicked:root.bridge.load(null)
     }
     Text {
@@ -30,7 +30,7 @@ ColumnLayout {
     }
     Text {Layout.fillWidth:true;visible:!!root.bridge.mutationError;text:root.bridge.mutationError;color:root.foreground;wrapMode:Text.Wrap;textFormat:Text.PlainText}
     Ui.Button {
-        Layout.fillWidth:true;text:qsTr("Create group…");foreground:root.foreground;bordered:true
+        Layout.fillWidth:true;text:qsTr("Create group…");foreground:root.foreground;bordered:false;background:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.065)
         enabled:root.bridge.allowed&&!root.bridge.busy&&root.bridge.checked&&!root.bridge.error
         onClicked:editor.open("create",null)
     }
@@ -41,27 +41,26 @@ ColumnLayout {
             id:tile
             required property var modelData
             Layout.fillWidth:true
-            implicitHeight:body.implicitHeight+20
+            implicitHeight:body.implicitHeight+24
             radius:10
-            color:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.055)
-            border.color:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.18)
+            color:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.05)
             ColumnLayout {
                 id:body
-                anchors.fill:parent;anchors.margins:10
+                anchors.fill:parent;anchors.margins:12;spacing:6
                 Text {Layout.fillWidth:true;text:tile.modelData.label;color:root.foreground;font.bold:true;textFormat:Text.PlainText;wrapMode:Text.Wrap}
                 Text {Layout.fillWidth:true;text:qsTr("%1 saved profiles · Revision %2").arg(tile.modelData.members.length).arg(tile.modelData.revision);color:root.foreground;textFormat:Text.PlainText;wrapMode:Text.Wrap;opacity:0.7}
                 Flow {
                     Layout.fillWidth:true;spacing:6
-                    Ui.Button {text:qsTr("Rename…");bordered:true;foreground:root.foreground;enabled:!root.bridge.busy;onClicked:editor.open("rename",tile.modelData)}
-                    Ui.Button {text:qsTr("Members…");bordered:true;foreground:root.foreground;enabled:!root.bridge.busy&&!!root.profileBridge;onClicked:editor.open("replace-members",tile.modelData)}
-                    Ui.Button {text:qsTr("Delete…");bordered:true;foreground:editor.danger;enabled:!root.bridge.busy;onClicked:editor.open("delete",tile.modelData)}
+                    Ui.Button {text:qsTr("Rename…");bordered:false;background:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.065);foreground:root.foreground;enabled:!root.bridge.busy;onClicked:editor.open("rename",tile.modelData)}
+                    Ui.Button {text:qsTr("Members…");bordered:false;background:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.065);foreground:root.foreground;enabled:!root.bridge.busy&&!!root.profileBridge;onClicked:editor.open("replace-members",tile.modelData)}
+                    Ui.Button {text:qsTr("Delete…");bordered:false;background:Qt.rgba(editor.danger.r,editor.danger.g,editor.danger.b,0.10);foreground:editor.danger;enabled:!root.bridge.busy;onClicked:editor.open("delete",tile.modelData)}
                 }
             }
         }
     }
     Ui.Button {
         Layout.fillWidth:true;visible:root.bridge.nextAfter!==null
-        text:qsTr("Next page");bordered:true;foreground:root.foreground;enabled:root.bridge.allowed&&!root.bridge.busy
+        text:qsTr("Next page");bordered:false;background:Qt.rgba(root.foreground.r,root.foreground.g,root.foreground.b,0.065);foreground:root.foreground;enabled:root.bridge.allowed&&!root.bridge.busy
         onClicked:root.bridge.load(root.bridge.nextAfter)
     }
 }
