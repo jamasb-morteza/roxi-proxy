@@ -30,6 +30,10 @@ pub struct WholeDeviceTunStatusV2Dto {
     pub udp_mode: String,
     pub bypass_count: u16,
     pub detail: String,
+    /// Fail-closed kill switch rules are installed; traffic outside local networks and
+    /// the recorded upstream server is unreachable until reconnect or explicit disconnect.
+    #[serde(default)]
+    pub kill_switch_armed: bool,
 }
 
 impl WholeDeviceTunStatusV2Dto {
@@ -45,6 +49,7 @@ impl WholeDeviceTunStatusV2Dto {
             udp_mode: "rejected_except_dns".to_owned(),
             bypass_count: 0,
             detail: detail.into(),
+            kill_switch_armed: false,
         }
     }
 }

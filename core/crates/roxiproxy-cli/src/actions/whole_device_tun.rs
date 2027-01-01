@@ -51,6 +51,7 @@ fn map_status(dto: WholeDeviceTunStatusV2Dto, available: bool) -> WholeDeviceTun
         route_mode: route_mode_str(dto.route_mode),
         udp_mode: dto.udp_mode,
         bypass_count: dto.bypass_count,
+        kill_switch_armed: dto.kill_switch_armed,
         detail: dto.detail,
     }
 }

@@ -364,6 +364,7 @@ impl NetworkHelperV2Controller for AdmittedTestController {
             udp_mode: "rejected_except_dns".to_owned(),
             bypass_count: bypass_ips.len() as u16,
             detail: "test active".to_owned(),
+            kill_switch_armed: false,
         })
     }
 

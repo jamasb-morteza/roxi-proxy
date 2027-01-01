@@ -290,7 +290,7 @@ BarWidget {
   property var desktopProxy: ({known:false,available:false,managed:false,active:false,conflict:false,profile:"",error:""})
   property var coreDesktopProxy: ({known:false,available:false,managed:false,active:false,conflict:false,profile_id:"",instance_id:"",port:null,backend:"rust_core",error:""})
   property var helperStatus: ({known:false,reachable:false,ipc_version:null,routing_enabled:false,mutation_supported:false,active_sessions:0,tun_connect_supported:false,state:"unavailable",message:""})
-  property var coreTunStatus: ({known:false,available:false,active:false,interface_up:false,interface_name:"",profile_id:"",profile_revision:0,loopback_port:null,route_mode:"global",udp_mode:"rejected_except_dns",bypass_count:0,detail:""})
+  property var coreTunStatus: ({known:false,available:false,active:false,interface_up:false,interface_name:"",profile_id:"",profile_revision:0,loopback_port:null,route_mode:"global",udp_mode:"rejected_except_dns",bypass_count:0,kill_switch_armed:false,detail:""})
   readonly property var effectiveDesktopProxy: ({
     known: coreDesktopProxy.known,
     available: coreDesktopProxy.available,
@@ -300,17 +300,20 @@ BarWidget {
     profile: coreDesktopProxy.profile_id || "",
     error: coreDesktopProxy.error || ""
   })
-  readonly property bool tunInUse: !!coreTunStatus.active || !!coreTunStatus.interface_up
+  readonly property bool tunKillSwitchBlocking: !!coreTunStatus.kill_switch_armed && !coreTunStatus.active
+  readonly property bool tunInUse: !!coreTunStatus.active || !!coreTunStatus.interface_up || tunKillSwitchBlocking
   readonly property bool deviceModeLocked: deviceBusy || effectiveDesktopProxy.managed || tunInUse
   readonly property var deviceStatus: deviceMode==="tun" ? (
     helperStatus.tun_connect_supported === true ? ({
       known: helperStatus.known && coreTunStatus.known,
       installed: helperStatus.reachable && helperStatus.mutation_supported,
       active: !!coreTunStatus.active,
-      serviceActive: !!coreTunStatus.active || !!coreTunStatus.interface_up,
+      serviceActive: !!coreTunStatus.active || !!coreTunStatus.interface_up || tunKillSwitchBlocking,
       interfaceUp: !!coreTunStatus.interface_up,
+      killSwitchArmed: !!coreTunStatus.kill_switch_armed,
+      killSwitchBlocking: tunKillSwitchBlocking,
       serviceState: coreTunStatus.active && coreTunStatus.interface_up ? "active" :
-        (coreTunStatus.interface_up ? "failed" : "inactive"),
+        (coreTunStatus.interface_up || tunKillSwitchBlocking ? "failed" : "inactive"),
       updateRequired: false
     }) : ({
       known: helperStatus.known,

@@ -125,19 +125,19 @@ Rectangle {
         Text {
             font.family: Commons.Style.font.family
             Layout.fillWidth:true;horizontalAlignment:Text.AlignHCenter;font.bold:true;font.pixelSize:Commons.Style.font.heading;color:root.tone;wrapMode:Text.Wrap
-            text:({"active":root.mode==="desktop"?qsTr("Desktop proxy active"):qsTr("Device routing active"),"inactive":qsTr("Disconnected"),"connecting":qsTr("Connecting…"),"disconnecting":qsTr("Disconnecting…"),"setup":qsTr("Installing support…"),"failed":qsTr("Attention required"),"standby":root.status.serviceState==="ready_pending_tun"?qsTr("Helper ready · TUN pending"):qsTr("Helper active · standby"),"missing":qsTr("Setup required"),"unknown":qsTr("Status unknown")})[root.phase]
+            text:({"active":root.mode==="desktop"?qsTr("Desktop proxy active"):qsTr("Device routing active"),"inactive":qsTr("Disconnected"),"connecting":qsTr("Connecting…"),"disconnecting":qsTr("Disconnecting…"),"setup":qsTr("Installing support…"),"failed":root.status.killSwitchBlocking?qsTr("Kill switch blocking traffic"):qsTr("Attention required"),"standby":root.status.serviceState==="ready_pending_tun"?qsTr("Helper ready · TUN pending"):qsTr("Helper active · standby"),"missing":qsTr("Setup required"),"unknown":qsTr("Status unknown")})[root.phase]
         }
         Text {
             font.family: Commons.Style.font.family
             font.pixelSize: Commons.Style.font.body
             Layout.fillWidth:true;horizontalAlignment:Text.AlignHCenter;wrapMode:Text.Wrap;color:root.foreground;opacity:0.8
-            text:root.phase==="active"?(root.mode==="desktop"?qsTr("Compatible apps use the proxy. Internet not verified."):qsTr("System routing active (roxi0 · TCP + DNS). Internet not verified.")):
+            text:root.phase==="active"?(root.mode==="desktop"?qsTr("Compatible apps use the proxy. Internet not verified."):(root.status.killSwitchArmed?qsTr("System routing active (roxi0 · TCP + DNS). Kill switch armed: traffic is blocked if the tunnel stops. Internet not verified."):qsTr("System routing active (roxi0 · TCP + DNS). Internet not verified."))):
                  root.phase==="connecting"?(root.mode==="desktop"?qsTr("Applying desktop proxy settings."):qsTr("Starting device tunnel…")):
                  root.phase==="disconnecting"?qsTr("Stopping device tunnel and restoring routes."):
                  root.phase==="standby"?(root.status.serviceState==="ready_pending_tun"?qsTr("Network helper handoff is active. Whole-device TUN connect is not enabled in the UI yet — use Browser & apps."):qsTr("Network helper is running and waiting for authenticated daemon handoff. Use Browser & apps for active proxy.")):
                  root.phase==="missing"?(root.mode==="desktop"?qsTr("Desktop proxy settings unavailable."):root.status.updateRequired?qsTr("Update TUN support to fix IPv6 compatibility."):qsTr("Install system connection support once.")):
                  root.phase==="unknown"?qsTr("Refresh to check system support and service status."):
-                 root.phase==="failed"?qsTr("Review the error or refresh system status."):
+                 root.phase==="failed"?(root.status.killSwitchBlocking?qsTr("The tunnel stopped, so the kill switch is blocking internet traffic. Disconnect to restore direct internet, then connect again."):qsTr("Review the error or refresh system status.")):
                  qsTr("Choose a proxy, then connect.")
         }
         Text {

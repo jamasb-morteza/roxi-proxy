@@ -9,6 +9,11 @@
 //!   `route_exclude_address` to prevent routing loops.
 //! - Tracks the child PID + `start_ticks` + `boot_id` in a `0600` recovery record so
 //!   helper restart, service shutdown, or explicit `stop` always tears down `roxi0`.
+//! - Arms a fail-closed kill switch (`tun_kill_switch`) once `roxi0` is up. If the TUN
+//!   engine dies, traffic outside local networks and the upstream server becomes
+//!   unreachable instead of leaking; only reconnect or an explicit disconnect (or a
+//!   graceful helper shutdown) lifts it.
+use super::tun_kill_switch::{KillSwitch, SING_BOX_RULE_INDEX, SING_BOX_TABLE_INDEX, plan_rules};
 use crate::handlers::privileged_service::trusted_executable_at;
 use roxiproxy_ipc::dto::{
     MAX_TUN_BYPASS_IPS, NetworkHelperRefusalCode, NetworkHelperReplyV2, TunRouteModeV2,
@@ -77,7 +82,10 @@ pub struct WholeDeviceTunManager {
     allowed_uid: u32,
     fixture: bool,
     active: Mutex<Option<ActiveTun>>,
+    kill_switch: KillSwitch,
 }
+
+const KILL_SWITCH_BLOCKING_DETAIL: &str = "Whole-device TUN stopped unexpectedly; the kill switch is blocking internet traffic. Reconnect, or disconnect to restore direct internet.";
 
 pub fn ipv6_enabled() -> bool {
     let all = fs::read_to_string("/proc/sys/net/ipv6/conf/all/disable_ipv6");
@@ -140,6 +148,8 @@ pub fn build_sing_box_tun_config(
                 "auto_route": true,
                 "strict_route": true,
                 "stack": "gvisor",
+                "iproute2_table_index": SING_BOX_TABLE_INDEX,
+                "iproute2_rule_index": SING_BOX_RULE_INDEX,
                 "route_exclude_address": exclude_list
             }
         ],
@@ -349,6 +359,7 @@ pub fn validate_start_params(
 impl WholeDeviceTunManager {
     pub fn new(state_dir: PathBuf, allowed_uid: u32, fixture: bool) -> Self {
         Self {
+            kill_switch: KillSwitch::new(state_dir.clone()),
             state_dir,
             allowed_uid,
             fixture,
@@ -370,6 +381,8 @@ impl WholeDeviceTunManager {
     }
 
     /// Cleans up any stale whole-device TUN left behind by a prior helper crash/restart.
+    /// An armed kill switch is deliberately kept (fail-closed); status reports it and
+    /// an explicit disconnect removes it.
     pub fn cleanup_stale(&self) {
         if let Some(rec) = read_recovery_record(&self.record_path())
             && read_boot_id().as_deref() == Some(rec.boot_id.as_str())
@@ -378,6 +391,20 @@ impl WholeDeviceTunManager {
             delete_tun_interface_fallback(&rec.interface_name);
         }
         self.remove_state_files();
+    }
+
+    pub fn kill_switch_armed(&self) -> bool {
+        !self.fixture && self.kill_switch.is_armed()
+    }
+
+    fn blocked_status(&self) -> WholeDeviceTunStatusV2Dto {
+        let mut dto = WholeDeviceTunStatusV2Dto::inactive(KILL_SWITCH_BLOCKING_DETAIL);
+        if let Some(record) = self.kill_switch.record() {
+            dto.profile_id = record.profile_id;
+            dto.profile_revision = record.profile_revision;
+        }
+        dto.kill_switch_armed = true;
+        dto
     }
 
     pub fn is_active(&self) -> bool {
@@ -403,6 +430,9 @@ impl WholeDeviceTunManager {
                 guard.take();
                 delete_tun_interface_fallback(&ifname);
                 self.remove_state_files();
+                if self.kill_switch_armed() {
+                    return NetworkHelperReplyV2::WholeDeviceTunStatus(self.blocked_status());
+                }
                 return NetworkHelperReplyV2::WholeDeviceTunStatus(
                     WholeDeviceTunStatusV2Dto::inactive("TUN process exited unexpectedly"),
                 );
@@ -423,9 +453,13 @@ impl WholeDeviceTunManager {
                 } else {
                     "TUN process is running but interface is not up.".to_owned()
                 },
+                kill_switch_armed: self.kill_switch_armed(),
             });
         }
         drop(guard);
+        if self.kill_switch_armed() {
+            return NetworkHelperReplyV2::WholeDeviceTunStatus(self.blocked_status());
+        }
         NetworkHelperReplyV2::WholeDeviceTunStatus(WholeDeviceTunStatusV2Dto::inactive(
             if interface_exists(TUN_INTERFACE_NAME) {
                 "Unexpected roxi0 interface present without helper record."
@@ -634,6 +668,26 @@ impl WholeDeviceTunManager {
             return NetworkHelperReplyV2::refused(NetworkHelperRefusalCode::AnchorInvalid, detail);
         }
 
+        if !self.fixture {
+            let was_armed = self.kill_switch.is_armed();
+            let rules = plan_rules(bypass_ips, enable_ipv6, true);
+            if let Err(detail) = self.kill_switch.arm(profile_id, profile_revision, rules) {
+                let _ = child.kill();
+                let _ = child.wait();
+                delete_tun_interface_fallback(TUN_INTERFACE_NAME);
+                self.remove_state_files();
+                // Never lift a kill switch that was already protecting the host; only
+                // roll back rules this attempt added to an unprotected host.
+                if !was_armed {
+                    let _ = self.kill_switch.disarm();
+                }
+                return NetworkHelperReplyV2::refused(
+                    NetworkHelperRefusalCode::AnchorInvalid,
+                    format!("{detail}; whole-device TUN was not started"),
+                );
+            }
+        }
+
         let dns_note = if !self.fixture {
             if configure_systemd_resolved(TUN_INTERFACE_NAME) {
                 "DNS routed via roxi0."
@@ -659,7 +713,10 @@ impl WholeDeviceTunManager {
             route_mode: record.route_mode,
             udp_mode: "rejected_except_dns".to_owned(),
             bypass_count: record.bypass_count,
-            detail: format!("Whole-device TUN active (TCP + hijacked DNS; {ip_note}) {dns_note}"),
+            detail: format!(
+                "Whole-device TUN active (TCP + hijacked DNS; {ip_note}) {dns_note} Kill switch armed."
+            ),
+            kill_switch_armed: self.kill_switch_armed(),
         };
         *guard = Some(ActiveTun { child, record });
         NetworkHelperReplyV2::WholeDeviceTunStatus(status_dto)
@@ -694,6 +751,16 @@ impl WholeDeviceTunManager {
                 "roxi0 interface could not be removed",
             );
         }
+        // The TUN is gone; lifting the kill switch is the explicit, consented restore
+        // of direct internet access.
+        if !self.fixture
+            && let Err(detail) = self.kill_switch.disarm()
+        {
+            return NetworkHelperReplyV2::refused(
+                NetworkHelperRefusalCode::ForeignObjectConflict,
+                detail,
+            );
+        }
         NetworkHelperReplyV2::WholeDeviceTunStatus(WholeDeviceTunStatusV2Dto::inactive(
             "Whole-device TUN disconnected and cleaned up.",
         ))
@@ -724,6 +791,14 @@ mod tests {
         // TUN address must not overlap 172.16.0.0/12 exclusion.
         assert_eq!(cfg["inbounds"][0]["address"][0], "198.18.0.1/30");
         assert_eq!(cfg["inbounds"][0]["address"][1], "fdfe:dcba:9876::1/126");
+        assert_eq!(
+            cfg["inbounds"][0]["iproute2_table_index"],
+            SING_BOX_TABLE_INDEX
+        );
+        assert_eq!(
+            cfg["inbounds"][0]["iproute2_rule_index"],
+            SING_BOX_RULE_INDEX
+        );
         assert_eq!(cfg["outbounds"][0]["server"], "127.0.0.1");
         assert_eq!(cfg["outbounds"][0]["server_port"], 37759);
         let serialized = serde_json::to_string(&cfg).expect("json");

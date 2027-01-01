@@ -13,6 +13,7 @@ pub struct WholeDeviceTunStatusReport {
     pub route_mode: String,
     pub udp_mode: String,
     pub bypass_count: u16,
+    pub kill_switch_armed: bool,
     pub detail: String,
 }
 
@@ -30,6 +31,7 @@ impl WholeDeviceTunStatusReport {
             route_mode: "global".to_owned(),
             udp_mode: "rejected_except_dns".to_owned(),
             bypass_count: 0,
+            kill_switch_armed: false,
             detail: detail.into(),
         }
     }
