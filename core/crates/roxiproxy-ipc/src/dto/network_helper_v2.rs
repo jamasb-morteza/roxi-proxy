@@ -6,9 +6,52 @@
 //! capability-checked host enablement.
 use roxiproxy_core::providers::models::FileIdentityStamp;
 use serde::{Deserialize, Serialize};
-use std::fmt;
+use std::{fmt, net::IpAddr};
 
 pub const NETWORK_HELPER_VERSION_V2: u16 = 2;
+pub const MAX_TUN_BYPASS_IPS: usize = 32;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TunRouteModeV2 {
+    Global,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WholeDeviceTunStatusV2Dto {
+    pub active: bool,
+    pub interface_up: bool,
+    pub interface_name: String,
+    pub profile_id: String,
+    pub profile_revision: u64,
+    pub loopback_port: Option<u16>,
+    pub route_mode: TunRouteModeV2,
+    pub udp_mode: String,
+    pub bypass_count: u16,
+    pub detail: String,
+}
+
+impl WholeDeviceTunStatusV2Dto {
+    pub fn inactive(detail: impl Into<String>) -> Self {
+        Self {
+            active: false,
+            interface_up: false,
+            interface_name: String::new(),
+            profile_id: String::new(),
+            profile_revision: 0,
+            loopback_port: None,
+            route_mode: TunRouteModeV2::Global,
+            udp_mode: "rejected_except_dns".to_owned(),
+            bypass_count: 0,
+            detail: detail.into(),
+        }
+    }
+}
+
+pub fn is_valid_bypass_ip(ip: IpAddr) -> bool {
+    !ip.is_unspecified() && !ip.is_loopback() && !ip.is_multicast()
+}
 
 fn is_lower_hex(value: &str, exact_len: usize) -> bool {
     value.len() == exact_len
@@ -230,6 +273,18 @@ pub enum NetworkHelperMethodV2 {
         generation: u64,
         lease_id: String,
     },
+    WholeDeviceTunStatus {},
+    StartWholeDeviceTun {
+        profile_id: String,
+        profile_revision: u64,
+        loopback_port: u16,
+        bypass_ips: Vec<IpAddr>,
+        route_mode: TunRouteModeV2,
+        consent: bool,
+    },
+    StopWholeDeviceTun {
+        consent: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -283,6 +338,7 @@ pub enum NetworkHelperReplyV2 {
         generation: u64,
         lease_id: String,
     },
+    WholeDeviceTunStatus(WholeDeviceTunStatusV2Dto),
     RecoveryRequired {
         slot: u64,
         generation: u64,

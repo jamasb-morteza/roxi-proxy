@@ -154,6 +154,12 @@ pub enum Command {
         #[command(subcommand)]
         command: DesktopProxyCommand,
     },
+    /// Manage opt-in whole-device TUN routing via the privileged network helper v2.
+    #[cfg(target_os = "linux")]
+    Tun {
+        #[command(subcommand)]
+        command: TunCommand,
+    },
     /// Manage persistent `Always use` desktop launchers backed by Rust Core (with backup/restore).
     #[cfg(target_os = "linux")]
     AppLauncher {
@@ -270,6 +276,28 @@ pub enum DesktopProxyCommand {
         consent: bool,
     },
     /// Restore previous desktop proxy settings and stop the owned Core endpoint.
+    Off {
+        #[arg(long)]
+        consent: bool,
+    },
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Subcommand)]
+pub enum TunCommand {
+    /// Read-only status of whole-device TUN routing from the privileged helper v2.
+    Status,
+    /// Enable whole-device TUN routing through a saved Core profile endpoint.
+    On {
+        id: String,
+        #[arg(long)]
+        revision: u64,
+        #[arg(long, default_value = "global")]
+        route_mode: String,
+        #[arg(long)]
+        consent: bool,
+    },
+    /// Disable whole-device TUN routing and restore host routes.
     Off {
         #[arg(long)]
         consent: bool,

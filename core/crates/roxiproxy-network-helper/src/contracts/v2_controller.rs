@@ -2,9 +2,9 @@ use crate::models::{Owner, RouteKey, SelectedProviderPlan};
 use roxiproxy_core::providers::models::FileIdentityStamp;
 use roxiproxy_ipc::dto::{
     DaemonAdmissionProofDto, DnsStrategyV2, NetworkHelperRefusalCode, NetworkHelperReplyV2,
-    ProviderBridgeBindingV2Dto, RevokeReasonV2,
+    ProviderBridgeBindingV2Dto, RevokeReasonV2, TunRouteModeV2,
 };
-use std::fs::File;
+use std::{fs::File, net::IpAddr};
 
 /// Host/fixture adapter supplying a validated `SelectedProviderPlan` and optional
 /// private-netns link preparation for IPC v2 `ActivateAnchoredRoute`.
@@ -89,4 +89,18 @@ pub trait NetworkHelperV2Controller: Send + Sync {
         generation: u64,
         lease_id: &str,
     ) -> NetworkHelperReplyV2;
+
+    fn whole_device_tun_status(&self, owner: Owner) -> NetworkHelperReplyV2;
+
+    fn start_whole_device_tun(
+        &self,
+        owner: Owner,
+        profile_id: &str,
+        profile_revision: u64,
+        loopback_port: u16,
+        bypass_ips: &[IpAddr],
+        route_mode: TunRouteModeV2,
+    ) -> NetworkHelperReplyV2;
+
+    fn stop_whole_device_tun(&self, owner: Owner) -> NetworkHelperReplyV2;
 }

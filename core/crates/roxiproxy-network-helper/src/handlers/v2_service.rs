@@ -7,6 +7,7 @@ use crate::{
     actions::register_daemon_incarnation_detailed,
     adapters::{
         AnchoredV2Controller, HostV2RoutePlanResolver, MutationDisabledV2Controller, ServiceSocket,
+        WholeDeviceTunManager,
     },
     dto::{DaemonIncarnationRegistration, DaemonIncarnationRegistrationReply},
     errors::HelperError,
@@ -44,6 +45,7 @@ pub async fn handle_handoff_connection(
     mut stream: UnixStream,
     config: &V2HandoffConfig<'_>,
     resolver: Arc<HostV2RoutePlanResolver>,
+    tun_manager: Arc<WholeDeviceTunManager>,
     active_controller: Arc<RwLock<Option<Arc<AnchoredV2Controller>>>>,
 ) -> Result<(), HelperError> {
     let credentials = stream.peer_cred()?;
@@ -95,6 +97,7 @@ pub async fn handle_handoff_connection(
             config.allowed_uid,
             registered.verifier,
             resolver,
+            Some(tun_manager),
         )
     };
     let controller = match controller {
@@ -187,6 +190,12 @@ pub async fn run(paths: V2ServicePaths<'_>) -> ExitCode {
     };
 
     let resolver = Arc::new(HostV2RoutePlanResolver::new());
+    let tun_manager = Arc::new(WholeDeviceTunManager::new(
+        paths.state_directory.to_path_buf(),
+        paths.allowed_uid,
+        false,
+    ));
+    tun_manager.cleanup_stale();
     let active_controller: Arc<RwLock<Option<Arc<AnchoredV2Controller>>>> =
         Arc::new(RwLock::new(None));
     let daemon_runtime_dir = paths.daemon_runtime_dir.to_path_buf();
@@ -220,6 +229,7 @@ pub async fn run(paths: V2ServicePaths<'_>) -> ExitCode {
                 let binary = daemon_binary.clone();
                 let state = state_directory.clone();
                 let res = resolver.clone();
+                let tun = tun_manager.clone();
                 let slot = active_controller.clone();
                 let uid = paths.allowed_uid;
                 tasks.spawn(async move {
@@ -230,7 +240,7 @@ pub async fn run(paths: V2ServicePaths<'_>) -> ExitCode {
                         state_dir: &state,
                         fixture: false,
                     };
-                    let _ = handle_handoff_connection(stream, &cfg, res, slot).await;
+                    let _ = handle_handoff_connection(stream, &cfg, res, tun, slot).await;
                 });
             }
             accepted = socket.listener.accept(), if tasks.len() < 16 => {
@@ -253,6 +263,7 @@ pub async fn run(paths: V2ServicePaths<'_>) -> ExitCode {
         }
     }
 
+    let _ = tun_manager.stop();
     drop(handoff_socket);
     drop(socket);
     if tokio::time::timeout(Duration::from_secs(3), async {

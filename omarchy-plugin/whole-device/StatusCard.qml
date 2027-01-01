@@ -131,9 +131,9 @@ Rectangle {
             font.family: Commons.Style.font.family
             font.pixelSize: Commons.Style.font.body
             Layout.fillWidth:true;horizontalAlignment:Text.AlignHCenter;wrapMode:Text.Wrap;color:root.foreground;opacity:0.8
-            text:root.phase==="active"?(root.mode==="desktop"?qsTr("Compatible apps use the proxy. Internet not verified."):qsTr("System routing active. Internet not verified.")):
-                 root.phase==="connecting"?(root.mode==="desktop"?qsTr("Applying desktop proxy settings."):qsTr("Requesting administrator approval.")):
-                 root.phase==="disconnecting"?qsTr("Waiting for the system service to stop."):
+            text:root.phase==="active"?(root.mode==="desktop"?qsTr("Compatible apps use the proxy. Internet not verified."):qsTr("System routing active (roxi0 · TCP + DNS). Internet not verified.")):
+                 root.phase==="connecting"?(root.mode==="desktop"?qsTr("Applying desktop proxy settings."):qsTr("Starting device tunnel…")):
+                 root.phase==="disconnecting"?qsTr("Stopping device tunnel and restoring routes."):
                  root.phase==="standby"?(root.status.serviceState==="ready_pending_tun"?qsTr("Network helper handoff is active. Whole-device TUN connect is not enabled in the UI yet — use Browser & apps."):qsTr("Network helper is running and waiting for authenticated daemon handoff. Use Browser & apps for active proxy.")):
                  root.phase==="missing"?(root.mode==="desktop"?qsTr("Desktop proxy settings unavailable."):root.status.updateRequired?qsTr("Update TUN support to fix IPv6 compatibility."):qsTr("Install system connection support once.")):
                  root.phase==="unknown"?qsTr("Refresh to check system support and service status."):

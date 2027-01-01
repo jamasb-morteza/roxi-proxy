@@ -17,6 +17,10 @@ mod helper_status;
 #[cfg(target_os = "linux")]
 pub use helper_status::HelperStatusReport;
 #[cfg(target_os = "linux")]
+mod whole_device_tun;
+#[cfg(target_os = "linux")]
+pub use whole_device_tun::WholeDeviceTunStatusReport;
+#[cfg(target_os = "linux")]
 mod discovery;
 #[cfg(target_os = "linux")]
 mod status;

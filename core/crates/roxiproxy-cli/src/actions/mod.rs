@@ -62,7 +62,7 @@ pub mod application_admin;
 #[cfg(target_os = "linux")]
 pub mod application_preflight;
 #[cfg(target_os = "linux")]
-mod helper_status;
+pub mod helper_status;
 #[cfg(target_os = "linux")]
 pub use helper_status::helper_status;
 #[cfg(target_os = "linux")]
@@ -75,3 +75,5 @@ pub mod profile_endpoint;
 pub mod recovery;
 #[cfg(target_os = "linux")]
 pub mod routing_admin;
+#[cfg(target_os = "linux")]
+pub mod whole_device_tun;

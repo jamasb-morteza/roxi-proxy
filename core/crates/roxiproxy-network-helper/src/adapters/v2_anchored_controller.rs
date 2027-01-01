@@ -14,6 +14,7 @@ use super::{
     provision_ledger::{ProvisionLedger, private_directory},
     provisioned_namespace::ProvisionedNamespace,
     v2_admission::{verify_v2_activate_admission, verify_v2_provision_admission},
+    whole_device_tun::WholeDeviceTunManager,
 };
 use crate::{
     actions::{
@@ -30,11 +31,12 @@ use crate::{
 };
 use roxiproxy_ipc::dto::{
     DnsStrategyV2, NETWORK_HELPER_VERSION_V2, NetworkHelperRefusalCode, NetworkHelperReplyV2,
-    RevokeReasonV2,
+    RevokeReasonV2, TunRouteModeV2,
 };
 use std::{
     collections::HashMap,
     fs,
+    net::IpAddr,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::Instant,
@@ -94,6 +96,7 @@ pub struct AnchoredV2Controller {
     fixture: bool,
     verifier: Arc<DaemonIncarnationVerifier>,
     resolver: Arc<dyn V2RoutePlanResolver>,
+    tun: Arc<WholeDeviceTunManager>,
     state: Mutex<ControllerState>,
 }
 
@@ -105,7 +108,7 @@ impl AnchoredV2Controller {
         verifier: Arc<DaemonIncarnationVerifier>,
         resolver: Arc<dyn V2RoutePlanResolver>,
     ) -> Result<Self, BackendError> {
-        Self::new_host_detailed(state_dir, allowed_uid, verifier, resolver)
+        Self::new_host_detailed(state_dir, allowed_uid, verifier, resolver, None)
             .map_err(|_| BackendError)
     }
 
@@ -114,12 +117,13 @@ impl AnchoredV2Controller {
         allowed_uid: u32,
         verifier: Arc<DaemonIncarnationVerifier>,
         resolver: Arc<dyn V2RoutePlanResolver>,
+        tun: Option<Arc<WholeDeviceTunManager>>,
     ) -> Result<Self, &'static str> {
         require_host_controller().map_err(|_| "host controller namespace check failed")?;
         trusted_directory(state_dir).map_err(|_| "helper state directory failed trust check")?;
         trusted_directory(Path::new("/sys/fs/cgroup/roxiproxy.slice"))
             .map_err(|_| "roxiproxy.slice failed trust check")?;
-        Self::open_inner_detailed(state_dir, allowed_uid, false, verifier, resolver)
+        Self::open_inner_detailed(state_dir, allowed_uid, false, verifier, resolver, tun)
     }
 
     /// Isolated QA fixture constructor for private mapped user/mount/net namespaces.
@@ -134,7 +138,7 @@ impl AnchoredV2Controller {
         if allowed_uid != mapped_parent_uid()? {
             return Err(BackendError);
         }
-        Self::open_inner_detailed(state_dir, allowed_uid, true, verifier, resolver)
+        Self::open_inner_detailed(state_dir, allowed_uid, true, verifier, resolver, None)
             .map_err(|_| BackendError)
     }
 
@@ -144,6 +148,7 @@ impl AnchoredV2Controller {
         fixture: bool,
         verifier: Arc<DaemonIncarnationVerifier>,
         resolver: Arc<dyn V2RoutePlanResolver>,
+        tun: Option<Arc<WholeDeviceTunManager>>,
     ) -> Result<Self, &'static str> {
         if allowed_uid == 0 || allowed_uid == u32::MAX || !state_dir.is_absolute() {
             return Err("invalid allowed_uid or state directory path");
@@ -194,12 +199,21 @@ impl AnchoredV2Controller {
             }
         }
 
+        let tun = tun.unwrap_or_else(|| {
+            Arc::new(WholeDeviceTunManager::new(
+                canonical.clone(),
+                allowed_uid,
+                fixture,
+            ))
+        });
+
         Ok(Self {
             state_dir: canonical,
             allowed_uid,
             fixture,
             verifier,
             resolver,
+            tun,
             state: Mutex::new(ControllerState {
                 sessions: HashMap::new(),
                 high_water,
@@ -262,7 +276,8 @@ impl NetworkHelperV2Controller for AnchoredV2Controller {
             .state
             .lock()
             .map(|s| s.sessions.len() as u32)
-            .unwrap_or(0);
+            .unwrap_or(0)
+            + u32::from(self.tun.is_active());
         NetworkHelperReplyV2::Status {
             routing_enabled: true,
             mutation_supported: true,
@@ -875,6 +890,57 @@ impl NetworkHelperV2Controller for AnchoredV2Controller {
             }
             SessionPhase::Active { .. } | SessionPhase::RecoveryRequired { .. } => unreachable!(),
         }
+    }
+
+    fn whole_device_tun_status(&self, owner: Owner) -> NetworkHelperReplyV2 {
+        if !self.verify_owner(owner) {
+            return NetworkHelperReplyV2::refused(
+                NetworkHelperRefusalCode::IncarnationRejected,
+                "unauthorized peer",
+            );
+        }
+        self.tun.status()
+    }
+
+    fn start_whole_device_tun(
+        &self,
+        owner: Owner,
+        profile_id: &str,
+        profile_revision: u64,
+        loopback_port: u16,
+        bypass_ips: &[IpAddr],
+        route_mode: TunRouteModeV2,
+    ) -> NetworkHelperReplyV2 {
+        if !self.verify_owner(owner) {
+            return NetworkHelperReplyV2::refused(
+                NetworkHelperRefusalCode::IncarnationRejected,
+                "unauthorized peer",
+            );
+        }
+        if self.verifier.verify_live_incarnation().is_err() {
+            return NetworkHelperReplyV2::refused(
+                NetworkHelperRefusalCode::IncarnationRejected,
+                "daemon incarnation is no longer live",
+            );
+        }
+        self.tun.start(
+            profile_id,
+            profile_revision,
+            loopback_port,
+            bypass_ips,
+            route_mode,
+        )
+    }
+
+    fn stop_whole_device_tun(&self, owner: Owner) -> NetworkHelperReplyV2 {
+        if !self.verify_owner(owner) {
+            return NetworkHelperReplyV2::refused(
+                NetworkHelperRefusalCode::IncarnationRejected,
+                "unauthorized peer",
+            );
+        }
+        // Fail-safe teardown is allowed for the authorized owner even if the daemon exited.
+        self.tun.stop()
     }
 }
 

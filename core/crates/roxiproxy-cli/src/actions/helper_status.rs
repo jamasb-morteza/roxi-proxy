@@ -2,7 +2,10 @@
 //! Never requests consent, sends secrets, or mutates host routing.
 use crate::dto::{ErrorResponse, HelperStatusReport};
 use roxiproxy_ipc::{
-    adapters::{network_helper_status_for_peer, network_helper_status_v2_for_peer},
+    adapters::{
+        network_helper_status_for_peer, network_helper_status_v2_for_peer,
+        network_helper_tun_status_v2_for_peer,
+    },
     dto::{NetworkHelperReply, NetworkHelperReplyV2},
 };
 use std::{path::Path, time::Duration};
@@ -21,10 +24,23 @@ pub async fn helper_status() -> Result<HelperStatusReport, ErrorResponse> {
         active_sessions,
     }) = network_helper_status_v2_for_peer(path, HELPER_UID, None, PROBE_DEADLINE).await
     {
-        let (state, message) = if mutation_supported {
+        let tun_supported = if mutation_supported {
+            matches!(
+                network_helper_tun_status_v2_for_peer(path, HELPER_UID, None, PROBE_DEADLINE).await,
+                Ok(NetworkHelperReplyV2::WholeDeviceTunStatus(_))
+            )
+        } else {
+            false
+        };
+        let (state, message) = if mutation_supported && tun_supported {
+            (
+                "ready",
+                "Network helper v2 and whole-device TUN are ready.".to_owned(),
+            )
+        } else if mutation_supported {
             (
                 "ready_no_tun_cli",
-                "Network helper v2 handoff is active, but whole-device TUN connect is not wired yet."
+                "Network helper v2 handoff is active, but whole-device TUN connect is not enabled in the running helper yet."
                     .to_owned(),
             )
         } else {
@@ -41,7 +57,7 @@ pub async fn helper_status() -> Result<HelperStatusReport, ErrorResponse> {
             routing_enabled,
             mutation_supported,
             active_sessions,
-            tun_connect_supported: false,
+            tun_connect_supported: tun_supported,
             state,
             message,
         });

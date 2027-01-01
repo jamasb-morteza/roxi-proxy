@@ -7,9 +7,9 @@ use crate::{
     models::Owner,
 };
 use roxiproxy_ipc::dto::{
-    NETWORK_HELPER_VERSION_V2, NetworkHelperMethodV2, NetworkHelperRefusalCode,
+    MAX_TUN_BYPASS_IPS, NETWORK_HELPER_VERSION_V2, NetworkHelperMethodV2, NetworkHelperRefusalCode,
     NetworkHelperReplyV2, NetworkHelperRequestV2, NetworkHelperResponseV2, is_sha256_hex,
-    is_valid_lease_id,
+    is_valid_bypass_ip, is_valid_identifier, is_valid_lease_id,
 };
 
 pub fn dispatch_v2(
@@ -184,6 +184,54 @@ pub fn dispatch_v2(
                     )
                 } else {
                     controller.release_anchored_scope(owner, slot, generation, &lease_id)
+                }
+            }
+            NetworkHelperMethodV2::WholeDeviceTunStatus {} => {
+                controller.whole_device_tun_status(owner)
+            }
+            NetworkHelperMethodV2::StartWholeDeviceTun {
+                profile_id,
+                profile_revision,
+                loopback_port,
+                bypass_ips,
+                route_mode,
+                consent,
+            } => {
+                if !consent {
+                    NetworkHelperReplyV2::refused(
+                        NetworkHelperRefusalCode::ConsentRequired,
+                        "explicit consent is required to enable whole-device TUN",
+                    )
+                } else if !is_valid_identifier(&profile_id, 128)
+                    || profile_revision == 0
+                    || loopback_port == 0
+                    || bypass_ips.is_empty()
+                    || bypass_ips.len() > MAX_TUN_BYPASS_IPS
+                    || !bypass_ips.iter().copied().all(is_valid_bypass_ip)
+                {
+                    NetworkHelperReplyV2::refused(
+                        NetworkHelperRefusalCode::InvalidRequest,
+                        "invalid whole-device TUN start fields",
+                    )
+                } else {
+                    controller.start_whole_device_tun(
+                        owner,
+                        &profile_id,
+                        profile_revision,
+                        loopback_port,
+                        &bypass_ips,
+                        route_mode,
+                    )
+                }
+            }
+            NetworkHelperMethodV2::StopWholeDeviceTun { consent } => {
+                if !consent {
+                    NetworkHelperReplyV2::refused(
+                        NetworkHelperRefusalCode::ConsentRequired,
+                        "explicit consent is required to disable whole-device TUN",
+                    )
+                } else {
+                    controller.stop_whole_device_tun(owner)
                 }
             }
         }

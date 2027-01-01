@@ -8,7 +8,8 @@ use roxiproxy_ipc::{
     dto::{
         DaemonAdmissionProofDto, DnsStrategyV2, NETWORK_HELPER_VERSION_V2, NetworkHelperMethodV2,
         NetworkHelperRefusalCode, NetworkHelperReplyV2, NetworkHelperRequestV2,
-        NetworkHelperResponseV2, ProviderBridgeBindingV2Dto, RevokeReasonV2,
+        NetworkHelperResponseV2, ProviderBridgeBindingV2Dto, RevokeReasonV2, TunRouteModeV2,
+        WholeDeviceTunStatusV2Dto,
     },
 };
 use roxiproxy_network_helper::{
@@ -22,6 +23,7 @@ use roxiproxy_network_helper::{
     models::Owner,
 };
 use rustix::fs::{FlockOperation, Mode, OFlags, flock, open};
+use std::net::{IpAddr, Ipv4Addr};
 use std::{
     collections::HashMap,
     fs::{self, File},
@@ -334,6 +336,41 @@ impl NetworkHelperV2Controller for AdmittedTestController {
                 "cannot release active or unknown scope",
             ),
         }
+    }
+
+    fn whole_device_tun_status(&self, _owner: Owner) -> NetworkHelperReplyV2 {
+        NetworkHelperReplyV2::WholeDeviceTunStatus(WholeDeviceTunStatusV2Dto::inactive(
+            "test inactive",
+        ))
+    }
+
+    fn start_whole_device_tun(
+        &self,
+        _owner: Owner,
+        profile_id: &str,
+        profile_revision: u64,
+        loopback_port: u16,
+        bypass_ips: &[IpAddr],
+        route_mode: TunRouteModeV2,
+    ) -> NetworkHelperReplyV2 {
+        NetworkHelperReplyV2::WholeDeviceTunStatus(WholeDeviceTunStatusV2Dto {
+            active: true,
+            interface_up: true,
+            interface_name: "roxi0".to_owned(),
+            profile_id: profile_id.to_owned(),
+            profile_revision,
+            loopback_port: Some(loopback_port),
+            route_mode,
+            udp_mode: "rejected_except_dns".to_owned(),
+            bypass_count: bypass_ips.len() as u16,
+            detail: "test active".to_owned(),
+        })
+    }
+
+    fn stop_whole_device_tun(&self, _owner: Owner) -> NetworkHelperReplyV2 {
+        NetworkHelperReplyV2::WholeDeviceTunStatus(WholeDeviceTunStatusV2Dto::inactive(
+            "test stopped",
+        ))
     }
 }
 
@@ -777,5 +814,105 @@ async fn v2_lifecycle_enforces_real_daemon_incarnation_replay_stamp_and_revision
         )
         .await,
         NetworkHelperReplyV2::Released { .. }
+    ));
+
+    // 11. Whole-device TUN methods enforce consent & validation cleanly.
+    assert!(matches!(
+        exchange_with(
+            &controller,
+            NetworkHelperRequestV2 {
+                version: NETWORK_HELPER_VERSION_V2,
+                id: 13,
+                body: NetworkHelperMethodV2::StartWholeDeviceTun {
+                    profile_id: "prof-1".to_owned(),
+                    profile_revision: 1,
+                    loopback_port: 37759,
+                    bypass_ips: vec![IpAddr::V4(Ipv4Addr::new(31, 77, 17, 191))],
+                    route_mode: TunRouteModeV2::Global,
+                    consent: false,
+                },
+            }
+        )
+        .await,
+        NetworkHelperReplyV2::Refused {
+            code: NetworkHelperRefusalCode::ConsentRequired,
+            ..
+        }
+    ));
+    assert!(matches!(
+        exchange_with(
+            &controller,
+            NetworkHelperRequestV2 {
+                version: NETWORK_HELPER_VERSION_V2,
+                id: 14,
+                body: NetworkHelperMethodV2::StartWholeDeviceTun {
+                    profile_id: "prof-1".to_owned(),
+                    profile_revision: 1,
+                    loopback_port: 37759,
+                    bypass_ips: vec![IpAddr::V4(Ipv4Addr::LOCALHOST)],
+                    route_mode: TunRouteModeV2::Global,
+                    consent: true,
+                },
+            }
+        )
+        .await,
+        NetworkHelperReplyV2::Refused {
+            code: NetworkHelperRefusalCode::InvalidRequest,
+            ..
+        }
+    ));
+    assert!(matches!(
+        exchange_with(
+            &controller,
+            NetworkHelperRequestV2 {
+                version: NETWORK_HELPER_VERSION_V2,
+                id: 15,
+                body: NetworkHelperMethodV2::StartWholeDeviceTun {
+                    profile_id: "prof-1".to_owned(),
+                    profile_revision: 1,
+                    loopback_port: 37759,
+                    bypass_ips: vec![IpAddr::V4(Ipv4Addr::new(31, 77, 17, 191))],
+                    route_mode: TunRouteModeV2::Global,
+                    consent: true,
+                },
+            }
+        )
+        .await,
+        NetworkHelperReplyV2::WholeDeviceTunStatus(WholeDeviceTunStatusV2Dto {
+            active: true,
+            interface_up: true,
+            ..
+        })
+    ));
+    assert!(matches!(
+        exchange_with(
+            &controller,
+            NetworkHelperRequestV2 {
+                version: NETWORK_HELPER_VERSION_V2,
+                id: 16,
+                body: NetworkHelperMethodV2::StopWholeDeviceTun { consent: false },
+            }
+        )
+        .await,
+        NetworkHelperReplyV2::Refused {
+            code: NetworkHelperRefusalCode::ConsentRequired,
+            ..
+        }
+    ));
+    assert!(matches!(
+        exchange_with(
+            &controller,
+            NetworkHelperRequestV2 {
+                version: NETWORK_HELPER_VERSION_V2,
+                id: 17,
+                body: NetworkHelperMethodV2::StopWholeDeviceTun { consent: true },
+            }
+        )
+        .await,
+        NetworkHelperReplyV2::WholeDeviceTunStatus(WholeDeviceTunStatusV2Dto {
+            active: false,
+            interface_up: false,
+            ..
+        })
     ));
 }

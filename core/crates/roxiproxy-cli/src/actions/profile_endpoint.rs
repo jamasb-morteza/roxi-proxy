@@ -33,19 +33,38 @@ pub async fn start(
         consent,
     )
     .await
-    .map_err(|e| ErrorResponse {
-        code: match e {
-            IpcError::Remote(RemoteErrorCode::ConsentRequired) => "CONSENT_REQUIRED",
-            IpcError::Remote(RemoteErrorCode::ConnectionIdentityMismatch) => "PROFILE_CONFLICT",
-            IpcError::Remote(RemoteErrorCode::DiagnosticProfileUnavailable) => {
-                "PROFILE_OR_ENGINE_UNAVAILABLE"
-            }
-            IpcError::Remote(RemoteErrorCode::DiagnosticCapacity) => "SUPERVISOR_CAPACITY",
-            IpcError::Remote(RemoteErrorCode::DiagnosticNotReady) => "ENDPOINT_NOT_READY",
-            IpcError::Remote(RemoteErrorCode::IncompatibleVersion) => "ENDPOINT_UNSUPPORTED",
-            IpcError::Timeout => "ENDPOINT_TIMEOUT",
-            _ => "ENDPOINT_IPC_ERROR",
-        },
-        message: "Could not start local profile endpoint".into(),
+    .map_err(|e| {
+        let (code, message) = match e {
+            IpcError::Remote(RemoteErrorCode::ConsentRequired) => (
+                "CONSENT_REQUIRED",
+                "Explicit consent is required to start a profile endpoint.",
+            ),
+            IpcError::Remote(RemoteErrorCode::ConnectionIdentityMismatch) => (
+                "PROFILE_CONFLICT",
+                "Selected profile revision changed; refresh and try again.",
+            ),
+            IpcError::Remote(RemoteErrorCode::DiagnosticProfileUnavailable) => (
+                "PROFILE_OR_ENGINE_UNAVAILABLE",
+                "This profile or its engine (for example sing-box/xray) is not available or approved in Core. Choose an OpenSSH or Native profile.",
+            ),
+            IpcError::Remote(RemoteErrorCode::DiagnosticCapacity) => (
+                "SUPERVISOR_CAPACITY",
+                "Maximum number of active Core endpoints reached.",
+            ),
+            IpcError::Remote(RemoteErrorCode::DiagnosticNotReady) => (
+                "ENDPOINT_NOT_READY",
+                "Selected profile failed to connect or verify upstream. Run Test connection or choose another profile.",
+            ),
+            IpcError::Remote(RemoteErrorCode::IncompatibleVersion) => (
+                "ENDPOINT_UNSUPPORTED",
+                "Running Core daemon does not support local profile endpoints.",
+            ),
+            IpcError::Timeout => ("ENDPOINT_TIMEOUT", "Timed out starting local profile endpoint."),
+            _ => ("ENDPOINT_IPC_ERROR", "Could not reach Core daemon to start profile endpoint."),
+        };
+        ErrorResponse {
+            code,
+            message: message.into(),
+        }
     })
 }

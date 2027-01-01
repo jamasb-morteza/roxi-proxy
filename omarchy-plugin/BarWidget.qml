@@ -290,6 +290,7 @@ BarWidget {
   property var desktopProxy: ({known:false,available:false,managed:false,active:false,conflict:false,profile:"",error:""})
   property var coreDesktopProxy: ({known:false,available:false,managed:false,active:false,conflict:false,profile_id:"",instance_id:"",port:null,backend:"rust_core",error:""})
   property var helperStatus: ({known:false,reachable:false,ipc_version:null,routing_enabled:false,mutation_supported:false,active_sessions:0,tun_connect_supported:false,state:"unavailable",message:""})
+  property var coreTunStatus: ({known:false,available:false,active:false,interface_up:false,interface_name:"",profile_id:"",profile_revision:0,loopback_port:null,route_mode:"global",udp_mode:"rejected_except_dns",bypass_count:0,detail:""})
   readonly property var effectiveDesktopProxy: ({
     known: coreDesktopProxy.known,
     available: coreDesktopProxy.available,
@@ -299,25 +300,37 @@ BarWidget {
     profile: coreDesktopProxy.profile_id || "",
     error: coreDesktopProxy.error || ""
   })
-  readonly property bool tunInUse: false
-  readonly property bool deviceModeLocked: deviceBusy || effectiveDesktopProxy.managed
-  readonly property var deviceStatus: deviceMode==="tun" ? ({
-    known: helperStatus.known,
-    installed: helperStatus.reachable,
-    active: false,
-    serviceActive: false,
-    interfaceUp: false,
-    serviceState: !helperStatus.reachable ? "inactive" :
-      (helperStatus.mutation_supported ? "ready_pending_tun" : "standby"),
-    updateRequired: false
-  }) : ({
+  readonly property bool tunInUse: !!coreTunStatus.active || !!coreTunStatus.interface_up
+  readonly property bool deviceModeLocked: deviceBusy || effectiveDesktopProxy.managed || tunInUse
+  readonly property var deviceStatus: deviceMode==="tun" ? (
+    helperStatus.tun_connect_supported === true ? ({
+      known: helperStatus.known && coreTunStatus.known,
+      installed: helperStatus.reachable && helperStatus.mutation_supported,
+      active: !!coreTunStatus.active,
+      serviceActive: !!coreTunStatus.active || !!coreTunStatus.interface_up,
+      interfaceUp: !!coreTunStatus.interface_up,
+      serviceState: coreTunStatus.active && coreTunStatus.interface_up ? "active" :
+        (coreTunStatus.interface_up ? "failed" : "inactive"),
+      updateRequired: false
+    }) : ({
+      known: helperStatus.known,
+      installed: helperStatus.reachable,
+      active: false,
+      serviceActive: false,
+      interfaceUp: false,
+      serviceState: !helperStatus.reachable ? "inactive" :
+        (helperStatus.mutation_supported ? "ready_pending_tun" : "standby"),
+      updateRequired: false
+    })
+  ) : ({
     known:effectiveDesktopProxy.known, installed:effectiveDesktopProxy.available, active:effectiveDesktopProxy.active,
     serviceActive:effectiveDesktopProxy.managed, interfaceUp:effectiveDesktopProxy.active,
     serviceState:effectiveDesktopProxy.managed&&!effectiveDesktopProxy.active?"failed":"inactive",
     updateRequired:false
   })
   function syncDeviceMode() {
-    if (effectiveDesktopProxy.managed) deviceMode="desktop"
+    if (tunInUse) deviceMode="tun"
+    else if (effectiveDesktopProxy.managed) deviceMode="desktop"
   }
   property string deviceGroup: ""
   property double deviceClock: Date.now()/1000
@@ -325,8 +338,15 @@ BarWidget {
   readonly property var deviceBest: DevicePolicy.best(deviceCandidates,lastProbes,history,deviceClock)
   readonly property var deviceChoice: deviceAuto ? deviceBest : deviceCandidates.find(p => p.id === systemProxy.currentValue)
   readonly property var deviceSample: DevicePolicy.latest(deviceCandidates.find(p=>p.id===systemProxy.currentValue),lastProbes,history)
-  readonly property bool deviceBusy: appProbeWorker.running || coreProbeProc.running || coreDesktopProxyProc.running || connectAfterSave
-  readonly property string deviceHint: deviceMode==="tun" ? (helperStatus.message || "Refresh to inspect privileged network helper status.") :
+  readonly property bool deviceBusy: appProbeWorker.running || coreProbeProc.running || coreDesktopProxyProc.running || coreTunProc.running || connectAfterSave
+  readonly property string deviceHint: deviceMode==="tun" ? (
+      !helperStatus.tun_connect_supported ? (helperStatus.message || "Refresh to inspect privileged network helper status.") :
+      !tunLoaded ? "Refresh to load saved connections." :
+      !deviceCandidates.length ? "Import a connection in the Connections tab first." :
+      deviceAuto && !deviceBest ? "No successful probe in the last 5 minutes. Select a connection and run Test connection." :
+      !deviceChoice ? "Select a connection." :
+      !coreTunStatus.known ? "Refresh device tunnel status." : ""
+    ) :
       !tunLoaded ? "Refresh to load saved connections." :
       !deviceCandidates.length ? "Import a connection in the Connections tab first." :
       deviceAuto && !deviceBest ? "No successful probe in the last 5 minutes. Select a connection and run Test connection." :
@@ -382,6 +402,29 @@ BarWidget {
     coreHelperStatusPoll.command = [home.replace(/\/$/, "") + "/.local/bin/roxiproxy", "helper-status", "--json"]
     coreHelperStatusPoll.running = true
   }
+  function refreshCoreTunStatus() {
+    if (coreTunStatusPoll.running) return
+    const home = Quickshell.env("HOME") ?? ""
+    if (!home.startsWith("/")) return
+    coreTunStatusPoll.command = [home.replace(/\/$/, "") + "/.local/bin/roxiproxy", "tun", "status", "--json"]
+    coreTunStatusPoll.running = true
+  }
+  function coreTunAction(action, item) {
+    if (coreTunProc.running) return
+    const home = Quickshell.env("HOME") ?? ""
+    if (!home.startsWith("/")) return
+    const bin = home.replace(/\/$/, "") + "/.local/bin/roxiproxy"
+    coreTunProc.action = action
+    if (action === "on" && item) {
+      coreTunProc.command = [bin, "tun", "on", item.id, "--revision", String(item.revision), "--consent", "--json"]
+    } else if (action === "off") {
+      coreTunProc.command = [bin, "tun", "off", "--consent", "--json"]
+    } else {
+      return
+    }
+    deviceError = ""
+    coreTunProc.running = true
+  }
   function refreshCoreDesktopProxyStatus() {
     if (coreDesktopProxyPoll.running) return
     const home = Quickshell.env("HOME") ?? ""
@@ -390,10 +433,23 @@ BarWidget {
     coreDesktopProxyPoll.running = true
   }
   function saveDeviceConnection(connect) {
-    if (deviceBusy || !deviceChoice || (connect && deviceHint)) return
+    if (deviceBusy || (connect && (!deviceChoice || deviceHint))) return
     deviceError = ""
-    if (deviceMode !== "desktop") {
-      root.status = "System-wide TUN routing requires operator-consented privileged helper activation."
+    if (deviceMode === "tun") {
+      if (!connect) {
+        coreTunAction("off", null)
+        return
+      }
+      if (!helperStatus.tun_connect_supported) {
+        root.status = helperStatus.message || "Whole-device TUN is not enabled in the running helper yet."
+        return
+      }
+      const coreMatch = deviceChoice.coreOnly ? deviceChoice : root.selectedCoreMatchForProfile(deviceChoice.id)
+      if (coreMatch) coreTunAction("on", coreMatch)
+      else {
+        deviceError = "Save this connection in Rust Core before enabling Entire device."
+        root.status = deviceError
+      }
       return
     }
     if (!connect) return
@@ -957,6 +1013,7 @@ BarWidget {
     refreshCorePolicyStatus()
     refreshCoreDesktopProxyStatus()
     refreshCoreHelperStatus()
+    refreshCoreTunStatus()
     refreshCoreLaunchers()
     if (root.activeTab === 3) {
       nativeEngines.refresh()
@@ -1424,6 +1481,10 @@ BarWidget {
     triggeredOnStart: true
     onTriggered: {
       if (!coreDesktopProxyProc.running) root.refreshCoreDesktopProxyStatus()
+      if (!coreTunProc.running) {
+        root.refreshCoreHelperStatus()
+        root.refreshCoreTunStatus()
+      }
     }
   }
   Process {
@@ -1436,6 +1497,42 @@ BarWidget {
           root.helperStatus = Object.assign({known: true}, parsed.data)
         }
       } catch (_) {}
+    }
+  }
+  Process {
+    id: coreTunStatusPoll
+    stdout: StdioCollector { id: coreTunStatusPollOut; waitForEnd: true }
+    onExited: function(code, status) {
+      try {
+        const parsed = JSON.parse(String(coreTunStatusPollOut.text || ""))
+        if (status === 0 && code === 0 && parsed?.ok === true && parsed?.data) {
+          root.coreTunStatus = parsed.data
+          root.syncDeviceMode()
+        }
+      } catch (_) {}
+    }
+  }
+  Process {
+    id: coreTunProc
+    property string action: ""
+    stdout: StdioCollector { id: coreTunProcOut; waitForEnd: true }
+    onExited: function(code, status) {
+      let parsed = null
+      try { parsed = JSON.parse(String(coreTunProcOut.text || "")) } catch (_) {}
+      if (status === 0 && code === 0 && parsed?.ok === true && parsed?.data) {
+        root.coreTunStatus = parsed.data
+        root.syncDeviceMode()
+        root.status = action === "on"
+          ? "Whole-device TUN active (roxi0)."
+          : "Whole-device TUN disconnected and restored."
+      } else {
+        const msg = parsed?.error?.message || "Whole-device TUN operation failed."
+        root.deviceError = msg
+        root.status = msg
+      }
+      action = ""
+      root.refreshCoreHelperStatus()
+      root.refreshCoreTunStatus()
     }
   }
   Process {
@@ -3069,16 +3166,19 @@ BarWidget {
                 status:root.deviceStatus
                 mode:root.deviceMode
                 busy:root.deviceBusy
-                operation:root.connectAfterSave ? root.operation : ""
+                operation:coreTunProc.running ? (coreTunProc.action === "off" ? "tun-off" : "tun-on") :
+                  (coreDesktopProxyProc.running ? (coreDesktopProxyProc.action === "off" ? "desktop-off" : "desktop-on") :
+                  (root.connectAfterSave ? root.operation : ""))
                 error:root.deviceError || (root.deviceMode==="desktop"?root.effectiveDesktopProxy.error:"")
-                canConnect:!root.deviceHint && root.deviceStatus.known===true && root.deviceMode==="desktop"
+                canConnect:!root.deviceHint && root.deviceStatus.known===true && (root.deviceMode==="desktop" || root.helperStatus.tun_connect_supported===true)
                 connectHint:root.deviceHint
                 onConnectRequested:root.saveDeviceConnection(true)
                 onDisconnectRequested:{
-                  if (root.deviceMode === "desktop" && root.coreDesktopProxy.managed) root.coreDesktopProxyAction("off", null)
+                  if (root.deviceMode === "tun") root.coreTunAction("off", null)
+                  else if (root.deviceMode === "desktop" && root.coreDesktopProxy.managed) root.coreDesktopProxyAction("off", null)
                 }
-                onSetupRequested:{root.refreshCoreHelperStatus();root.status=root.helperStatus.message||"Privileged network helper is unavailable."}
-                onRefreshRequested:{root.deviceError="";root.refreshCoreDesktopProxyStatus();root.refreshCoreHelperStatus();root.refreshCoreProfiles();root.refreshCoreGroups();root.refreshCorePolicyStatus()}
+                onSetupRequested:{root.refreshCoreHelperStatus();root.refreshCoreTunStatus();root.status=root.helperStatus.message||"Privileged network helper is unavailable."}
+                onRefreshRequested:{root.deviceError="";root.refreshCoreDesktopProxyStatus();root.refreshCoreHelperStatus();root.refreshCoreTunStatus();root.refreshCoreProfiles();root.refreshCoreGroups();root.refreshCorePolicyStatus()}
               }
             Rectangle {
               Layout.fillWidth:true

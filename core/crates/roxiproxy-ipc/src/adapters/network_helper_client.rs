@@ -162,6 +162,76 @@ pub async fn network_helper_status_v2_for_peer(
     }
 }
 
+/// Read-only IPC v2 whole-device TUN status query bound to expected peer UID and optional PID.
+pub async fn network_helper_tun_status_v2_for_peer(
+    path: &Path,
+    expected_uid: u32,
+    expected_pid: Option<u32>,
+    deadline: Duration,
+) -> Result<crate::dto::NetworkHelperReplyV2, IpcError> {
+    let request = crate::dto::NetworkHelperRequestV2 {
+        version: crate::dto::NETWORK_HELPER_VERSION_V2,
+        id: 1,
+        body: crate::dto::NetworkHelperMethodV2::WholeDeviceTunStatus {},
+    };
+    let response =
+        network_helper_send_v2_for_peer(path, expected_uid, expected_pid, &request, deadline)
+            .await?;
+    Ok(response.reply)
+}
+
+/// Explicit consent-gated IPC v2 start of whole-device TUN routing through a
+/// daemon-owned loopback endpoint. No proxy credentials cross this boundary.
+#[allow(clippy::too_many_arguments)]
+pub async fn network_helper_start_tun_v2_for_peer(
+    path: &Path,
+    expected_uid: u32,
+    expected_pid: Option<u32>,
+    profile_id: String,
+    profile_revision: u64,
+    loopback_port: u16,
+    bypass_ips: Vec<std::net::IpAddr>,
+    route_mode: crate::dto::TunRouteModeV2,
+    consent: bool,
+    deadline: Duration,
+) -> Result<crate::dto::NetworkHelperReplyV2, IpcError> {
+    let request = crate::dto::NetworkHelperRequestV2 {
+        version: crate::dto::NETWORK_HELPER_VERSION_V2,
+        id: 1,
+        body: crate::dto::NetworkHelperMethodV2::StartWholeDeviceTun {
+            profile_id,
+            profile_revision,
+            loopback_port,
+            bypass_ips,
+            route_mode,
+            consent,
+        },
+    };
+    let response =
+        network_helper_send_v2_for_peer(path, expected_uid, expected_pid, &request, deadline)
+            .await?;
+    Ok(response.reply)
+}
+
+/// Explicit consent-gated IPC v2 stop/cleanup of whole-device TUN routing.
+pub async fn network_helper_stop_tun_v2_for_peer(
+    path: &Path,
+    expected_uid: u32,
+    expected_pid: Option<u32>,
+    consent: bool,
+    deadline: Duration,
+) -> Result<crate::dto::NetworkHelperReplyV2, IpcError> {
+    let request = crate::dto::NetworkHelperRequestV2 {
+        version: crate::dto::NETWORK_HELPER_VERSION_V2,
+        id: 1,
+        body: crate::dto::NetworkHelperMethodV2::StopWholeDeviceTun { consent },
+    };
+    let response =
+        network_helper_send_v2_for_peer(path, expected_uid, expected_pid, &request, deadline)
+            .await?;
+    Ok(response.reply)
+}
+
 /// Send the authenticated ephemeral daemon incarnation secret in-memory over the
 /// dedicated `--service-v2` handoff socket after verifying kernel peer UID/PID.
 pub async fn network_helper_register_incarnation_for_peer(

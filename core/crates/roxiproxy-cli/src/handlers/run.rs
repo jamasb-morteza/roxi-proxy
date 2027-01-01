@@ -149,6 +149,27 @@ pub fn run() -> ExitCode {
             }
         },
         #[cfg(target_os = "linux")]
+        Command::Tun { command } => match command {
+            crate::commands::TunCommand::Status => run_async(
+                async {
+                    Ok::<_, crate::dto::ErrorResponse>(actions::whole_device_tun::status().await)
+                },
+                cli.json,
+            ),
+            crate::commands::TunCommand::On {
+                id,
+                revision,
+                route_mode,
+                consent,
+            } => run_async(
+                actions::whole_device_tun::enable(&paths, &id, revision, &route_mode, consent),
+                cli.json,
+            ),
+            crate::commands::TunCommand::Off { consent } => {
+                run_async(actions::whole_device_tun::disable(consent), cli.json)
+            }
+        },
+        #[cfg(target_os = "linux")]
         Command::AppLauncher { command } => match command {
             crate::commands::AppLauncherCommand::Status => {
                 emit(actions::app_launcher::list_status(&paths), cli.json)
